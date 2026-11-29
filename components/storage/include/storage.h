@@ -27,9 +27,15 @@ typedef enum {
     STORAGE_AUTH_KEY,
 } storage_auth_t;
 
-/* Single source of truth for the stored-profile cap. Raising it needs a UI
- * pass first: the HOME/picker tile grids hold 12 tiles with no scrolling. */
-#define STORAGE_MAX_PROFILES 8
+/* Single source of truth for the stored-profile cap. The on-flash formats
+ * carry no count, so changing it needs no migration. docs/storage_auth.md
+ * "Profile cap" gives its RAM cost. */
+#define STORAGE_MAX_PROFILES 20
+
+/* Key files one scan pass handles (picker, import list, adopt, remove).
+ * Above the profile cap: orphaned keys and keys not yet bound to a host
+ * count too. Adopt and remove rescan, so more files are still handled. */
+#define STORAGE_MAX_KEYS 32
 
 typedef struct {
     char            name[32];       /* Profile name, e.g. "default"  */

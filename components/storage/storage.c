@@ -233,7 +233,11 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max)
     return ESP_OK;
 }
 
-esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
+/* A row with its bit in @p bundled gets the @bundle marker instead of its
+ * password. The diverting save writes straight from the caller's array,
+ * with no staging copy. */
+static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
+                                uint32_t bundled)
 {
     if (!profiles && count > 0) return ESP_ERR_INVALID_ARG;
 
@@ -246,6 +250,8 @@ esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
 
     for (int i = 0; i < count; i++) {
         const conn_profile_t *p = &profiles[i];
+        const char *pw = (bundled >> i) & 1u ? STORAGE_PW_BUNDLED
+                                             : p->password;
         fprintf(f, "[%s]\n", p->name);
         fprintf(f, "host=%s\n", p->host);
         fprintf(f, "port=%u\n", (unsigned)p->port);
@@ -256,10 +262,10 @@ esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
             fprintf(f, "key_id=%s\n", p->key_id);
             /* password doubles as the key passphrase — dropping it here
              * silently breaks auth with encrypted keys on next boot. */
-            if (p->password[0])
-                fprintf(f, "password=%s\n", p->password);
+            if (pw[0])
+                fprintf(f, "password=%s\n", pw);
         } else {
-            fprintf(f, "password=%s\n", p->password);
+            fprintf(f, "password=%s\n", pw);
         }
         fprintf(f, "\n");
     }
@@ -269,19 +275,32 @@ esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
     return ESP_OK;
 }
 
+esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
+{
+    return profiles_write(profiles, count, 0);
+}
+
 storage_cred_scratch_t *storage_cred_scratch(void)
 {
     static storage_cred_scratch_t s;    /* .bss, internal SRAM */
     return &s;
 }
 
-/* The save-layer's OWN staging union — deliberately separate from
- * storage_cred_scratch(): the diverting saves below use that buffer as
- * their SOURCE (adoption, restore, migration). */
-static union {
-    conn_profile_t profiles[STORAGE_MAX_PROFILES];
-    wifi_profile_t nets[STORAGE_WIFI_MAX];
-} s_save_tmp;
+conn_profile_t *storage_profile_set_alloc(void)
+{
+    return heap_caps_calloc(STORAGE_MAX_PROFILES, sizeof(conn_profile_t),
+                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+void storage_profile_set_free(conn_profile_t *set)
+{
+    if (!set) return;
+    keystore_wipe(set, STORAGE_MAX_PROFILES * sizeof(*set));
+    heap_caps_free(set);
+}
+
+_Static_assert(STORAGE_MAX_PROFILES <= 32 && STORAGE_WIFI_MAX <= 32,
+               "the save layer's diverted-row mask is a uint32_t");
 
 esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count)
 {
@@ -293,29 +312,23 @@ esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count)
     if (keystore_state() != KEYSTORE_UNLOCKED)
         return storage_profiles_write_raw(profiles, count);
 
-    conn_profile_t *s_tmp = s_save_tmp.profiles;
     const char *names[STORAGE_MAX_PROFILES];
     int n = count > STORAGE_MAX_PROFILES ? STORAGE_MAX_PROFILES : count;
-    if (n > 0) memcpy(s_tmp, profiles, (size_t)n * sizeof(*profiles));
+    uint32_t bundled = 0;
 
     char skey[48];
     for (int i = 0; i < n; i++) {
         names[i] = profiles[i].name;
-        if (!s_tmp[i].password[0] ||
-            strcmp(s_tmp[i].password, STORAGE_PW_BUNDLED) == 0)
+        if (!profiles[i].password[0] ||
+            strcmp(profiles[i].password, STORAGE_PW_BUNDLED) == 0)
             continue;
-        snprintf(skey, sizeof(skey), "profile:%s", s_tmp[i].name);
-        if (keystore_secret_set(skey, s_tmp[i].password) == ESP_OK) {
-            keystore_wipe(s_tmp[i].password, sizeof(s_tmp[i].password));
-            snprintf(s_tmp[i].password, sizeof(s_tmp[i].password), "%s",
-                     STORAGE_PW_BUNDLED);   /* diverted ≠ genuinely empty */
-        }
+        snprintf(skey, sizeof(skey), "profile:%s", profiles[i].name);
+        if (keystore_secret_set(skey, profiles[i].password) == ESP_OK)
+            bundled |= 1u << i;             /* diverted ≠ genuinely empty */
         /* set failure: leave the password in the ini — never drop it */
     }
     keystore_secrets_prune("profile:", names, n);
-    esp_err_t e = storage_profiles_write_raw(s_tmp, n);
-    keystore_wipe(s_tmp, (size_t)n * sizeof(*s_tmp));
-    return e;
+    return profiles_write(profiles, n, bundled);
 }
 
 /* WiFi profiles — wifi.ini:
@@ -402,7 +415,8 @@ esp_err_t storage_wifi_load(wifi_profile_t *out, int *count, int max)
     return ESP_OK;
 }
 
-esp_err_t storage_wifi_write_raw(const wifi_profile_t *profiles, int count)
+static esp_err_t wifi_write(const wifi_profile_t *profiles, int count,
+                            uint32_t bundled)
 {
     if (!profiles && count > 0) return ESP_ERR_INVALID_ARG;
 
@@ -416,13 +430,20 @@ esp_err_t storage_wifi_write_raw(const wifi_profile_t *profiles, int count)
     for (int i = 0; i < count; i++) {
         fprintf(f, "[net%d]\n", i);
         fprintf(f, "ssid=%s\n", profiles[i].ssid);
-        fprintf(f, "password=%s\n", profiles[i].password);
+        fprintf(f, "password=%s\n", (bundled >> i) & 1u
+                                        ? STORAGE_PW_BUNDLED
+                                        : profiles[i].password);
         fprintf(f, "\n");
     }
 
     if (storage_atomic_close(&af) != ESP_OK) return ESP_FAIL;
     ESP_LOGI(TAG, "Saved %d WiFi profile(s)", count);
     return ESP_OK;
+}
+
+esp_err_t storage_wifi_write_raw(const wifi_profile_t *profiles, int count)
+{
+    return wifi_write(profiles, count, 0);
 }
 
 esp_err_t storage_wifi_save(const wifi_profile_t *profiles, int count)
@@ -432,28 +453,22 @@ esp_err_t storage_wifi_save(const wifi_profile_t *profiles, int count)
     if (keystore_state() != KEYSTORE_UNLOCKED)
         return storage_wifi_write_raw(profiles, count);
 
-    wifi_profile_t *s_tmp = s_save_tmp.nets;
     const char *names[STORAGE_WIFI_MAX];
     int n = count > STORAGE_WIFI_MAX ? STORAGE_WIFI_MAX : count;
-    if (n > 0) memcpy(s_tmp, profiles, (size_t)n * sizeof(*profiles));
+    uint32_t bundled = 0;
 
     char skey[48];
     for (int i = 0; i < n; i++) {
         names[i] = profiles[i].ssid;
-        if (!s_tmp[i].password[0] ||
-            strcmp(s_tmp[i].password, STORAGE_PW_BUNDLED) == 0)
+        if (!profiles[i].password[0] ||
+            strcmp(profiles[i].password, STORAGE_PW_BUNDLED) == 0)
             continue;
-        snprintf(skey, sizeof(skey), "wifi:%s", s_tmp[i].ssid);
-        if (keystore_secret_set(skey, s_tmp[i].password) == ESP_OK) {
-            keystore_wipe(s_tmp[i].password, sizeof(s_tmp[i].password));
-            snprintf(s_tmp[i].password, sizeof(s_tmp[i].password), "%s",
-                     STORAGE_PW_BUNDLED);
-        }
+        snprintf(skey, sizeof(skey), "wifi:%s", profiles[i].ssid);
+        if (keystore_secret_set(skey, profiles[i].password) == ESP_OK)
+            bundled |= 1u << i;
     }
     keystore_secrets_prune("wifi:", names, n);
-    esp_err_t e = storage_wifi_write_raw(s_tmp, n);
-    keystore_wipe(s_tmp, (size_t)n * sizeof(*s_tmp));
-    return e;
+    return wifi_write(profiles, n, bundled);
 }
 
 /* Any non-empty plaintext password= left in either ini? (Raw scan — the

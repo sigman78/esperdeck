@@ -897,12 +897,18 @@ static void test_secret_set_overflow_leaves_cache_intact(void)
     memset(big, 'v', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
 
-    /* Fill most of the 2048-byte bundle, then keep "victim" as the entry
-     * whose survival we care about. */
-    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set("pad1", big));
-    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set("pad2", big));
-    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set("pad3", big));
+    /* "victim" is the entry whose survival we care about. Pads then fill
+     * the bundle until one no longer fits, whatever its size. */
     TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set("victim", "keepme"));
+    char pad[8];
+    int pads = 0;
+    esp_err_t pe;
+    do {
+        snprintf(pad, sizeof(pad), "pad%d", ++pads);
+        pe = keystore_secret_set(pad, big);
+    } while (pe == ESP_OK && pads < 64);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NO_MEM, pe);
+    snprintf(pad, sizeof(pad), "pad%d", pads - 1);   /* the last one in */
 
     /* Replacing "victim" with something too large must fail cleanly.
      * The six bytes it frees can't cover the 512 bytes it wants. */
@@ -914,11 +920,127 @@ static void test_secret_set_overflow_leaves_cache_intact(void)
 
     /* The damage surfaces later: a LATER successful set persists the cache.
      * Victim must survive a store-and-reload round trip. */
-    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set("pad3", NULL)); /* remove */
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_set(pad, NULL)); /* remove */
     keystore_lock();
     TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_unlock("1234"));
     TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_secret_get("victim", out, sizeof(out)));
     TEST_ASSERT_EQUAL_STRING("keepme", out);
+}
+
+/* Every profile and net at its field maximum. All of them divert, none
+ * stays plaintext, and an unlock hydrates every one back. */
+static void test_full_set_worst_case_all_diverted(void)
+{
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_create("1234"));
+
+    static conn_profile_t set[STORAGE_MAX_PROFILES], got[STORAGE_MAX_PROFILES];
+    memset(set, 0, sizeof(set));
+    for (int i = 0; i < STORAGE_MAX_PROFILES; i++) {
+        memset(set[i].name, 'n', sizeof(set[i].name) - 1);
+        snprintf(set[i].name, 3, "%02d", i);
+        set[i].name[2] = 'n';                      /* keep it full length */
+        snprintf(set[i].host, sizeof(set[i].host), "10.0.0.%d", i + 1);
+        snprintf(set[i].user, sizeof(set[i].user), "root");
+        set[i].port = 22;
+        set[i].auth = STORAGE_AUTH_PASSWORD;
+        memset(set[i].password, 'p', sizeof(set[i].password) - 1);
+        snprintf(set[i].password, 3, "%02d", i);
+        set[i].password[2] = 'p';
+    }
+    static wifi_profile_t nets[STORAGE_WIFI_MAX], gotn[STORAGE_WIFI_MAX];
+    memset(nets, 0, sizeof(nets));
+    for (int i = 0; i < STORAGE_WIFI_MAX; i++) {
+        memset(nets[i].ssid, 's', sizeof(nets[i].ssid) - 1);
+        nets[i].ssid[0] = (char)('A' + i);
+        memset(nets[i].password, 'w', sizeof(nets[i].password) - 1);
+        nets[i].password[0] = (char)('A' + i);
+    }
+
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+        storage_save_profiles(set, STORAGE_MAX_PROFILES));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_wifi_save(nets, STORAGE_WIFI_MAX));
+
+    static unsigned char raw[16384];
+    size_t rn = 0;
+    TEST_ASSERT_EQUAL_INT(0,
+        read_file(TEST_MOUNT "/profiles.ini", raw, sizeof(raw) - 1, &rn));
+    raw[rn] = 0;
+    int markers = 0;
+    for (char *q = (char *)raw;
+         (q = strstr(q, "password=" STORAGE_PW_BUNDLED)) != NULL; q++)
+        markers++;
+    TEST_ASSERT_EQUAL_INT(STORAGE_MAX_PROFILES, markers);
+    TEST_ASSERT_NULL(strstr((char *)raw, "ppp"));
+    TEST_ASSERT_EQUAL_INT(0,
+        read_file(TEST_MOUNT "/wifi.ini", raw, sizeof(raw) - 1, &rn));
+    raw[rn] = 0;
+    TEST_ASSERT_NULL(strstr((char *)raw, "www"));
+
+    keystore_lock();
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_unlock("1234"));
+    int n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+        storage_load_profiles(got, &n, STORAGE_MAX_PROFILES));
+    TEST_ASSERT_EQUAL_INT(STORAGE_MAX_PROFILES, n);
+    for (int i = 0; i < n; i++) {
+        TEST_ASSERT_EQUAL_STRING(set[i].name, got[i].name);
+        TEST_ASSERT_EQUAL_STRING(set[i].password, got[i].password);
+    }
+    n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+        storage_wifi_load(gotn, &n, STORAGE_WIFI_MAX));
+    TEST_ASSERT_EQUAL_INT(STORAGE_WIFI_MAX, n);
+    for (int i = 0; i < n; i++)
+        TEST_ASSERT_EQUAL_STRING(nets[i].password, gotn[i].password);
+
+    remove(TEST_MOUNT "/profiles.ini");
+    remove(TEST_MOUNT "/wifi.ini");
+}
+
+#define MANY_KEYS (STORAGE_MAX_KEYS + 5)   /* more than one scan pass */
+
+/* Remove a store that has more keys than one scan holds. Every key comes
+ * back as a .pem before the header goes. */
+static void test_remove_unwraps_beyond_one_scan(void)
+{
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_create("1234"));
+    char id[16];
+    for (int i = 0; i < MANY_KEYS; i++) {
+        snprintf(id, sizeof(id), "k%02d", i);
+        TEST_ASSERT_EQUAL_INT(ESP_OK,
+            keystore_wrap(id, KEYSTORE_CONTENT_PEM,
+                          TEST_PEM, sizeof(TEST_PEM) - 1));
+    }
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_remove("1234"));
+    TEST_ASSERT_EQUAL_INT(KEYSTORE_ABSENT, keystore_state());
+
+    char path[64];
+    for (int i = 0; i < MANY_KEYS; i++) {
+        snprintf(path, sizeof(path), TEST_MOUNT "/keys/k%02d.kw1", i);
+        TEST_ASSERT_EQUAL_INT(-1, file_size(path));
+        snprintf(path, sizeof(path), TEST_MOUNT "/keys/k%02d.pem", i);
+        TEST_ASSERT_EQUAL_INT((long)(sizeof(TEST_PEM) - 1), file_size(path));
+    }
+}
+
+/* Unlock adopts every bare .pem, not just the first scan's worth. */
+static void test_adopt_plaintext_beyond_one_scan(void)
+{
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_create("1234"));
+    keystore_lock();
+    char path[64];
+    for (int i = 0; i < MANY_KEYS; i++) {
+        snprintf(path, sizeof(path), TEST_MOUNT "/keys/k%02d.pem", i);
+        TEST_ASSERT_EQUAL_INT(0, write_file(path, TEST_PEM, strlen(TEST_PEM)));
+    }
+    TEST_ASSERT_EQUAL_INT(ESP_OK, keystore_unlock("1234"));
+    char id[16];
+    for (int i = 0; i < MANY_KEYS; i++) {
+        snprintf(path, sizeof(path), TEST_MOUNT "/keys/k%02d.pem", i);
+        TEST_ASSERT_EQUAL_INT(-1, file_size(path));
+        snprintf(id, sizeof(id), "k%02d", i);
+        TEST_ASSERT_TRUE(keystore_is_wrapped(id));
+    }
 }
 
 int main(void)
@@ -959,5 +1081,8 @@ int main(void)
     RUN_TEST(test_secrets_prune_and_list_exclusion);
     RUN_TEST(test_key_id_path_traversal_rejected);
     RUN_TEST(test_secret_set_overflow_leaves_cache_intact);
+    RUN_TEST(test_full_set_worst_case_all_diverted);
+    RUN_TEST(test_remove_unwraps_beyond_one_scan);
+    RUN_TEST(test_adopt_plaintext_beyond_one_scan);
     return UNITY_END();
 }

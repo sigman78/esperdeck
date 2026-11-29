@@ -25,6 +25,7 @@ Contents:
   - [Slot type 3 — device-bound PIN (eFuse HMAC)](#slot-type-3--device-bound-pin-efuse-hmac)
   - [`keys/<id>.kw1` — wrapped key file](#keysidkw1--wrapped-key-file)
   - [`keys/secrets.kw1` — the secrets bundle](#keyssecretskw1--the-secrets-bundle)
+  - [Profile cap — what one host costs](#profile-cap--what-one-host-costs)
   - [Provisioning — who encrypts, and when](#provisioning--who-encrypts-and-when)
   - [Unlock UX — one pad, two gates](#unlock-ux--one-pad-two-gates)
   - [RAM hygiene — secrets stay in internal SRAM](#ram-hygiene--secrets-stay-in-internal-sram)
@@ -352,6 +353,44 @@ be renamed into or out of existence unnoticed. Contents:
   is the intended plaintext-then-adopted bootstrap path.
 - **Remove code** unwraps the bundle back into plaintext ini fields,
   the same way keys revert to `.pem`.
+
+### Profile cap — what one host costs
+
+`STORAGE_MAX_PROFILES` is 20 and `STORAGE_WIFI_MAX` is 8. None of the
+on-flash formats stores a count: `profiles.ini` is a list of sections,
+each key is its own `keys/<id>.kw1`, and the bundle carries its length.
+Changing the cap needs no migration, and no format version changes.
+
+A `conn_profile_t` is 232 B. What each extra host costs:
+
+| Buffer | Pool | Lifetime | Per host |
+|---|---|---|---:|
+| `app.profiles` (HOME list, hydrated passwords) | internal `.bss` | always | 232 B |
+| Secrets cache `KS_SECRETS_MAX` (worst-case line) | internal `.bss` | always | 104 B |
+| `storage_profile_set_alloc()` set | internal heap | one save, unlock adopt, or remove | 232 B |
+| Web import profile set and list reply | PSRAM | one request | ~800 B |
+| `profiles.ini` row + key file | flash | stored | ~150 B + 0.5–3.5 KB |
+
+At 20 hosts the permanent internal RAM is about 8.8 KB: `app.profiles`
+4.9 KB, the secrets cache 3 KB, and the Wi-Fi-only staging scratch
+0.9 KB. The 8-host firmware used 7.9 KB, because it kept two more
+profile-set copies in `.bss`. The 4.6 KB set is transient. The save
+layer has no staging copy of its own. It
+writes rows straight from the caller's array, with a mask marking which
+passwords went into the bundle. A `_Static_assert` in `keystore.c`
+fails the build when the cap outgrows `KS_SECRETS_MAX`. Without it, a
+password that does not fit would stay plaintext in the ini.
+
+Key files are not bound by the profile cap: hosts can share a key, and
+orphaned keys stay until deleted. `STORAGE_MAX_KEYS` (32) bounds one
+directory scan. Remove-code rescans until no `.kw1` is left, and aborts
+if one will not delete, so the store header never goes while a `.kw1`
+remains. Unlock adoption rescans while a whole round adopted cleanly;
+anything it leaves adopts at the next unlock.
+
+**Downgrade is lossy.** Firmware built for 8 hosts loads the first 8
+and drops the rest on its next save. It also cannot read a bundle
+larger than its 2 KB cache, so every stored password reads as empty.
 
 ### Provisioning — who encrypts, and when
 

@@ -168,18 +168,21 @@ esp_err_t profile_delete_at(int idx, bool keep_pin)
     conn_profile_t doomed = app.profiles[idx];
     const bool key_goes = profile_key_unshared(idx);
 
-    conn_profile_t set[MAX_PROFILES];
-    int n = 0;
-    for (int i = 0; i < app.stored_count && n < MAX_PROFILES; i++)
-        if (i != idx) set[n++] = app.profiles[i];
+    /* Saved in place: the stored rows close up over @p idx, and a failed
+     * save puts the row back. load_profiles() rebuilds the list anyway. */
+    const int n = app.stored_count - 1;
+    conn_profile_t *set = app.profiles;
+    memmove(&set[idx], &set[idx + 1], (size_t)(n - idx) * sizeof(*set));
     /* The old profiles.ini still points at the key and the pin: keep them. */
     const esp_err_t e = storage_save_profiles(set, n);
     if (e != ESP_OK) {
-        keystore_wipe(set, sizeof set);
+        memmove(&set[idx + 1], &set[idx], (size_t)(n - idx) * sizeof(*set));
+        set[idx] = doomed;
         keystore_wipe(&doomed, sizeof doomed);
         return e;
     }
 
+    keystore_wipe(&set[n], sizeof set[n]);   /* the vacated tail row */
     if (key_goes) storage_delete_key(doomed.key_id);
 
     /* Drop the host's pin too when no surviving profile targets it; a
@@ -191,7 +194,6 @@ esp_err_t profile_delete_at(int idx, bool keep_pin)
     if (!host_shared && !keep_pin)
         storage_known_host_delete(doomed.host, doomed.port);
 
-    keystore_wipe(set, sizeof set);
     keystore_wipe(&doomed, sizeof doomed);
     load_profiles();
     return ESP_OK;

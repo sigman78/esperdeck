@@ -34,7 +34,7 @@ void app_wifi_set_seeded(void)
 
 int app_wifi_list(char ssids[][33], bool *bundled, bool *open, int max)
 {
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     if (n > max) n = max;
@@ -88,7 +88,7 @@ static esp_err_t commit(wifi_profile_t *nets, int n)
 
 esp_err_t app_wifi_add(const char *ssid, const char *password)
 {
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     const esp_err_t e = app_wifi_list_add(nets, &n, STORAGE_WIFI_MAX, ssid,
@@ -103,7 +103,7 @@ esp_err_t app_wifi_add(const char *ssid, const char *password)
 
 esp_err_t app_wifi_forget(int i)
 {
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     const esp_err_t e = app_wifi_list_forget(nets, &n, i);
@@ -118,7 +118,7 @@ esp_err_t app_wifi_forget(int i)
  * network goes first and the link restarts on the saved list. */
 esp_err_t app_wifi_join(int i)
 {
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     esp_err_t e = i >= 0 && i < n ? ESP_OK : ESP_ERR_INVALID_ARG;
@@ -135,7 +135,7 @@ esp_err_t app_wifi_join(int i)
 
 esp_err_t app_wifi_move(int i, int dir)
 {
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     const esp_err_t e = app_wifi_list_move(nets, n, i, dir);
