@@ -1,7 +1,6 @@
 /*
- * storage_cred.h — the shared credential scratch. Opt-in on purpose: a
- * sharp staging contract for the few hydrate/migrate call sites, kept out
- * of storage.h.
+ * storage_cred.h — credential staging for the few hydrate/migrate call
+ * sites. Opt-in on purpose: a sharp contract, kept out of storage.h.
  */
 
 #ifndef STORAGE_CRED_H
@@ -9,18 +8,20 @@
 
 #include "storage.h"
 
-/* One internal-SRAM buffer for every transient credential staging job.
- * Users run strictly serially on the app task and finish before returning;
- * wipe after use (keystore_wipe). The storage_save_* diversion layer keeps
- * its OWN scratch and uses this one as its source. */
+/* One internal-SRAM buffer for transient WiFi credential staging. Users
+ * run strictly serially on the app task and finish before returning;
+ * wipe after use (keystore_wipe). */
 typedef struct {
-    union {
-        conn_profile_t profiles[STORAGE_MAX_PROFILES];  /* ~1.9 KB */
-        wifi_profile_t nets[STORAGE_WIFI_MAX];          /* ~0.8 KB */
-    } u;
+    wifi_profile_t nets[STORAGE_WIFI_MAX];
     wifi_profile_t one;        /* single-credential staging */
 } storage_cred_scratch_t;
 
 storage_cred_scratch_t *storage_cred_scratch(void);
+
+/* A full profile set (STORAGE_MAX_PROFILES rows) is too big for .bss or a
+ * task stack. It comes from the internal heap for one job. The alloc gives
+ * NULL when the heap is short. The free wipes. */
+conn_profile_t *storage_profile_set_alloc(void);
+void            storage_profile_set_free(conn_profile_t *set);
 
 #endif /* STORAGE_CRED_H */

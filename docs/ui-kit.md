@@ -243,17 +243,17 @@ every 50 ms and the shell draws at about 10 frames a second.
 
 ## Paging
 
-A menu fits one screen and never pages. Data can outgrow a grid: the one
-case today is HOME at 66x20, which holds six two-line profile cards
-above its action row while storage holds eight.
+A menu fits one screen and never pages. Data can outgrow a grid: HOME
+and the Setup > Hosts list page their host cards, since storage holds
+twenty (`STORAGE_MAX_PROFILES`). At 66x20 HOME shows six cards a page;
+the 800x480 panel shows eighteen.
 
 - `ui_page_count(count, per)` and `ui_page_clamp()` give whole pages.
   `per` comes from `ui_grid_capacity()`.
 - `ui_pages()` puts the stepper in the header. No drag, no scroll
   track, no partial page.
-- A two-column picker of two-line cards holds all eight profiles at
-  every grid, so pickers do not page. The shell has no profile picker
-  now; edit, delete and move live on the host page.
+- The shell has no profile picker; edit, delete and move live on the
+  host page. A new one would have to page like HOME.
 - The stepper takes focus like any part. An arrow key at the edge of a
   grid turns the page: `ui_page_step()` maps Down from the last row, Up
   from the first row of page 2+, Right from a page's last tile and Left

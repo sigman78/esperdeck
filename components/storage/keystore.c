@@ -534,31 +534,39 @@ esp_err_t keystore_create(const char *pin)
  * Best-effort — LittleFS wear-leveling may keep old blocks until reuse. */
 static void ks_adopt_plaintext(void)
 {
-    char ids[16][STORAGE_KEY_ID_LEN];
-    int n = 0;
-    if (storage_scan_key_ext(".pem", ids, 16, &n) != ESP_OK || n == 0)
-        return;
-
+    char (*ids)[STORAGE_KEY_ID_LEN] =
+        heap_caps_malloc(STORAGE_MAX_KEYS * STORAGE_KEY_ID_LEN,
+                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     char *buf = heap_caps_malloc(KW_CT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) return;
+    if (!ids || !buf) { heap_caps_free(ids); heap_caps_free(buf); return; }
 
-    int adopted = 0;
-    for (int i = 0; i < n; i++) {
-        char path[STORAGE_PATH_CAPACITY(160)];
-        snprintf(path, sizeof(path), "%s/keys/%s.pem",
-                 storage_platform_mount_point(), ids[i]);
-        FILE *f = fopen(path, "rb");
-        if (!f) continue;
-        size_t len = fread(buf, 1, KW_CT_MAX, f);
-        fclose(f);
-        if (len == 0 || len == KW_CT_MAX) continue;   /* empty or oversized */
-        if (keystore_wrap(ids[i], KEYSTORE_CONTENT_PEM, buf, len) != ESP_OK)
-            continue;
-        storage_shred_file(path);          /* zero the plaintext, then rm */
-        adopted++;
-    }
+    /* A full scan may leave keys behind. Rescan while every key of the
+     * last round went in, so a failing key cannot loop forever. */
+    int adopted = 0, n, round;
+    do {
+        n = 0; round = 0;
+        storage_scan_key_ext(".pem", ids, STORAGE_MAX_KEYS, &n);
+        for (int i = 0; i < n; i++) {
+            char path[STORAGE_PATH_CAPACITY(160)];
+            snprintf(path, sizeof(path), "%s/keys/%s.pem",
+                     storage_platform_mount_point(), ids[i]);
+            FILE *f = fopen(path, "rb");
+            if (!f) continue;
+            size_t len = fread(buf, 1, KW_CT_MAX, f);
+            fclose(f);
+            if (len == 0 || len == KW_CT_MAX) continue;  /* empty or oversized */
+            if (keystore_wrap(ids[i], KEYSTORE_CONTENT_PEM, buf, len) != ESP_OK)
+                continue;
+            storage_shred_file(path);          /* zero the plaintext, then rm */
+            FILE *left = fopen(path, "rb");    /* still there: ends the rescan */
+            if (left) { fclose(left); continue; }
+            round++;
+        }
+        adopted += round;
+    } while (n == STORAGE_MAX_KEYS && round == n);
     crypto_wipe(buf, KW_CT_MAX);
     heap_caps_free(buf);
+    heap_caps_free(ids);
     if (adopted)
         ESP_LOGW(TAG, "Adopted %d plaintext key(s) into the store", adopted);
 }
@@ -783,7 +791,7 @@ bool keystore_is_wrapped(const char *key_id)
  * lines cache in .bss (internal SRAM) with exactly the MK's lifetime.
  * Unlock loads them lazily; lock wipes them with crypto_wipe(). */
 
-#define KS_SECRETS_MAX 2048
+#define KS_SECRETS_MAX 3072
 
 /* The bundle must hold everything the diversion layer can ever put in it.
  * That means one line per profile and one line per WiFi net, each at its
@@ -905,6 +913,11 @@ esp_err_t keystore_secret_set(const char *skey, const char *value)
     size_t vlen  = 0;
     char  *v     = secrets_find(skey, &vlen);
     char  *line  = NULL, *next = NULL;
+    /* Same value: no rewrap. A save passes every hydrated password, and
+     * each rewrap rewrites the whole bundle file. */
+    if (v && value && value[0] && strlen(value) == vlen &&
+        memcmp(v, value, vlen) == 0)
+        return ESP_OK;
     if (v) {
         line = v - strlen(skey) - 1;
         next = v + vlen;
@@ -968,42 +981,52 @@ static void ks_adopt_secrets(void)
 {
     if (!storage_secrets_pending()) return;
 
-    /* Shared cred scratch (storage.h) — far too fat for the unlock
-     * worker's stack; the profiles phase finishes before the nets phase,
-     * so the union is safe. */
-    storage_cred_scratch_t *sc = storage_cred_scratch();
+    /* No heap for the profile set: the plaintext stays put, and the next
+     * unlock tries again. */
+    conn_profile_t *set = storage_profile_set_alloc();
     int n = 0;
-    if (storage_load_profiles(sc->u.profiles, &n, STORAGE_MAX_PROFILES)
-            == ESP_OK && n > 0)
-        storage_save_profiles(sc->u.profiles, n);
+    if (!set)
+        ESP_LOGE(TAG, "No RAM to adopt profile passwords; retried at unlock");
+    else if (storage_load_profiles(set, &n, STORAGE_MAX_PROFILES) == ESP_OK
+             && n > 0)
+        storage_save_profiles(set, n);
+    storage_profile_set_free(set);
+
+    storage_cred_scratch_t *sc = storage_cred_scratch();
     n = 0;
-    if (storage_wifi_load(sc->u.nets, &n, STORAGE_WIFI_MAX) == ESP_OK
-        && n > 0)
-        storage_wifi_save(sc->u.nets, n);
+    if (storage_wifi_load(sc->nets, &n, STORAGE_WIFI_MAX) == ESP_OK && n > 0)
+        storage_wifi_save(sc->nets, n);
     crypto_wipe(sc, sizeof(*sc));
     ESP_LOGW(TAG, "Adopted plaintext credentials into the secrets bundle");
 }
 
 /* Remove-code path: hydrating load (store still unlocked) + RAW write =
- * plaintext restored to the inis; then the bundle file goes away. */
-static void secrets_restore_plaintext(void)
+ * plaintext restored to the inis; then the bundle file goes away. With no
+ * heap for the profile set, it fails BEFORE it touches anything. A bundle
+ * dropped unrestored would lose every stored password. */
+static esp_err_t secrets_restore_plaintext(void)
 {
     if (secrets_load() == ESP_OK && s_sec_len > 0) {
-        storage_cred_scratch_t *sc = storage_cred_scratch();
+        conn_profile_t *set = storage_profile_set_alloc();
+        if (!set) return ESP_ERR_NO_MEM;
         int n = 0;
-        if (storage_load_profiles(sc->u.profiles, &n, STORAGE_MAX_PROFILES)
-                == ESP_OK && n > 0)
-            storage_profiles_write_raw(sc->u.profiles, n);
-        n = 0;
-        if (storage_wifi_load(sc->u.nets, &n, STORAGE_WIFI_MAX) == ESP_OK
+        if (storage_load_profiles(set, &n, STORAGE_MAX_PROFILES) == ESP_OK
             && n > 0)
-            storage_wifi_write_raw(sc->u.nets, n);
+            storage_profiles_write_raw(set, n);
+        storage_profile_set_free(set);
+
+        storage_cred_scratch_t *sc = storage_cred_scratch();
+        n = 0;
+        if (storage_wifi_load(sc->nets, &n, STORAGE_WIFI_MAX) == ESP_OK
+            && n > 0)
+            storage_wifi_write_raw(sc->nets, n);
         crypto_wipe(sc, sizeof(*sc));
     }
     char path[STORAGE_PATH_CAPACITY(160)];
     kw_path(KEYSTORE_SECRETS_ID, path, sizeof(path));
     remove(path);
     secrets_wipe_cache();
+    return ESP_OK;
 }
 
 esp_err_t keystore_remove(const char *pin)
@@ -1036,42 +1059,61 @@ esp_err_t keystore_remove(const char *pin)
     /* The secrets bundle reverts to plaintext ini fields (hydrating load
      * + raw write), then its .kw1 goes away — BEFORE the key scan below,
      * so it never gets mistaken for a key to unwrap into a .pem. */
-    secrets_restore_plaintext();
+    e = secrets_restore_plaintext();
+    if (e != ESP_OK) {
+        if (!was_unlocked) keystore_lock();
+        return e;
+    }
 
     /* Unwrap every keys/<id>.kw1 back to a bare .pem BEFORE dropping the
      * header — a key that fails to unwrap aborts while its plaintext is
      * still recoverable. A crash mid-way leaves .pem + store side by side;
-     * the next unlock just adopts the .pem back (ks_adopt_plaintext). */
-    char ids[16][STORAGE_KEY_ID_LEN];
-    int n = 0;
-    storage_scan_key_ext(".kw1", ids, 16, &n);
-
+     * the next unlock just adopts the .pem back (ks_adopt_plaintext). A
+     * round unwraps up to STORAGE_MAX_KEYS and deletes each .kw1. The
+     * rescan then finds only the rest. The header never goes while a
+     * .kw1 remains. */
+    char (*ids)[STORAGE_KEY_ID_LEN] =
+        heap_caps_malloc(STORAGE_MAX_KEYS * STORAGE_KEY_ID_LEN,
+                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     char *buf = heap_caps_malloc(KW_CT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) {
+    if (!ids || !buf) {
+        heap_caps_free(ids);
+        heap_caps_free(buf);
         if (!was_unlocked) keystore_lock();
         return ESP_ERR_NO_MEM;
     }
 
+    int total = 0, n;
     e = ESP_OK;
-    for (int i = 0; i < n; i++) {
-        size_t len = 0;
-        char path[STORAGE_PATH_CAPACITY(160)];
-        e = keystore_unwrap(ids[i], buf, KW_CT_MAX, &len, NULL);
-        if (e == ESP_OK) {
-            snprintf(path, sizeof(path), "%s/keys/%s.pem",
-                     storage_platform_mount_point(), ids[i]);
-            e = ks_write_atomic(path, buf, len);
+    do {
+        n = 0;
+        storage_scan_key_ext(".kw1", ids, STORAGE_MAX_KEYS, &n);
+        for (int i = 0; i < n && e == ESP_OK; i++) {
+            size_t len = 0;
+            char path[STORAGE_PATH_CAPACITY(160)];
+            e = keystore_unwrap(ids[i], buf, KW_CT_MAX, &len, NULL);
+            if (e == ESP_OK) {
+                snprintf(path, sizeof(path), "%s/keys/%s.pem",
+                         storage_platform_mount_point(), ids[i]);
+                e = ks_write_atomic(path, buf, len);
+            }
+            if (e != ESP_OK) {
+                ESP_LOGE(TAG, "Remove aborted: key '%s' failed (%d) — store kept",
+                         ids[i], (int)e);
+                break;
+            }
+            kw_path(ids[i], path, sizeof(path));
+            if (remove(path) != 0) {           /* a rescan would find it again */
+                ESP_LOGE(TAG, "Remove aborted: '%s' would not delete", path);
+                e = ESP_FAIL;
+                break;
+            }
+            total++;
         }
-        if (e != ESP_OK) {
-            ESP_LOGE(TAG, "Remove aborted: key '%s' failed (%d) — store kept",
-                     ids[i], (int)e);
-            break;
-        }
-        kw_path(ids[i], path, sizeof(path));
-        remove(path);
-    }
+    } while (e == ESP_OK && n == STORAGE_MAX_KEYS);
     crypto_wipe(buf, KW_CT_MAX);
     heap_caps_free(buf);
+    heap_caps_free(ids);
 
     if (e != ESP_OK) {
         if (!was_unlocked) keystore_lock();
@@ -1082,6 +1124,6 @@ esp_err_t keystore_remove(const char *pin)
     ks_path(path, sizeof(path));
     remove(path);
     keystore_reset_cache();            /* wipe MK + forget header — ABSENT */
-    ESP_LOGW(TAG, "Keystore removed — %d key(s) back to plaintext", n);
+    ESP_LOGW(TAG, "Keystore removed — %d key(s) back to plaintext", total);
     return ESP_OK;
 }

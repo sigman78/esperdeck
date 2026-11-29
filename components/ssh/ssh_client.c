@@ -456,18 +456,19 @@ static void ssh_read_task(void *arg)
                 wifi_ap_record_t ap;
                 if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) rssi = ap.rssi;
 #endif
-                size_t int_free = 0, int_blk = 0;
+                size_t int_free = 0, int_blk = 0, int_min = 0;
 #ifdef ESP_PLATFORM
                 int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
                 int_blk  = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+                int_min  = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
 #endif
                 ESP_LOGI("net_bench",
                     "gap_max=%" PRIu32 "ms n250=%" PRIu32 " n500=%" PRIu32
                     " burst=%" PRIu32 "B wakes=%" PRIu32 " rssi=%d heap=%zu"
-                    " int=%zu/%zu",
+                    " int=%zu/%zu min=%zu",
                     s_nb_gap_max_ms, s_nb_gaps_250, s_nb_gaps_500,
                     s_nb_burst_max, s_nb_data_wakes, rssi, s_alloc_bytes,
-                    int_free, int_blk);
+                    int_free, int_blk, int_min);
                 net_bench_reset();     /* last_data_us survives the window */
             }
 

@@ -9,6 +9,7 @@
 #include "app_widgets.h"
 #include "app_form.h"
 #include "keystore.h"        /* keystore_wipe, keystore_state */
+#include "storage_cred.h"    /* the heap profile set */
 #include "ui_pure.h"         /* caret window and text edits */
 
 #include <stdio.h>
@@ -27,7 +28,7 @@ enum {
 
 static const char *TAG = "app_profile";
 
-#define PF_KEY_MAX 8              /* key ids offered by the picker */
+#define PF_KEY_MAX STORAGE_MAX_KEYS  /* key ids offered by the picker */
 
 static const app_form_def_t PF_FORM;
 
@@ -287,6 +288,8 @@ void enter_profile(uint64_t now, int edit_idx)
     nav_push(SCR_PROFILE, edit_idx, now);
 }
 
+static const char *profile_commit_set(conn_profile_t *set, bool drop_key);
+
 /* Validate the draft and persist it. Append for a new profile; replace
  * the original (found by its entry-time name) for an edit. Returns ""
  * on success or a short reason to show on the alert line on failure. */
@@ -310,9 +313,18 @@ static const char *profile_commit(bool drop_key)
 
     /* Load the authoritative on-flash set (app.profiles may hold the synth
      * "(default)" fallback, which is NOT on flash), mutate, persist. */
-    conn_profile_t set[MAX_PROFILES];
+    conn_profile_t *set = storage_profile_set_alloc();
+    if (!set) return "Out of memory.";
+    const char *err = profile_commit_set(set, drop_key);
+    storage_profile_set_free(set);
+    return err;
+}
+
+/* profile_commit's second half, on the heap set @p set. */
+static const char *profile_commit_set(conn_profile_t *set, bool drop_key)
+{
     int n = 0;
-    if (storage_load_profiles(set, &n, MAX_PROFILES - 1) != ESP_OK) n = 0;
+    if (storage_load_profiles(set, &n, STORAGE_MAX_PROFILES) != ESP_OK) n = 0;
 
     int slot = -1;                        /* slot to overwrite, when editing */
     if (s_pf.edit_idx >= 0) {
@@ -335,10 +347,11 @@ static const char *profile_commit(bool drop_key)
 
     conn_profile_t old = { 0 };
     if (slot < 0) {
-        if (n >= MAX_PROFILES - 1) return "The host list is full.";
+        if (n >= STORAGE_MAX_PROFILES) return "The host list is full.";
         slot = n++;
     } else {
         old = set[slot];
+        keystore_wipe(old.password, sizeof old.password);  /* key id only */
     }
     set[slot] = s_pf.draft;
     if (storage_save_profiles(set, n) != ESP_OK) return "Could not save.";

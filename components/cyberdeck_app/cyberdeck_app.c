@@ -147,7 +147,7 @@ void wifi_migrate_nvs_cred(void)
     storage_cred_scratch_t *sc = storage_cred_scratch();
     if (!wifi_manager_take_nvs_cred(&sc->one)) return;
 
-    wifi_profile_t *nets = sc->u.nets;
+    wifi_profile_t *nets = sc->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     bool known = false;
@@ -178,7 +178,7 @@ static void wifi_seed_fallback(void)
         app_wifi_seeded())
         return;
 
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
     bool done = false;
@@ -212,7 +212,7 @@ void kick_wifi(void)
     wifi_seed_fallback();
 
     /* Both helpers above have finished with the shared scratch. */
-    wifi_profile_t *nets = storage_cred_scratch()->u.nets;
+    wifi_profile_t *nets = storage_cred_scratch()->nets;
     int n = 0;
     storage_wifi_load(nets, &n, STORAGE_WIFI_MAX);
 

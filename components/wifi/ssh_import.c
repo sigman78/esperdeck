@@ -352,7 +352,7 @@ static void write_pubkey(const char *key_id, const char *pub, int len)
 }
 
 #define IMPORT_PROFILE_MAX STORAGE_MAX_PROFILES
-#define IMPORT_KEY_LIST_MAX 16   /* ids surfaced to the page (incl. orphans) */
+#define IMPORT_KEY_LIST_MAX STORAGE_MAX_KEYS   /* ids on the page (incl. orphans) */
 
 /* Ensure @p key_id does not collide with a DIFFERENT profile's key (a
  * many-to-one sanitize would otherwise overwrite an unrelated .pem). Appends a
@@ -731,7 +731,9 @@ static esp_err_t post_list(httpd_req_t *req)
     if (!authed)
         return json_reply(req, "403 Forbidden", "{\"ok\":false}");
 
-    enum { OUT_CAP = 8192 };
+    /* Worst case, every field escapes to fill its buffer. That is ~560 B a
+     * profile and ~360 B a key: 20 profiles + 32 keys need ~23 KB (PSRAM). */
+    enum { OUT_CAP = 24576 };
     int n = 0;
     conn_profile_t *list = load_profile_set(&n);
     char *out = heap_caps_malloc(OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
