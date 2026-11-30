@@ -256,8 +256,8 @@ pass for a message from the deck.
 - A newer notification replaces the card, and "+N" on its first row
   counts the ones that came with it.
 - A card shows only over the live terminal. If a notification arrives
-  while the menu or Setup is up, it goes to the history. Back on the
-  terminal a note says how many arrived.
+  while the menu, Setup or another page covers the terminal, it goes to
+  the history. Back on the terminal a note says how many arrived.
 - **F12 → Notifications** opens the history: one row for each of the
   last 16 notifications, newest first, with its age. A blue mark means
   unread, and "×3" means the same text arrived three times. The part on
@@ -412,23 +412,25 @@ own. **Cancel** is the default answer, so treat the red button as final.
 - **A notification does not appear.** Check these in order:
   - **Setup → System → Notifications** is *popup*. *quiet* keeps the
     history and shows no card; *off* keeps nothing.
-  - The program runs inside tmux or screen. They keep notifications to
-    themselves, so none reaches the deck. The title does arrive when
-    tmux forwards it (`set -g set-titles on`).
+  - The program runs inside tmux or screen. They keep a notification
+    to themselves. tmux passes one on only when the program wraps it
+    for tmux and tmux allows it (`set -g allow-passthrough on`); no one
+    has tried that with the deck yet. The title does arrive when tmux
+    forwards it (`set -g set-titles on`).
   - The tool picks its method from the terminal's name. The deck
     reports `xterm-256color`, so a tool that looks for iTerm2 or kitty
-    sends nothing. Point it at "OSC 9" or "OSC 777" (the names tools
-    use for the two `printf` forms in
-    [section 7](#7-using-the-terminal)), or add a `printf` line to your
-    script.
+    sends nothing. Point it at "OSC 9" or "OSC 777", or add a `printf`
+    line to your script. OSC (Operating System Command) is the family
+    of terminal codes behind the two `printf` forms in
+    [section 7](#7-using-the-terminal), and tools name them by number.
   - The same text arrived less than 10 s ago. A repeat raises no new
     card; it raises the "×N" count in the history.
   - It is a progress report (`OSC 9;4`), which some tools send in
     place of an alert. The deck ignores those.
-- **Notifications are gone after a drop.** The deck retries a dropped
-  session only while the terminal is on screen. A drop while the menu,
-  Setup or the history is open ends the session, and the history with
-  it.
+- **Notifications are gone after a drop.** The standard firmware
+  reconnects a dropped session by itself, and keeps the history, only
+  while the terminal is on screen. A drop while the menu, Setup or the
+  history is open ends the session, and the history with it.
 
 ## 13. Trying it on a PC first
 

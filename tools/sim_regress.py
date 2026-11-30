@@ -317,6 +317,24 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]9;shortcard\\a|wait:300|expect-text:shortcard"
         "|wait:5200|expect-no-text:shortcard|expect-notes:1,1,0|quit",
+    # "Lock deck" from inside the session takes the session off the stack.
+    # The gate pad is alone, and the history is gone.
+    "notes-lock-deck":
+        PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|session:up|wait:3500|feed:\\e]9;one\\a|wait:300"
+        "|expect-notes:1,1,0|key:f12|wait:300|key:right|key:enter"
+        "|wait:500|key:left|key:down|key:down|key:enter|wait:300"
+        "|expect-text:Lock deck|key:enter|wait:500|expect-stack:unlock"
+        "|expect-notes:0,0,0|quit",
+    # A notification inside the passthrough wrapper of tmux arrives: the
+    # first ESC of the payload ends the DCS string. Plain DCS data does
+    # not make one.
+    "notes-wrapped":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\x1bPnot a note\\x1b\\x5c|wait:300|expect-notes:0,0,0"
+        "|feed:\\x1bPtmux;\\x1b\\x1b]777;notify;Build;wrapped\\x07"
+        "|feed:\\x1b\\x5c|wait:300|expect-notes:1,1,0"
+        "|expect-text:Build|expect-text:wrapped|expect-no-text:tmux|quit",
     # A dropped session reconnects: the history stays, and the new session
     # says what arrived in between. HOME ends the history.
     "notes-reconnect":

@@ -66,10 +66,16 @@ printf '\033]9;backup done\a'
   to restore it). A full-screen program that sets a title and exits can
   leave it stale. Most shells set the title again at each prompt, so the
   gap is small. Stage 6.
-- **tmux and screen.** A multiplexer keeps these strings to itself
-  unless the program wraps them in a DCS passthrough sequence. The
-  parser drops DCS data today, so a notification
-  from inside tmux does not arrive. The title does, when tmux is set to
+- **tmux and screen.** Not tried with a real multiplexer. A multiplexer
+  keeps a plain notification string to itself. tmux passes one on when
+  the program wraps it in tmux's DCS passthrough form and tmux allows
+  that (`set -g allow-passthrough on`, off by default). tmux then sends
+  the inner string, so the deck receives a plain OSC and needs no code
+  of its own. An earlier version of this file said the parser would
+  need DCS support; that was wrong. The parser also reads the inner
+  string when the whole wrapper arrives: the first ESC of the payload
+  ends the DCS string, as in the VT500 state machine (`notes-wrapped`
+  in the simulator regress). The title does, when tmux is set to
   forward titles (`set -g set-titles on`).
 
 ## Caveats that shaped the design
@@ -204,10 +210,10 @@ The user gave a verdict on the sketches of the display model
   limits of the policy.
 - **Elsewhere.** With any other screen on top, no card is drawn. The
   notification goes to history. Back on the terminal, one deck-worded
-  note says how many arrived. Today that screen is the sheet, Setup or
-  the history page: the saver and the code pad do not come up over a
-  live session (`session_guard.c`). The rule covers them if that
-  changes.
+  note says how many arrived. Such screens are the sheet, Setup and the
+  pages Setup opens, and the history page. The saver and the idle lock
+  do not come up over a live session (`session_guard.c`). "Lock deck"
+  in Setup takes the session off the stack, so it ends the history.
 - **Session sheet.** One layout on every grid: the "Title" line is the
   first line under the header and carries the terminal title, cut with
   an ellipsis. The actions are in two columns: Notifications and Setup,
@@ -262,13 +268,17 @@ The user gave a verdict on the sketches of the display model
    inside the session) and `notes-load` (the popup time read from
    `settings.ini` at start). `notes-stay`, `notes-quiet` and `notes-off`
    also check the line the setting leaves in `settings.ini`.
+   Two more pin facts the guide states: `notes-lock-deck` ("Lock deck"
+   in a session ends the history) and `notes-wrapped` (a notification
+   in tmux's passthrough wrapper).
    The drive steps that
    inject remote bytes (`feed:`) and check the title (`expect-title:`)
    arrived with stage 2. The steps that check the history
    (`expect-notes:`) and fake a session (`session:up`, `session:drop`)
    arrived with stage 4.
-6. **Later, each on its own:** OSC 99, the title stack, tmux
-   passthrough, a progress chip from `OSC 9 ; 4`.
+6. **Later, each on its own:** OSC 99, the title stack, a progress chip
+   from `OSC 9 ; 4`, a detail view for one history entry. tmux needs a
+   try with a real tmux, not parser work.
 
 ## References
 
