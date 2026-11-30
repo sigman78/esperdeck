@@ -256,8 +256,8 @@ pass for a message from the deck.
 - A newer notification replaces the card, and "+N" on its first row
   counts the ones that came with it.
 - A card shows only over the live terminal. If a notification arrives
-  while the menu, Setup, the screensaver or the code pad is up, it goes
-  to the history. Back on the terminal a note says how many arrived.
+  while the menu or Setup is up, it goes to the history. Back on the
+  terminal a note says how many arrived.
 - **F12 → Notifications** opens the history: one row for each of the
   last 16 notifications, newest first, with its age. A blue mark means
   unread, and "×3" means the same text arrived three times. The part on

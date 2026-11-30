@@ -202,9 +202,12 @@ The user gave a verdict on the sketches of the display model
   The "stay" setting removes the timer. A dismissed card has no hold
   time: the next notification can raise a card at once, within the rate
   limits of the policy.
-- **Elsewhere.** With the sheet, Setup, the saver or the lock pad on
-  top, no card is drawn. The notification goes to history. Back on the
-  terminal, one deck-worded note says how many arrived.
+- **Elsewhere.** With any other screen on top, no card is drawn. The
+  notification goes to history. Back on the terminal, one deck-worded
+  note says how many arrived. Today that screen is the sheet, Setup or
+  the history page: the saver and the code pad do not come up over a
+  live session (`session_guard.c`). The rule covers them if that
+  changes.
 - **Session sheet.** One layout on every grid: the "Title" line is the
   first line under the header and carries the terminal title, cut with
   an ellipsis. The actions are in two columns: Notifications and Setup,
