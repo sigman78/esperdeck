@@ -774,6 +774,97 @@ static void test_wrap2_never_writes_past_the_buffers(void)
     TEST_ASSERT_EQUAL_STRING("", a);
 }
 
+/* E_ is one two-byte character, K_ one three-byte character. */
+#define E_ "\xc3\xa9"
+#define K_ "\xe2\x9c\x93"
+
+static void test_wrap2_counts_characters_not_bytes(void)
+{
+    char a[64], b[64];
+    /* 14 cells in 26 bytes: it wraps by cells. */
+    const char *t = E_ E_ E_ E_ " " E_ E_ E_ E_ " " E_ E_ E_ E_;
+    TEST_ASSERT_EQUAL(1, ui_wrap2(t, 14, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(t, a);
+    TEST_ASSERT_EQUAL(2, ui_wrap2(t, 9, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_ " " E_ E_ E_ E_, a);
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_, b);
+    TEST_ASSERT_EQUAL(2, ui_wrap2(t, 6, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_, a);
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_ " " E_ E_ E_ E_, b);
+    /* A hard cut falls between characters. */
+    TEST_ASSERT_EQUAL(2, ui_wrap2(K_ K_ K_ K_ K_ K_, 4, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_ K_, a);
+    TEST_ASSERT_EQUAL_STRING(K_ K_, b);
+}
+
+static void test_wrap2_cuts_a_full_buffer_between_characters(void)
+{
+    char a[6], b[6];
+    /* Five bytes fit: two whole characters, not two and a half. */
+    TEST_ASSERT_EQUAL(1, ui_wrap2(E_ E_ E_ E_ E_, 10, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_, a);
+    char c[5], d[5];
+    TEST_ASSERT_EQUAL(1, ui_wrap2("a" K_ K_, 10, c, d, sizeof c));
+    TEST_ASSERT_EQUAL_STRING("a" K_, c);
+}
+
+static void span_is(const char *want, ui_span_t sp)
+{
+    char got[200];
+    ui_span_put(got, sizeof got, sp);
+    TEST_ASSERT_EQUAL_STRING(want, got);
+}
+
+static void test_wrap_spans_gives_the_first_line_its_own_width(void)
+{
+    ui_span_t sp[4];
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans("aa bb cc dd ee ff", 5, 8, sp, 3));
+    span_is("aa bb", sp[0]);
+    span_is("cc dd ee", sp[1]);
+    span_is("ff", sp[2]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("short", 10, 4, sp, 3));
+    span_is("short", sp[0]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("", 10, 10, sp, 3));
+    span_is("", sp[0]);
+    TEST_ASSERT_EQUAL(0, ui_wrap_spans("abc", 10, 10, sp, 0));
+}
+
+static void test_wrap_spans_leaves_the_rest_on_the_last_line(void)
+{
+    ui_span_t sp[4];
+    /* The last line holds what did not fit: the caller draws an ellipsis. */
+    TEST_ASSERT_EQUAL(2, ui_wrap_spans("aa bb cc dd ee ff", 5, 5, sp, 2));
+    span_is("aa bb", sp[0]);
+    span_is("cc dd ee ff", sp[1]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("aa bb cc", 5, 5, sp, 1));
+    span_is("aa bb cc", sp[0]);
+    /* A width under one cell counts as one. */
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans("abc", 0, -2, sp, 3));
+    span_is("a", sp[0]);
+    span_is("c", sp[2]);
+}
+
+static void test_wrap_spans_keeps_a_text_longer_than_a_step_line(void)
+{
+    /* 159 bytes, as a notification body: the spans keep all of it. */
+    char t[160];
+    for (int i = 0; i < 159; i++) t[i] = (i % 8 == 7) ? ' ' : (char)('a' + i % 8);
+    t[159] = '\0';
+    ui_span_t sp[3];
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans(t, 60, 60, sp, 3));
+    TEST_ASSERT_EQUAL_PTR(t, sp[0].s);
+    TEST_ASSERT_EQUAL(55, sp[0].len);
+    TEST_ASSERT_EQUAL_PTR(t + 159, sp[2].s + sp[2].len);
+}
+
+static void test_wrap_n_counts_characters_not_bytes(void)
+{
+    char l[3][UI_STEP_TEXT];
+    TEST_ASSERT_EQUAL(2, ui_wrap_n(K_ K_ K_ " " K_ K_ K_, 3, l, 3));
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[0]);
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[1]);
+}
+
 static void test_group4_spaces_every_fourth_character(void)
 {
     char o[32];
@@ -1249,6 +1340,12 @@ int main(void)
     RUN_TEST(test_wrap2_breaks_at_the_last_space_that_fits);
     RUN_TEST(test_wrap2_hard_cuts_a_word_and_keeps_the_rest);
     RUN_TEST(test_wrap2_never_writes_past_the_buffers);
+    RUN_TEST(test_wrap2_counts_characters_not_bytes);
+    RUN_TEST(test_wrap2_cuts_a_full_buffer_between_characters);
+    RUN_TEST(test_wrap_spans_gives_the_first_line_its_own_width);
+    RUN_TEST(test_wrap_spans_leaves_the_rest_on_the_last_line);
+    RUN_TEST(test_wrap_spans_keeps_a_text_longer_than_a_step_line);
+    RUN_TEST(test_wrap_n_counts_characters_not_bytes);
     RUN_TEST(test_group4_spaces_every_fourth_character);
     RUN_TEST(test_qr_glyph_holds_two_modules);
     RUN_TEST(test_qr_panel_adds_zone_and_caption);

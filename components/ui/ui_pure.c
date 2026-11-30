@@ -286,44 +286,83 @@ bool ui_text_delete(char *buf, int *caret)
 }
 
 /* Copy at most @p n bytes of @p src into @p dst of @p sz bytes. */
+/* A full buffer cuts between UTF-8 characters. */
 static void put_n(char *dst, size_t sz, const char *src, size_t n)
 {
     if (sz == 0) return;
-    if (n > sz - 1) n = sz - 1;
+    if (n > sz - 1) {
+        n = sz - 1;
+        while (n > 0 && ((uint8_t)src[n] & 0xC0) == 0x80) n--;
+    }
     memcpy(dst, src, n);
     dst[n] = '\0';
 }
 
+/* The first line of @p text in @p w cells: its bytes go to *@p len. A
+ * space at cells 1 to @p w may end it. Returns the start of the rest, or
+ * NULL when the whole text fits. */
+static const char *wrap_cut(const char *text, int w, int *len)
+{
+    const char *p = text, *space = NULL, *at_w = NULL;
+    int cell = 0;
+    while (*p && cell <= w) {
+        if (cell == w) at_w = p;
+        if (*p == ' ' && cell > 0) space = p;
+        ui_utf8_next(&p);
+        cell++;
+    }
+    if (cell <= w) {
+        *len = (int)(p - text);
+        return NULL;
+    }
+    const char *cut = space ? space : at_w;
+    *len = (int)(cut - text);
+    while (*cut == ' ') cut++;
+    return cut;
+}
+
+int ui_wrap_spans(const char *text, int w1, int w, ui_span_t *out, int max)
+{
+    int n = 0;
+    if (max < 1) return 0;
+    while (n < max - 1) {
+        const int lw = n ? w : w1;
+        int len;
+        const char *rest = wrap_cut(text, lw < 1 ? 1 : lw, &len);
+        if (!rest) break;
+        out[n++] = (ui_span_t){ text, len };
+        text = rest;
+    }
+    out[n++] = (ui_span_t){ text, (int)strlen(text) };
+    return n;
+}
+
+void ui_span_put(char *dst, size_t sz, ui_span_t sp)
+{
+    put_n(dst, sz, sp.s ? sp.s : "", sp.s ? (size_t)sp.len : 0);
+}
+
 int ui_wrap2(const char *text, int w, char *l1, char *l2, size_t sz)
 {
-    const int n = (int)strlen(text);
-    if (n <= w) {
-        put_n(l1, sz, text, (size_t)n);
-        put_n(l2, sz, "", 0);
-        return 1;
-    }
-    int cut = w;
-    while (cut > 0 && text[cut] != ' ') cut--;
-    if (cut <= 0) cut = w;
-    put_n(l1, sz, text, (size_t)cut);
-    const char *rest = text + cut;
-    while (*rest == ' ') rest++;
-    put_n(l2, sz, rest, strlen(rest));
-    return 2;
+    ui_span_t sp[2] = { { 0 } };
+    const int n = ui_wrap_spans(text, w, w, sp, 2);
+    ui_span_put(l1, sz, sp[0]);
+    ui_span_put(l2, sz, sp[1]);
+    return n;
 }
 
 int ui_wrap_n(const char *text, int w, char (*lines)[UI_STEP_TEXT],
               int max_lines)
 {
-    char rest[UI_STEP_TEXT], next[UI_STEP_TEXT];
     int n = 0;
-    if (w < 1) w = 1;
-    put_n(rest, sizeof rest, text, strlen(text));
-    while ((int)strlen(rest) > w && n < max_lines - 1) {
-        ui_wrap2(rest, w, lines[n++], next, UI_STEP_TEXT);
-        memcpy(rest, next, sizeof rest);
+    while (n < max_lines - 1) {
+        int len;
+        const char *rest = wrap_cut(text, w < 1 ? 1 : w, &len);
+        if (!rest) break;
+        put_n(lines[n++], UI_STEP_TEXT, text, (size_t)len);
+        text = rest;
     }
-    put_n(lines[n++], UI_STEP_TEXT, rest, strlen(rest));
+    put_n(lines[n++], UI_STEP_TEXT, text, strlen(text));
     return n;
 }
 

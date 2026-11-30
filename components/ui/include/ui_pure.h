@@ -108,7 +108,20 @@ bool ui_text_insert(char *buf, int max, int *caret, char ch);
  *  changed. */
 bool ui_text_delete(char *buf, int *caret);
 
-/** Wrap ASCII @p text into two lines of @p w cells. Each line goes into
+/* One wrapped line: @p len bytes of the text it came from. */
+typedef struct { const char *s; int len; } ui_span_t;
+
+/** Wrap UTF-8 @p text into at most @p max lines without a copy. The
+ *  first line has @p w1 cells and the others @p w. A line breaks at the
+ *  last space that fits, or cuts a word at its width. The last line holds
+ *  the rest whole: ui_text ends it in an ellipsis. Returns the line count. */
+int ui_wrap_spans(const char *text, int w1, int w, ui_span_t *out, int max);
+
+/** Copy a span into @p dst of @p sz bytes with a NUL. A full buffer cuts
+ *  between characters. */
+void ui_span_put(char *dst, size_t sz, ui_span_t sp);
+
+/** Wrap UTF-8 @p text into two lines of @p w cells. Each line goes into
  *  a buffer of @p sz bytes. The first line breaks at the last space that
  *  fits, or cuts a word at @p w. The second line takes the rest whole.
  *  Returns the line count; @p l2 is empty for one. */
