@@ -18,6 +18,7 @@
  * ASCII: write UI_S_CHECK " joined". */
 #define UI_S_CHECK   "\xE2\x9C\x93"   /* U+2713 check mark              */
 #define UI_S_CROSS   "\xE2\x9C\x98"   /* U+2718 heavy ballot x          */
+#define UI_S_TIMES   "\xC3\x97"       /* U+00D7 multiplication sign     */
 #define UI_S_CHEVRON "\xE2\x80\xBA"   /* U+203A opens another page      */
 #define UI_S_BULLET  "\xE2\x80\xA2"   /* U+2022 one masked character    */
 #define UI_S_MIDDOT  "\xC2\xB7"       /* U+00B7 a step not started      */
@@ -312,6 +313,34 @@ typedef struct {
  *  touch target @p id is three rows at least. Returns that target, or an
  *  empty rect when @p area has no room for a card. */
 ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c);
+
+/* The session sheet. title is the title the remote set; NULL or "" shows
+ * "not set". notes is the right text of the Notifications part. */
+typedef struct {
+    const char *host, *title, *notes, *uptime, *session;
+    bool        notes_bold;
+    ui_id_t     id_notes, id_setup, id_reset, id_disconnect;
+} ui_sheet_t;
+
+/** The session sheet: a slate sheet centred over the dimmed terminal,
+ *  above the status row. The title line is the first under the header.
+ *  The four actions are in two columns and the clocks share the last
+ *  line. Returns the sheet's rect: a tap outside it goes back. */
+ui_rect_t ui_sheet(const ui_sheet_t *s);
+
+/* One entry of the notification history. right is the repeat count and
+ * the age. */
+typedef struct {
+    const char *title, *body, *right;
+    bool        unread;
+} ui_note_t;
+
+/** A row of the notification history in the one-row rect @p r. An
+ *  unread entry has a blue mark. The title is bold and the body follows
+ *  it. @p right_w is the width of the right column, the same for every
+ *  row of a page. Text that does not fit ends in an ellipsis. Not a
+ *  touch target. */
+void ui_note_row(ui_rect_t r, const ui_note_t *e, int right_w);
 
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */

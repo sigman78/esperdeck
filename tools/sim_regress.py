@@ -247,6 +247,34 @@ SCENARIOS = {
         "|feed:\\e]9;three\\a|wait:200|expect-text:three|key:f12|wait:300"
         "|expect-no-text:three|key:esc|wait:300|expect-no-text:three"
         "|expect-no-text:F12 to read|expect-notes:3,3,0|quit",
+    # The sheet shows the title the remote set, and "not set" before. Its
+    # Notifications part counts the unread entries and opens the history.
+    # The page lists them, newest first. Leaving it marks all read: the
+    # part then shows the count, and the terminal gets no return note.
+    "notes-sheet":
+        "key:esc|wait:400|expect:home|session:up|wait:300|key:f12|wait:300"
+        "|expect-stack:session,menu|expect-text:Title|expect-text:not set"
+        "|expect-text:none|feed:\\e]0;deck@lab: ~/src\\a|wait:300"
+        "|expect-text:deck@lab: ~/src|expect-no-text:not set"
+        "|feed:\\e]9;one\\a\\e]777;notify;Build;done\\a|wait:300"
+        "|expect-text:2 new|key:enter|wait:300"
+        "|expect-stack:session,menu,notes"
+        "|expect-text:Session / Notifications|expect-text:Build"
+        "|expect-text:done|expect-text:one|expect-notes:2,2,0"
+        "|key:esc|wait:300|expect-stack:session,menu|expect-notes:2,0,0"
+        "|expect-no-text:new|key:esc|wait:300|expect-stack:session"
+        "|expect-no-text:F12 to read|quit",
+    # Clear empties the history and the missed count. The page says how
+    # many notifications a burst lost.
+    "notes-clear":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
+        "|wait:300|expect-notes:4,4,2|key:f12|wait:300|key:enter|wait:300"
+        "|expect-stack:session,menu,notes"
+        "|expect-text:2 more came too fast to keep.|expect-text:Clear"
+        "|key:enter|wait:300|expect-notes:0,0,0|expect-text:Cleared"
+        "|expect-text:No notifications in this session."
+        "|key:esc|wait:300|expect-stack:session,menu|expect-text:none|quit",
     # A dropped session reconnects: the history stays, and the new session
     # says what arrived in between. HOME ends the history.
     "notes-reconnect":
@@ -258,14 +286,23 @@ SCENARIOS = {
         "|expect-notes:2,2,0|session:drop|wait:400"
         "|expect-stack:connecting"
         "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
-    # Setup > System turns notifications off: the history keeps nothing.
+    # A drop under the history page ends the session, as under the sheet.
+    # The history goes with the session.
+    "notes-drop":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|key:f12|wait:300|key:enter|wait:300"
+        "|expect-stack:session,menu,notes|expect-notes:1,1,0|session:drop"
+        "|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # Setup > System turns notifications off: the history keeps nothing,
+    # and the sheet and the page say so.
     "notes-off":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
         "|expect-text:Setup / System|expect-text:Notifications"
         "|key:down|key:down|key:down|key:left|key:left|key:enter|wait:300"
-        "|key:esc|wait:300|key:esc|wait:500|expect:home|tap:130,64|wait:150"
-        "|expect-stack:connecting|feed:\\e]9;one\\a|wait:200"
-        "|expect-notes:0,0,0|quit",
+        "|key:esc|wait:300|key:esc|wait:500|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|expect-notes:0,0,0|key:f12|wait:300"
+        "|expect-text:off|key:enter|wait:300|expect-stack:session,menu,notes"
+        "|expect-text:Notifications are off: Setup, System.|quit",
     # The history stays through the retries of a connect. A lock ends it.
     "notes-lock":
         PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
@@ -684,7 +721,6 @@ FIXTURE_EDITS = {
     "editor-key-back": KEY_MISSING,
     "idle-locks-retry-loop": LOOPBACK_CLOSED,
     "notes-lock": LOOPBACK_CLOSED,
-    "notes-off": LOOPBACK_CLOSED,
     "notes-reconnect": LOOPBACK_CLOSED,
     "host-delete-shared-key": [
         ("auth=password\npassword=changeme", "auth=key\nkey_id=id_deck"),

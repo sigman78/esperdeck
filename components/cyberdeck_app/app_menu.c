@@ -11,6 +11,7 @@
 #include "app_widgets.h"
 #include "font.h"
 #include "ssh_client.h"
+#include "vterm.h"
 #include "wifi_manager.h"
 
 #include "esp_log.h"
@@ -21,7 +22,7 @@
 /* Region ids. An item has ID_OPT + item * MENU_PICK_MAX + option. */
 enum {
     ID_PREV = 1, ID_NEXT,
-    ID_RESET = 10, ID_SETUP, ID_DISCONNECT,
+    ID_RESET = 10, ID_SETUP, ID_DISCONNECT, ID_NOTES,
     ID_HUB = 20,
     ID_OPT = 100,
     ID_ROW = 200,
@@ -397,64 +398,35 @@ static void draw_hub(void)
     }
 }
 
-/* "42 s", "14 min" or "2 h 14 min": the units are separate words. */
-static void fmt_span(char *buf, size_t sz, uint64_t s)
-{
-    if (s < 60)
-        snprintf(buf, sz, "%u s", (unsigned)s);
-    else if (s < 3600)
-        snprintf(buf, sz, "%u min", (unsigned)(s / 60));
-    else
-        snprintf(buf, sz, "%u h %u min", (unsigned)(s / 3600),
-                 (unsigned)(s / 60 % 60));
-}
-
-/* The session sheet: a slate panel centred over the dimmed terminal, above
- * the status row. Short grids drop the info lines, then the gaps. */
+/* The session sheet (ui_sheet): the title the remote set, the four
+ * actions and the clocks. */
 static void draw_sheet(void)
 {
-    const int cols = ui_cols(), rows = ui_rows();
-    ui_dim();
-    const ui_rect_t area = ui_rect(0, 0, cols, rows > 1 ? rows - 1 : rows);
-    const bool info = area.h >= 18, gaps = area.h >= 15;
-    const int g = gaps ? 1 : 0;
-    const ui_rect_t sheet = ui_center(area, cols >= 32 ? 30 : cols,
-                                      info ? 18 : gaps ? 15 : 11);
-    s_menu.sheet = sheet;
-    ui_fill(sheet.x, sheet.y, sheet.w, sheet.h, UI_TEXT);
-    ui_rect_t inn = ui_inset(sheet, 1, 1);
-
     const conn_profile_t *cp = conn_active();
-    ui_focus_default(ID_RESET);
-    ui_title(ui_cut_top(&inn, 3), "Session",
-             cp && cp->name[0] ? cp->name : "Connected", NULL, true);
-    ui_part(ui_cut_top(&inn, 3), ID_RESET,
-            &(ui_part_t){ .title = "Reset terminal" }, NULL);
-    ui_part(ui_cut_top(&inn, 3), ID_SETUP,
-            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
-    ui_cut_top(&inn, g);
-    ui_push(ui_cut_top(&inn, 3), ID_DISCONNECT, "Disconnect", UI_TONE_TINT,
-            OVERLAY_COL_RED, 0);
-    if (!info) return;
-
-    ui_cut_top(&inn, g);
     const uint64_t now_ms = (uint64_t)app.anim_frame * ANIM_PERIOD_MS;
     const uint64_t ss = conn_session_start();
-    char up[32], span[32];
-    fmt_span(up, sizeof up, now_ms / 1000);
-    fmt_span(span, sizeof span, now_ms > ss ? (now_ms - ss) / 1000 : 0);
-    const char *lab[2] = { "Uptime", "Session" };
-    const char *val[2] = { up, span };
-    const ui_rect_t txt = ui_inset(inn, 1, 0);
-    const int lw = 9;
-    for (int i = 0; i < 2; i++) {
-        const int y = inn.y + i;
-        ui_pen(OVERLAY_COL_CYAN);
-        ui_text(ui_rect(txt.x, y, lw, 1), lab[i], UI_TEXT, UI_LEFT);
-        ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(txt.x + lw, y, txt.w - lw, 1), val[i], UI_TEXT,
-                 UI_MUTED, UI_LEFT);
-    }
+    char up[32], span[32], title[VTERM_TITLE_MAX], notes[24];
+    app_fmt_span(up, sizeof up, now_ms / 1000);
+    app_fmt_span(span, sizeof span, now_ms > ss ? (now_ms - ss) / 1000 : 0);
+    vterm_title(title, sizeof title);
+
+    /* The unread count, else how many the history holds. */
+    int count = 0, unread = 0;
+    if (!notify_stats(&count, &unread, NULL))
+        snprintf(notes, sizeof notes, "off " UI_S_CHEVRON);
+    else if (unread)
+        snprintf(notes, sizeof notes, "%d new " UI_S_CHEVRON, unread);
+    else if (count)
+        snprintf(notes, sizeof notes, "%d " UI_S_CHEVRON, count);
+    else
+        snprintf(notes, sizeof notes, "none " UI_S_CHEVRON);
+
+    s_menu.sheet = ui_sheet(&(ui_sheet_t){
+        .host = cp && cp->name[0] ? cp->name : "Connected",
+        .title = title, .notes = notes, .notes_bold = unread > 0,
+        .uptime = up, .session = span,
+        .id_notes = ID_NOTES, .id_setup = ID_SETUP, .id_reset = ID_RESET,
+        .id_disconnect = ID_DISCONNECT });
 }
 
 static void render_menu(uint64_t now)
@@ -653,6 +625,7 @@ static void menu_press(ui_id_t id, uint64_t now)
     case ID_RESET:        menu_act_reset_terminal(now);   return;
     case ID_SETUP:        menu_goto(MS_CONFIG);           return;
     case ID_DISCONNECT:   menu_act_disconnect(now);       return;
+    case ID_NOTES:        notes_open(now);                return;
     default: break;
     }
     if (id >= ID_ROW) {

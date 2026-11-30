@@ -2049,39 +2049,118 @@ static void scr_import_rejected(void)
 }
 
 /* Session menu: a slate sheet centred over the dimmed terminal. */
+#define LAB_HOST_TITLE "deck@homelab: ~/src/cyberdeck"
+#define LAB_LONG_TITLE \
+    "deck@edge-gateway-03.eu-west-2.compute.internal: " \
+    "/srv/releases/api-gateway/2.14.1/config"
+
+static void lab_sheet(const char *title, const char *notes, bool bold)
+{
+    ui_sheet(&(ui_sheet_t){
+        .host = PROFILES[0].name, .title = title, .notes = notes,
+        .notes_bold = bold, .uptime = "2 h 14 min", .session = "14 min",
+        .id_notes = MO_BTN, .id_setup = MO_BTN + 1, .id_reset = MO_BTN + 2,
+        .id_disconnect = MO_BTN + 3 });
+}
+
 static void scr_menu(void)
 {
-    const int cols = ui_cols(), rows = ui_rows();
+    lab_sheet(LAB_HOST_TITLE, "2 new " UI_S_CHEVRON, true);
+}
 
-    ui_dim();
-    const ui_rect_t area = ui_rect(0, 0, cols, rows > 1 ? rows - 1 : rows);
-    const bool info = area.h >= 18, gaps = area.h >= 15;
-    const int g = gaps ? 1 : 0;
-    const ui_rect_t sheet = ui_center(area, cols >= 32 ? 30 : cols,
-                                      info ? 18 : gaps ? 15 : 11);
-    ui_fill(sheet.x, sheet.y, sheet.w, sheet.h, UI_TEXT);
-    ui_rect_t inn = ui_inset(sheet, 1, 1);
-    ui_title(ui_cut_top(&inn, 3), "Session", PROFILES[0].name, NULL, true);
-    ui_part(ui_cut_top(&inn, 3), MO_BTN,
-            &(ui_part_t){ .title = "Reset terminal" }, NULL);
-    ui_part(ui_cut_top(&inn, 3), MO_BTN + 1,
-            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
-    ui_cut_top(&inn, g);
-    ui_push(ui_cut_top(&inn, 3), MO_BTN + 2, "Disconnect", UI_TONE_TINT,
-            OVERLAY_COL_RED, 0);
-    if (!info) return;
+static void scr_menu_empty(void)
+{
+    lab_sheet("", "none " UI_S_CHEVRON, false);
+}
 
-    ui_cut_top(&inn, g);
-    const char *lab[2] = { "Uptime", "Session" };
-    const char *val[2] = { "2 h 14 min", "14 min" };
-    const ui_rect_t txt = ui_inset(inn, 1, 0);
-    for (int i = 0; i < 2; i++) {
-        ui_pen(OVERLAY_COL_CYAN);
-        ui_text(ui_rect(txt.x, inn.y + i, 9, 1), lab[i], UI_TEXT, UI_LEFT);
+static void scr_menu_long(void)
+{
+    lab_sheet(LAB_LONG_TITLE, "2 new " UI_S_CHEVRON, true);
+}
+
+/* The notification history, newest first. age is in seconds. */
+typedef struct {
+    const char *title, *body;
+    int         age;
+    bool        unread;
+    int         reps;
+} lab_note_t;
+
+static const lab_note_t MO_NOTE_LIST[] = {
+    { "Build", "finished, 3 warnings", 20, true, 1 },
+    { "", "backup done: 14.2 GB to nas in 6 min", 140, true, 1 },
+    { "cargo", "test result: ok. 214 passed; 0 failed; 3 ignored; finished in 41.07 s", 300, false, 3 },
+    { "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0", "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", 900, false, 1 },
+    { "Deploy to staging", LAB_LONG_BODY, 1900, false, 1 },
+    { "", "make: *** [Makefile:212: flash] Error 2", 3700, false, 1 },
+    { "rsync", "photos: 1204 files, 3.1 GB, no errors", 4100, false, 1 },
+    { "", "long-running job 4411 ended with status 0", 5000, false, 1 },
+    { "apt", "12 packages can be upgraded", 6000, false, 1 },
+    { "CI", "pipeline 8841 passed on main", 7000, false, 1 },
+    { "", "disk /dev/sda1 is at 91 %", 7300, false, 1 },
+    { "pytest", "3 failed, 211 passed in 58.20 s", 8000, false, 1 },
+    { "Download", "ubuntu-26.04-live-server-arm64.iso is complete", 9000, false, 1 },
+    { "", "timer: tea is ready", 9500, false, 1 },
+    { "docker", "image cyberdeck-ci:latest built", 9900, false, 1 },
+    { "", "agent: waiting for your input", 10000, false, 1 },
+};
+
+/* "42 s", "14 min" or "2 h 14 min"; app_fmt_span in the shell. */
+static void lab_span(char *buf, size_t sz, int s)
+{
+    if (s < 60) snprintf(buf, sz, "%d s", s);
+    else if (s < 3600) snprintf(buf, sz, "%d min", s / 60);
+    else snprintf(buf, sz, "%d h %d min", s / 3600, s / 60 % 60);
+}
+
+static void draw_notes(int count, const char *hint)
+{
+    ui_slate_t pg = ui_slate_page();
+    if (count > pg.body.h) count = pg.body.h;
+    ui_rect_t head = pg.header;
+    if (count) ui_pill(&head, MO_BTN, "Clear", UI_TONE_CARD, 0, 0);
+    ui_title(head, "Session", "Notifications", NULL, true);
+    if (!count) {
         ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(txt.x + 9, inn.y + i, txt.w - 9, 1), val[i], UI_TEXT,
-                 UI_MUTED, UI_LEFT);
+        ui_text(ui_rect(pg.body.x + 1, pg.body.y, pg.body.w - 2, 1),
+                "No notifications in this session.", UI_MUTED, UI_LEFT);
     }
+    char right[NELEM(MO_NOTE_LIST)][24];
+    int rw = 0;
+    for (int i = 0; i < count; i++) {
+        const lab_note_t *e = &MO_NOTE_LIST[i];
+        char span[16];
+        lab_span(span, sizeof span, e->age);
+        if (e->reps > 1)
+            snprintf(right[i], sizeof right[i], UI_S_TIMES "%d  %s", e->reps,
+                     span);
+        else
+            snprintf(right[i], sizeof right[i], "%s", span);
+        if (ui_len(right[i]) > rw) rw = ui_len(right[i]);
+    }
+    for (int i = 0; i < count; i++) {
+        const lab_note_t *e = &MO_NOTE_LIST[i];
+        ui_note_row(ui_rect(pg.body.x, pg.body.y + i, pg.body.w, 1),
+                    &(ui_note_t){ .title = e->title, .body = e->body,
+                                  .right = right[i], .unread = e->unread },
+                    rw);
+    }
+    mo_bar(pg.status, hint, "Esc back", NULL);
+}
+
+static void scr_notes(void)
+{
+    draw_notes(NELEM(MO_NOTE_LIST), "The bar at the top goes back.");
+}
+
+static void scr_notes_empty(void)
+{
+    draw_notes(0, "The bar at the top goes back.");
+}
+
+static void scr_notes_few(void)
+{
+    draw_notes(5, "184 more came too fast to keep.");
 }
 
 static const lab_screen_t MO_SCREENS[] = {
@@ -2199,6 +2278,11 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_BTN },
     { "mo-menu",        scr_menu,        .slate = true, .term = true,
       .focus = MO_BTN },
+    { "mo-menu-empty",  scr_menu_empty,  .slate = true, .term = true },
+    { "mo-menu-long",   scr_menu_long,   .slate = true, .term = true },
+    { "mo-notes",       scr_notes,       .slate = true },
+    { "mo-notes-empty", scr_notes_empty, .slate = true },
+    { "mo-notes-few",   scr_notes_few,   .slate = true },
     { "mo-pair-scan",   scr_pair_scan,   .slate = true },
     { "mo-pair",        scr_pair,        .slate = true,
       .focus = MO_HOST },

@@ -21,7 +21,7 @@ typedef enum {
     SCR_BOOT, SCR_HOME, SCR_POWEROFF, SCR_PAIRING, SCR_HOSTKEY,
     SCR_CONNECTING, SCR_SESSION, SCR_MENU, SCR_WIFIPROV,
     SCR_PROFILE, SCR_SSHIMPORT, SCR_UNLOCK, SCR_SAVER, SCR_HOST, SCR_ASK,
-    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV,
+    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES,
     SCR_COUNT
 } scr_id_t;
 
@@ -52,6 +52,19 @@ const notif_entry_t *notify_card(int *extra);
 void notify_dismiss(bool seen);
 /** Entries that arrived with the terminal hidden, since the last call. */
 int notify_take_away(void);
+/** History facts; a NULL pointer skips one. False when the mode is Off. */
+bool notify_stats(int *count, int *unread, uint32_t *missed);
+/** Entry @p i, 0 = newest. NULL when out of range. */
+const notif_entry_t *notify_at(int i);
+/** The person saw the list: mark all read and drop the return note. */
+void notify_mark_read(void);
+/** The Clear action: forget every entry and the missed count. */
+void notify_clear(void);
+
+/* ---- notification history page (app_notes.c) ---- */
+
+extern const nav_screen_t notes_screen;
+void notes_open(uint64_t now);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;

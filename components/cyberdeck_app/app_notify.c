@@ -104,6 +104,32 @@ int notify_take_away(void)
     return s_nt.n ? notif_take_away(s_nt.n) : 0;
 }
 
+bool notify_stats(int *count, int *unread, uint32_t *missed)
+{
+    const notif_t *n = s_nt.n;
+    if (count)  *count  = n ? notif_count(n) : 0;
+    if (unread) *unread = n ? notif_unread(n) : 0;
+    if (missed) *missed = n ? notif_missed(n) : 0;
+    return s_nt.cfg.mode != NOTIF_OFF;
+}
+
+const notif_entry_t *notify_at(int i)
+{
+    return s_nt.n ? notif_at(s_nt.n, i) : NULL;
+}
+
+void notify_mark_read(void)
+{
+    if (!s_nt.n) return;
+    notif_mark_read(s_nt.n);
+    (void)notif_take_away(s_nt.n);
+}
+
+void notify_clear(void)
+{
+    if (s_nt.n) notif_clear(s_nt.n);
+}
+
 #ifdef BUILD_SIMULATOR
 void cyberdeck_app_debug_notes(char *buf, size_t sz)
 {

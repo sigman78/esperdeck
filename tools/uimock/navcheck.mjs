@@ -30,7 +30,7 @@ const STATES = {
     { wa: { ssid: 'Workshop', pass: 'longenough', show: true } }],
   'mo-edit': [{}, { host: -1 }, { host: 3 }, { host: 3, keys: [] }],
   'mo-card': [{}, { card: 'plain' }, { card: 'long' }],
-  'mo-sheet': [{}, { unread: 0, count: 0, title: '' }],
+  'mo-menu': [{}, { unread: 0, count: 0, title: '' }],
   'mo-notes': [{}, { notes: 0 }, { notes: 2 }],
 };
 const prefix = process.argv[2] || 'mo-';

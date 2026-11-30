@@ -1506,36 +1506,6 @@ function moImport(ui, app) {
   moBarRow(ui, pg.status,'', '');
 }
 
-// Session menu: a slate sheet centred over the dimmed terminal, above the
-// status row. Its parts are the same parts, because the sheet is screen
-// background. Short grids drop the info lines, then the gaps.
-function moMenu(ui, app) {
-  const st = app.state, p = moHostOf(st);
-  ui.term(TERM_LINES, MO_TERM_FG, 0);
-  ui.dim();
-  const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
-  const info = area.h >= 18, gaps = area.h >= 15, g = gaps ? 1 : 0;
-  const sheet = center(area, ui.cols >= 32 ? 30 : ui.cols, info ? 18 : gaps ? 15 : 11);
-  ui.fill(sheet, ' ', S.TEXT);
-  const inn = inset(sheet, 1, 1);
-  moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN, { title: 'Reset terminal' }, { tap: () => app.back() });
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN + 1, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
-  cutTop(inn, g);
-  moBtn(ui, cutTop(inn, 3), MO_ID.BTN + 2, 'Disconnect', { tone: 'tint', accent: C.RED },
-    { tap: () => app.home() });
-  if (!info) return;
-  cutTop(inn, g);
-  const txt = inset(inn, 1, 0), lw = 9;
-  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([label, value], i) => {
-    const y = inn.y + i;
-    ui.pen(MO_LABEL);
-    ui.text(rect(txt.x, y, lw, 1), label, S.TEXT, LEFT);
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(txt.x + lw, y, txt.w - lw, 1), value, S.TEXT, S.MUTED);
-  });
-}
-
 // In-session toast: a panel-tone box at the top right of the terminal.
 function moSession(ui, app) {
   const t = app.state.toast || { text: 'session dropped - reconnecting', tone: NOTE.PLAIN };
@@ -1544,10 +1514,11 @@ function moSession(ui, app) {
 }
 
 // ---- Host messages: the terminal title and notifications from the remote.
-// Proposals for docs/host-messages.md. None is in MO_GATE yet: the C parts
-// follow the user's verdict.
+// Design: docs/host-messages.md.
 
 const MO_HOST_TITLE = 'deck@homelab: ~/src/cyberdeck';
+const MO_LONG_TITLE = 'deck@edge-gateway-03.eu-west-2.compute.internal: '
+  + '/srv/releases/api-gateway/2.14.1/config';
 const MO_LONG_BODY = 'rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error rate '
   + '0.02 % over 15 min; the previous release stays for rollback until 09:00 UTC tomorrow';
 // The history, newest first. age is in seconds. reps counts merged repeats.
@@ -1914,6 +1885,11 @@ export const MO_GATE = [
     state: () => ({ ask: { title: 'Replace the pinned key?', verb: 'Replace', accent: C.RED,
                            lines: ['A changed key can mean an attack.', 'The old pin is lost.'] } }) },
   { name: 'mo-menu', sketch: 'mo-menu', pose: { focus: MO_ID.BTN } },
+  { name: 'mo-menu-empty', sketch: 'mo-menu', state: () => ({ title: '', unread: 0, count: 0 }) },
+  { name: 'mo-menu-long', sketch: 'mo-menu', state: () => ({ title: MO_LONG_TITLE }) },
+  { name: 'mo-notes', sketch: 'mo-notes' },
+  { name: 'mo-notes-empty', sketch: 'mo-notes', state: () => ({ notes: 0 }) },
+  { name: 'mo-notes-few', sketch: 'mo-notes', state: () => ({ notes: 5, missed: 184 }) },
   { name: 'mo-pair-scan', sketch: 'mo-pair' },
   { name: 'mo-pair', sketch: 'mo-pair', state: () => ({ n: 2 }), pose: { focus: MO_ID.HOST } },
   { name: 'mo-pair-closing', sketch: 'mo-pair', state: () => ({ n: 1, left: 9 }), pose: { focus: MO_ID.BTN } },
@@ -1960,11 +1936,10 @@ export const MO_SKETCHES = [
   { name: 'mo-wifi', title: 'Add a network from the phone', theme: 'slate', draw: moWifi },
   { name: 'mo-wifiadd', title: 'Add a network by hand', theme: 'slate', draw: moWifiAdd },
   { name: 'mo-import', title: 'Import hosts', theme: 'slate', draw: moImport },
-  { name: 'mo-menu', title: 'Session menu sheet', theme: 'slate', draw: moMenu },
+  { name: 'mo-menu', title: 'Session sheet', theme: 'slate', draw: moSheet },
   { name: 'mo-session', title: 'Session toast', theme: 'slate', draw: moSession },
   { name: 'mo-card', title: 'Notification card', theme: 'slate', draw: moCardScreen },
-  { name: 'mo-sheet', title: 'Session sheet with title and notifications (proposal)', theme: 'slate', draw: moSheet },
-  { name: 'mo-notes', title: 'Notification history (proposal)', theme: 'slate', draw: moNotes },
+  { name: 'mo-notes', title: 'Notification history', theme: 'slate', draw: moNotes },
   { name: 'mo-glyphs', title: 'Block, box and mark glyphs', theme: 'slate', draw: moGlyphs },
   { name: 'mo-parts', title: 'Parts in every state', theme: 'slate', draw: moParts },
 ];
