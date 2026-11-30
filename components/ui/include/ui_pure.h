@@ -141,6 +141,27 @@ typedef struct {
 bool ui_card_plan(int room, const char *host, int extra_len,
                   const char *title, const char *body, ui_card_plan_t *out);
 
+/* A part that slides in and out. p is 0 when the part is away and
+ * UI_SLIDE_FULL when it is in place. All zero is away, at rest. */
+#define UI_SLIDE_FULL 1000
+
+typedef struct {
+    uint64_t t0;     /* ms: start of the trip under way */
+    uint16_t p;
+    bool     on;     /* the trip under way leads into place */
+} ui_slide_t;
+
+/** Move @p s to time @p now, toward its place when @p on, else away. A
+ *  whole trip takes @p in_ms or @p out_ms. A change of @p on turns the
+ *  part round from where it is. Returns p. */
+int ui_slide_step(ui_slide_t *s, bool on, uint64_t now, uint32_t in_ms,
+                  uint32_t out_ms);
+
+/** Cells a part at @p p is off its place: @p span at 0, none at
+ *  UI_SLIDE_FULL. The part slows as it lands, so it also leaves slowly
+ *  and gathers speed. */
+int ui_slide_shift(int span, int p);
+
 /** Wrap UTF-8 @p text into two lines of @p w cells. Each line goes into
  *  a buffer of @p sz bytes. The first line breaks at the last space that
  *  fits, or cuts a word at @p w. The second line takes the rest whole.

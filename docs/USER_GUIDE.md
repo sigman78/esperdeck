@@ -248,7 +248,8 @@ the terminal picture.
 finished". The deck shows it as a card at the top right of the terminal:
 the host's name on the first row, then the title and up to two lines of
 text. The first row is the deck's own, so text from the remote cannot
-pass for a message from the deck.
+pass for a message from the deck. The card slides in from the right
+edge and slides back out when it leaves.
 
 - The card leaves after the popup time, when you tap it, or when
   **F12** opens the menu. No key takes it down: in a session every key

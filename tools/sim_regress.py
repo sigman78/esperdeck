@@ -317,6 +317,17 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]9;shortcard\\a|wait:300|expect-text:shortcard"
         "|wait:5200|expect-no-text:shortcard|expect-notes:1,1,0|quit",
+    # The card slides in from the right edge and back out. 80 ms after
+    # the arrival the end of the body is still past the edge. A card
+    # whose time is up stays in sight on its way out. The policy took
+    # the second card down 50 ms before the check.
+    "notes-card-motion":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;finished, 3 warnings\\a|wait:80"
+        "|expect-no-text:warnings|expect-text:warnings"
+        "|wait:5000|expect-no-text:warnings"
+        "|feed:\\e]9;second\\a|wait:4050|expect-text:second"
+        "|expect-no-text:second|expect-notes:2,2,0|quit",
     # "Lock deck" from inside the session takes the session off the stack.
     # The gate pad is alone, and the history is gone.
     "notes-lock-deck":
@@ -836,6 +847,7 @@ FIXTURE_FILES["setup-wifi-add-esc"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
 FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
+FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 
 # Lines a scenario must leave in a section of settings.ini.
 FIXTURE_WROTE = {

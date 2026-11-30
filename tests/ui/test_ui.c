@@ -935,6 +935,57 @@ static void test_card_counts_characters_not_bytes(void)
     TEST_ASSERT_EQUAL(1, p.nlines);
 }
 
+static void test_slide_runs_each_way_in_its_own_time(void)
+{
+    ui_slide_t s = { 0 };
+    /* At rest and away: staying away moves nothing. */
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 5000, 240, 160));
+    /* The way in starts at the first step that asks for it. */
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, true, 5000, 240, 160));
+    TEST_ASSERT_EQUAL(500, ui_slide_step(&s, true, 5120, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 5240, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 99000, 240, 160));
+    /* The way out has its own time. */
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, false, 99000, 240, 160));
+    TEST_ASSERT_EQUAL(750, ui_slide_step(&s, false, 99040, 240, 160));
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 99160, 240, 160));
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 99999, 240, 160));
+}
+
+static void test_slide_turns_round_from_where_it_is(void)
+{
+    ui_slide_t s = { 0 };
+    ui_slide_step(&s, true, 1000, 240, 160);
+    TEST_ASSERT_EQUAL(250, ui_slide_step(&s, true, 1060, 240, 160));
+    /* Out from a quarter in: a quarter of the way out remains. */
+    TEST_ASSERT_EQUAL(250, ui_slide_step(&s, false, 1060, 240, 160));
+    TEST_ASSERT_EQUAL(125, ui_slide_step(&s, false, 1080, 240, 160));
+    /* And back in from there. */
+    TEST_ASSERT_EQUAL(125, ui_slide_step(&s, true, 1080, 240, 160));
+    TEST_ASSERT_EQUAL(625, ui_slide_step(&s, true, 1200, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 1290, 240, 160));
+}
+
+static void test_slide_shift_slows_as_the_part_lands(void)
+{
+    TEST_ASSERT_EQUAL(41, ui_slide_shift(41, 0));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(41, UI_SLIDE_FULL));
+    TEST_ASSERT_EQUAL(10, ui_slide_shift(41, 500));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(0, 0));
+    TEST_ASSERT_EQUAL(41, ui_slide_shift(41, -5));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(41, UI_SLIDE_FULL + 5));
+    /* Never back the way it came, and each step is no longer than the
+     * one before. */
+    int prev = 41, step = 41;
+    for (int p = 100; p <= UI_SLIDE_FULL; p += 100) {
+        const int at = ui_slide_shift(41, p);
+        TEST_ASSERT_TRUE(at <= prev);
+        TEST_ASSERT_TRUE(prev - at <= step);
+        step = prev - at;
+        prev = at;
+    }
+}
+
 static void test_group4_spaces_every_fourth_character(void)
 {
     char o[32];
@@ -1420,6 +1471,9 @@ int main(void)
     RUN_TEST(test_card_stops_at_its_limits);
     RUN_TEST(test_card_head_row_makes_room_for_host_and_count);
     RUN_TEST(test_card_counts_characters_not_bytes);
+    RUN_TEST(test_slide_runs_each_way_in_its_own_time);
+    RUN_TEST(test_slide_turns_round_from_where_it_is);
+    RUN_TEST(test_slide_shift_slows_as_the_part_lands);
     RUN_TEST(test_group4_spaces_every_fourth_character);
     RUN_TEST(test_qr_glyph_holds_two_modules);
     RUN_TEST(test_qr_panel_adds_zone_and_caption);

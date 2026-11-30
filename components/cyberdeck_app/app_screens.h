@@ -48,6 +48,9 @@ void notify_cfg_set(const app_notify_cfg_t *c);
 /** The entry on the card and the arrivals it stands in for, or NULL
  *  when no card is up. */
 const notif_entry_t *notify_card(int *extra);
+/** The text and count notify_card last returned: a card on its way out
+ *  draws from it. NULL when the feature is off. */
+const notif_entry_t *notify_card_last(int *extra);
 /** Take the card down. @p seen marks its entry as read. */
 void notify_dismiss(bool seen);
 /** Entries that arrived with the terminal hidden, since the last call. */

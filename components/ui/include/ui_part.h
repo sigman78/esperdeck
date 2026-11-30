@@ -314,6 +314,11 @@ typedef struct {
  *  empty rect when @p area has no room for a card. */
 ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c);
 
+/** The width ui_card gives this card in @p room cells; 0 with no room.
+ *  The grid drops the cells past its edge. An area moved to the right
+ *  slides the card off it. */
+int ui_card_w(int room, const ui_card_t *c);
+
 /* The session sheet. title is the title the remote set; NULL or "" shows
  * "not set". notes is the right text of the Notifications part. */
 typedef struct {

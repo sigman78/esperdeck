@@ -698,15 +698,29 @@ void ui_toast(ui_rect_t r, const char *text, uint8_t tone)
     ui_pen(OVERLAY_COL_DEFAULT);
 }
 
+/* The card's count text and its layout in @p room cells. */
+static bool card_plan(int room, const ui_card_t *c, char extra[12],
+                      ui_card_plan_t *p)
+{
+    extra[0] = '\0';
+    if (c->extra > 0) snprintf(extra, 12, "+%d", c->extra);
+    return ui_card_plan(room, str(c->host), ui_len(extra), str(c->title),
+                        str(c->body), p);
+}
+
+int ui_card_w(int room, const ui_card_t *c)
+{
+    char extra[12];
+    ui_card_plan_t p;
+    return card_plan(room, c, extra, &p) ? p.w : 0;
+}
+
 ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c)
 {
-    char extra[12] = "";
-    if (c->extra > 0) snprintf(extra, sizeof extra, "+%d", c->extra);
-    const int ew = extra[0] ? ui_len(extra) + 2 : 0;
+    char extra[12];
     ui_card_plan_t p;
-    if (!ui_card_plan(area.w, str(c->host), ui_len(extra), str(c->title),
-                      str(c->body), &p))
-        return ui_rect(0, 0, 0, 0);
+    if (!card_plan(area.w, c, extra, &p)) return ui_rect(0, 0, 0, 0);
+    const int ew = extra[0] ? ui_len(extra) + 2 : 0;
 
     const ui_rect_t r = ui_rect(area.x + area.w - p.w, area.y, p.w, p.h);
     const ui_rect_t hit = ui_rect(r.x, r.y, r.w, r.h > 3 ? r.h : 3);

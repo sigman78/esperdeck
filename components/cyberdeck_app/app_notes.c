@@ -13,6 +13,8 @@
 
 enum { ID_CLEAR = 1 };
 
+#define NOTES_AGE_STEP_MS 10000
+
 void notes_open(uint64_t now)
 {
     nav_push(SCR_NOTES, 0, now);
@@ -50,7 +52,7 @@ static void notes_tick(uint64_t now)
         session_dropped(now);
         return;
     }
-    /* The ages run, and a new entry can arrive. */
+    /* A new entry can arrive, and the ages step. */
     if (now >= app.next_anim) {
         app.next_anim = now + ANIM_PERIOD_MS;
         nav_invalidate();
@@ -78,12 +80,16 @@ static void render_notes(uint64_t now)
         return;
     }
 
+    /* The ages read a clock that steps, so every row changes at once and
+     * no row counts seconds. */
+    const uint64_t clock = now - now % NOTES_AGE_STEP_MS;
     char right[NOTIF_HISTORY][32];
     int rw = 0;
     for (int i = 0; i < count; i++) {
         const notif_entry_t *e = notify_at(i);
         char span[16];
-        app_fmt_span(span, sizeof span, now > e->at ? (now - e->at) / 1000 : 0);
+        app_fmt_span(span, sizeof span,
+                     clock > e->at ? (clock - e->at) / 1000 : 0);
         if (e->repeats > 1)
             snprintf(right[i], sizeof right[i], UI_S_TIMES "%u  %s",
                      (unsigned)e->repeats, span);

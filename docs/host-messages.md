@@ -203,6 +203,23 @@ The user gave a verdict on the sketches of the display model
   notification replaces it and a counter shows how many came with it.
 - **Card and toast.** The deck's toast keeps the top row. While a toast
   is up, the card starts on the row under it.
+- **Motion** (decided 2026-11-29). The card slides in from past the
+  right edge in 240 ms and slows as it lands. It slides back out in
+  160 ms when its time is up or on a tap. A card that goes down under
+  another screen has no way out to show: the F12 sheet covers it at
+  once, and nothing replays on return. A newer notification changes the
+  text in place, with no motion: a flood raises a card every 2 s. A
+  card on its way out takes no tap. A new card that arrives then turns
+  the slide round from where it is.
+  The overlay is a grid of opaque cells, so the card moves by whole
+  cells and cannot fade. The shell draws each step
+  (`render_session_chrome`); the render interrupt has no part in it. The
+  simulator steps every 16 ms. The deck's main loop steps every 50 ms
+  when no input arrives, so the way in has about five steps there and
+  the way out three. `ui_slide_step` and `ui_slide_shift` in `ui_pure`
+  hold the timing and the curve. The policy does not know the motion:
+  `app_notify.c` keeps a copy of the card's text for the way out,
+  because the policy may reuse the entry's slot.
 - **Leaving.** After the set time, on a tap on the card, or when F12
   opens the sheet. No key takes it down: every key goes to the remote.
   The "stay" setting removes the timer. A dismissed card has no hold
@@ -222,7 +239,10 @@ The user gave a verdict on the sketches of the display model
   history page.
 - **History page.** A list with one row for each entry, newest first:
   the title in bold, the body after it, the repeat count and the age at
-  the right. An unread entry has a blue mark. One action clears the
+  the right. The ages move in steps of 10 s, all rows at once, so a
+  list of fresh entries does not count seconds (decided 2026-11-30). An
+  entry newer than the last step shows 0 s. An unread entry has a blue
+  mark. One action clears the
   list. Leaving the page marks all as read. The history holds 16 and the
   shortest grid has 16 rows of body, so the page has no pager.
   **Known cost:** a row cuts a long body with an ellipsis, and the card
@@ -256,7 +276,9 @@ The user gave a verdict on the sketches of the display model
 4. **UI** (done). The kit parts `ui_card`, `ui_sheet` and
    `ui_note_row` match the display model cell for cell (gate frames
    `mo-card*`, `mo-menu*`, `mo-notes*`, and the settings rows in
-   `mo-section`). The shell has the feed path (`app_notify.c`), the card
+   `mo-section`). The slide of the card is not in the model: a card
+   in place draws the same cells as before. The shell has the feed
+   path (`app_notify.c`), the card
    in the session chrome, the sheet, the history page (`app_notes.c`)
    and the two settings. Ten regress scenarios (`notes-*`) cover them
    in the simulator. The simulator fakes a live session for these
@@ -270,7 +292,8 @@ The user gave a verdict on the sketches of the display model
    also check the line the setting leaves in `settings.ini`.
    Two more pin facts the guide states: `notes-lock-deck` ("Lock deck"
    in a session ends the history) and `notes-wrapped` (a notification
-   in tmux's passthrough wrapper).
+   in tmux's passthrough wrapper). `notes-card-motion` samples the card
+   on its way in and on its way out.
    The drive steps that
    inject remote bytes (`feed:`) and check the title (`expect-title:`)
    arrived with stage 2. The steps that check the history

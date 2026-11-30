@@ -17,8 +17,16 @@
 
 static const char *TAG = "app_notify";
 
+/* One block in external RAM. */
+typedef struct {
+    notif_t       n;
+    notif_entry_t card;        /* the card last up, kept for its way out */
+    int           card_extra;
+} notify_store_t;
+
 static struct {
     notif_t *n;          /* in external RAM; NULL turns the feature off */
+    notify_store_t *st;
     app_notify_cfg_t cfg;
     uint32_t seq;        /* vterm_note_seq() at the last poll           */
     bool     home;       /* HOME was on the stack at the last tick      */
@@ -46,12 +54,13 @@ void notify_init(uint64_t now)
                                    .popup_s = APP_NOTIFY_DEFAULT_POPUP_S };
     storage_kv_load(cyberdeck_settings_ini, app_notify_section,
                     app_notify_fields, &s_nt.cfg);
-    s_nt.n = heap_caps_malloc(sizeof *s_nt.n,
-                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_nt.n) {
+    s_nt.st = heap_caps_calloc(1, sizeof *s_nt.st,
+                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_nt.st) {
         ESP_LOGW(TAG, "no memory: notifications are off");
         return;
     }
+    s_nt.n = &s_nt.st->n;
     notif_init(s_nt.n, now);
     cfg_apply();
 }
@@ -90,8 +99,21 @@ void notify_tick(uint64_t now)
 const notif_entry_t *notify_card(int *extra)
 {
     const notif_entry_t *e = s_nt.n ? notif_popup(s_nt.n) : NULL;
-    if (extra) *extra = e ? notif_popup_extra(s_nt.n) : 0;
+    const int x = e ? notif_popup_extra(s_nt.n) : 0;
+    if (e) {
+        /* The policy may reuse the entry's slot once the card is down. */
+        s_nt.st->card = *e;
+        s_nt.st->card_extra = x;
+    }
+    if (extra) *extra = x;
     return e;
+}
+
+const notif_entry_t *notify_card_last(int *extra)
+{
+    if (!s_nt.st) return NULL;
+    if (extra) *extra = s_nt.st->card_extra;
+    return &s_nt.st->card;
 }
 
 void notify_dismiss(bool seen)

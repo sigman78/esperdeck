@@ -381,6 +381,32 @@ bool ui_card_plan(int room, const char *host, int extra_len,
     return true;
 }
 
+int ui_slide_step(ui_slide_t *s, bool on, uint64_t now, uint32_t in_ms,
+                  uint32_t out_ms)
+{
+    const uint32_t dur = on ? in_ms : out_ms;
+    if (on != s->on) {
+        /* The new trip starts as far along as the old one had left. */
+        const uint32_t done = on ? s->p : UI_SLIDE_FULL - s->p;
+        s->on = on;
+        s->t0 = now - (uint64_t)done * dur / UI_SLIDE_FULL;
+    }
+    const uint64_t dt = now - s->t0;
+    const int done = dt >= dur ? UI_SLIDE_FULL
+                               : (int)(dt * UI_SLIDE_FULL / dur);
+    s->p = (uint16_t)(on ? done : UI_SLIDE_FULL - done);
+    return s->p;
+}
+
+int ui_slide_shift(int span, int p)
+{
+    if (span <= 0 || p >= UI_SLIDE_FULL) return 0;
+    if (p < 0) p = 0;
+    const int64_t left = UI_SLIDE_FULL - p;
+    const int64_t full = (int64_t)UI_SLIDE_FULL * UI_SLIDE_FULL;
+    return (int)((span * left * left + full / 2) / full);
+}
+
 int ui_wrap2(const char *text, int w, char *l1, char *l2, size_t sz)
 {
     ui_span_t sp[2] = { { 0 } };
