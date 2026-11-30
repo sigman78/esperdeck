@@ -299,6 +299,7 @@ esp_err_t cyberdeck_app_init(const cyberdeck_app_config_t *cfg, uint64_t now_ms)
     app_touch_scroll_apply();
     app_settings_register_reset();
     session_guard_init(now_ms);   /* [saver] load + idle timer starts at boot */
+    notify_init(now_ms);
 
     esp_err_t err = ui_init();
     if (err != ESP_OK) return err;
@@ -372,6 +373,7 @@ void cyberdeck_app_tick(uint64_t now)
     status_tick(now);            /* toast expiry + chip announcements */
     app_settings_idle_flush();   /* deferred settings saves, once held pages close */
     session_guard_tick(now);     /* idle + walk-away lock, saver or not */
+    notify_tick(now);            /* notifications from the remote */
 
     for (int i = 0; i < cyberdeck_plugin_count; i++) {
         const cyberdeck_plugin_t *p = cyberdeck_plugins[i];

@@ -1,0 +1,76 @@
+/*
+ * app_notify.c - notifications from the remote: the path from the
+ * terminal to the policy (notif.c), and how long the history lives.
+ * Nothing draws them yet. Design: docs/host-messages.md.
+ */
+
+#include "app_internal.h"
+#include "app_screens.h"
+#include "keystore.h"
+#include "notif.h"
+#include "vterm.h"
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+
+#include <stdio.h>
+
+static const char *TAG = "app_notify";
+
+static struct {
+    notif_t *n;          /* in external RAM; NULL turns the feature off */
+    uint32_t seq;        /* vterm_note_seq() at the last poll           */
+    bool     home;       /* HOME was on the stack at the last tick      */
+    bool     locked;     /* the keystore had a lock at the last tick    */
+} s_nt;
+
+void notify_init(uint64_t now)
+{
+    s_nt.n = heap_caps_malloc(sizeof *s_nt.n,
+                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_nt.n) {
+        ESP_LOGW(TAG, "no memory: notifications are off");
+        return;
+    }
+    notif_init(s_nt.n, now);
+}
+
+/* Runs on every shell tick, whatever screen is on top: the terminal holds
+ * four pending notifications only. */
+void notify_tick(uint64_t now)
+{
+    notif_t *n = s_nt.n;
+    if (!n) return;
+
+    /* The history belongs to one session. A connect takes the whole nav
+     * stack, so HOME on the stack means the session ended. A reconnect
+     * keeps the history. A lock drops it. */
+    const bool home   = nav_on_stack(SCR_HOME);
+    const bool locked = keystore_state() == KEYSTORE_LOCKED;
+    if ((home && !s_nt.home) || (locked && !s_nt.locked)) notif_clear(n);
+    s_nt.home   = home;
+    s_nt.locked = locked;
+
+    const bool front = nav_current() == SCR_SESSION;
+    const uint32_t seq = vterm_note_seq();
+    if (seq != s_nt.seq) {
+        s_nt.seq = seq;
+        vterm_note_t note;
+        uint32_t lost = 0;
+        while (vterm_note_take(&note, &lost)) {
+            if (home) continue;              /* no session to keep it for */
+            notif_lost(n, lost);
+            notif_post(n, note.title, note.body, front, now);
+        }
+    }
+    notif_tick(n, front, now);
+}
+
+#ifdef BUILD_SIMULATOR
+void cyberdeck_app_debug_notes(char *buf, size_t sz)
+{
+    const notif_t *n = s_nt.n;
+    snprintf(buf, sz, "%d,%d,%u", n ? notif_count(n) : -1,
+             n ? notif_unread(n) : -1, n ? (unsigned)notif_missed(n) : 0);
+}
+#endif

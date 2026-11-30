@@ -198,6 +198,22 @@ SCENARIOS = {
         "|feed:\\ec|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
         "|tap:130,64|wait:150|expect:connecting|expect-title:"
         "|key:esc|sleep:300|wait:700|expect:home|quit",
+    # Notifications reach the history from every screen of a session. On
+    # HOME there is no session to keep them for. The same text again joins
+    # the newest entry, and an OSC 9 progress report is not a notification.
+    # A burst overflows the terminal's four pending slots: the newest four
+    # stay and the rest count as missed. HOME ends the history.
+    "notes-feed":
+        "key:esc|wait:400|expect:home|expect-notes:0,0,0"
+        "|feed:\\e]9;stray\\a|wait:200|expect-notes:0,0,0"
+        "|tap:130,64|wait:150|expect-stack:connecting"
+        "|feed:\\e]9;backup done\\a\\e]777;notify;Build;finished\\a"
+        "|wait:200|expect-notes:2,2,0"
+        "|feed:\\e]777;notify;Build;finished\\a\\e]9;4;1;50\\a"
+        "|wait:200|expect-notes:2,2,0"
+        "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
+        "|wait:200|expect-notes:6,6,2"
+        "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
     # One tap on a tile connects. The fixture edit points it at a closed
     # loopback port. Esc cancels; the SSH thread needs real time to stop.
     "tap-connect":
@@ -616,6 +632,8 @@ FIXTURE_EDITS = {
     "tap-connect": [("host=192.168.1.10", "host=127.0.0.1"),
                     ("port=22", "port=1")],
     "title-feed": [("host=192.168.1.10", "host=127.0.0.1"),
+                   ("port=22", "port=1")],
+    "notes-feed": [("host=192.168.1.10", "host=127.0.0.1"),
                    ("port=22", "port=1")],
     "home-digit-and-edges": LOOPBACK_CLOSED,
     "hold-opens-host": [("host=192.168.1.10", "host=127.0.0.1"),

@@ -1,9 +1,11 @@
 # Host messages: terminal title and notifications
 
-> **Status: stages 1 (parser), 2 (bridge) and 3 (policy) are done.** The
-> shell does not call the policy yet: stage 4 (UI) connects it. Stages 4
-> and 5 are planned in the order below. The UI section is a proposal until the
-> model round settles it; the decisions already taken are marked. This
+> **Status: stages 1 (parser), 2 (bridge) and 3 (policy) are done. Stage
+> 4 (UI) is in progress:** the shell feeds the policy and keeps the
+> history, and the display model has sketches of the card, the sheet, the
+> history page and the settings. Nothing draws them on the deck yet. The
+> UI section is a proposal until the sketches get a verdict; the
+> decisions already taken are marked. This
 > file is the design record: what the deck accepts from the remote, what
 > it refuses, and why.
 
@@ -118,9 +120,31 @@ printf '\033]9;backup done\a'
 | `tsm` (parser and terminal model) | Recognising the sequences, UTF-8 validation, the ConEmu filter. Reports through `tsm_set_msg_cb`; the text is valid during the call only. | Storage, policy, any reply. |
 | `vterm` (bridge) | The current title (95 bytes), a pending ring of 4 notifications, a drop counter, and two counters the shell reads without the lock. A burst drops the oldest pending entry, because the newest is the one that says how the work ended. `vterm_session_begin()` clears title and ring. "Reset terminal" keeps them, as xterm does. | Time, history, settings. |
 | shell policy (`notif`, pure code, host-tested) | Text cleanup, merge of repeats, rate limits, the history ring of 16, unread count, which entry the card shows and when it leaves. | Drawing, wrapping. |
-| shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. Wrapping the text: the kit's wrap counts bytes today and must count characters first. | Protocol knowledge. |
+| shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. Wrapping the text: the kit's wrap counts characters, not bytes, and `ui_wrap_spans` wraps a body without a copy. | Protocol knowledge. |
 
 No new component edge is needed: the shell already consumes `vterm`.
+
+### The feed path (stage 4)
+
+`app_notify.c` runs on every shell tick, whatever screen is on top. A
+screen's own tick runs only while that screen is on top, and the bridge
+holds four pending notifications, so the poll cannot belong to the
+session screen. Each tick reads `vterm_note_seq()` without the lock.
+When it has moved, the tick takes every pending notification and gives
+it to the policy with one fact: whether the terminal is on top.
+
+The history is one `notif_t` in external RAM. If the allocation fails,
+the feature is off and the deck works as before.
+
+The history belongs to one session:
+
+- A connect takes the whole nav stack, so HOME on the stack means the
+  session ended. That edge clears the history.
+- An automatic reconnect does not put HOME on the stack. The history
+  stays.
+- The edge to a locked keystore clears it.
+- A notification that arrives with HOME on the stack has no session. The
+  tick takes it from the bridge and drops it.
 
 ## Policy rules (stage 3)
 
@@ -203,13 +227,17 @@ parity gate. Each default below names the choice it makes.
    session start clears them. The store is a pure module (`vthost`) with
    its own host suite.
 3. **Policy** (done). The pure module `notif` with its own host suite.
-   Nothing calls it yet.
-4. **UI.** Model sketches and gate frames, then the popup, the sheet,
-   the history page and the settings.
+4. **UI** (in progress). Done: the model sketches (`mo-card`,
+   `mo-sheet`, `mo-notes`, and the settings rows in `mo-section`), the
+   wrap that counts characters, and the feed path. One regress scenario
+   (`notes-feed`) covers the path from remote bytes to the history. To
+   do after the verdict on the sketches: gate frames, lab frames, then
+   the popup, the sheet, the history page and the settings in the shell.
 5. **Simulator and docs.** Regress scenarios for the popup, the sheet and
    the history page, then the user guide. The drive steps that inject
    remote bytes (`feed:`) and check the title (`expect-title:`) arrived
-   with stage 2, and one scenario covers the title path.
+   with stage 2, and one scenario covers the title path. The step that
+   checks the history (`expect-notes:`) arrived with stage 4.
 6. **Later, each on its own:** OSC 99, the title stack, tmux
    passthrough, a progress chip from `OSC 9 ; 4`.
 

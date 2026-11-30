@@ -190,4 +190,6 @@ bool cyberdeck_app_debug_overlay_contains(const char *text);
 /* True when no chip announcement is live or waiting, and the first one
  * has had its turn. The drive's settle step waits on it. */
 bool cyberdeck_app_debug_status_idle(void);
+/* The notification history as "kept,unread,missed". */
+void cyberdeck_app_debug_notes(char *buf, size_t sz);
 #endif

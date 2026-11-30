@@ -218,6 +218,8 @@ cmake --build build-sim
   `feed:TEXT` hands TEXT to the terminal as if the remote had sent it
   (`\e` is ESC, `\a` is BEL, `\xHH` is one byte); `expect-title:TEXT`
   checks the window title the remote set, and no TEXT means none.
+  `expect-notes:K,U,M` checks the notification history: entries kept,
+  entries unread, and notifications missed in a burst.
   `wifi:up`, `wifi:down` and `wifi:fail` set the mocked Wi-Fi link
   (connected, lost, failed). `settle` waits until no chip announcement
   is live or waiting. The boot announcement runs for about 5 s after

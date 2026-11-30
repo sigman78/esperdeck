@@ -34,6 +34,13 @@ void enter_home_after_collapse(uint64_t now);
  *  host page share it. */
 void connect_checked(int idx, uint64_t now);
 
+/* ---- notifications from the remote (app_notify.c) ---- */
+
+/** Allocate the history. Without memory the feature stays off. */
+void notify_init(uint64_t now);
+/** Take what the terminal holds, on every shell tick. */
+void notify_tick(uint64_t now);
+
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;
 /** Open the page of profile @p idx (stored or the built-in fallback). */
