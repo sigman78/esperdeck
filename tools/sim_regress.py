@@ -214,6 +214,50 @@ SCENARIOS = {
         "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
         "|wait:200|expect-notes:6,6,2"
         "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # A session with no transport (session:up) has the terminal on top.
+    # A notification raises a card with the host name. A tap takes the
+    # card down and marks the entry read. An untouched card leaves when
+    # its time is up and the entry stays unread.
+    "notes-card":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|expect-stack:session|wait:3500"
+        "|feed:\\e]777;notify;Build;finished\\a|wait:200|expect-text:Build"
+        "|expect-text:finished|expect-text:example|expect-notes:1,1,0"
+        "|tap:780,10|wait:200|expect-no-text:Build|expect-notes:1,0,0"
+        "|feed:\\e]9;second\\a|wait:200|expect-text:second|wait:9000"
+        "|expect-no-text:second|expect-notes:2,1,0|quit",
+    # The toast keeps the top row and the card starts under it. A tap on
+    # the top row misses the card. A second notification joins the card
+    # as a count. A key does not take the card down.
+    "notes-card-toast":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|expect-text:F12 or long-press|feed:\\e]9;one\\a|wait:200"
+        "|expect-text:one|expect-text:F12 or long-press|tap:780,10"
+        "|wait:200|expect-text:one|feed:\\e]9;two\\a|wait:200"
+        "|expect-text:two|expect-text:+1|key:x|wait:200|expect-text:two"
+        "|tap:780,40|wait:200|expect-no-text:two|expect-notes:2,1,0|quit",
+    # With the sheet on top no card goes up. Back on the terminal one
+    # note says how many arrived. F12 takes a live card down unread.
+    "notes-away":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|key:f12|wait:300|expect-stack:session,menu"
+        "|feed:\\e]9;one\\a\\e]9;two\\a|wait:300|expect-no-text:two"
+        "|expect-notes:2,2,0|key:esc|wait:300|expect-stack:session"
+        "|expect-text:2 notifications - F12 to read|wait:3500"
+        "|feed:\\e]9;three\\a|wait:200|expect-text:three|key:f12|wait:300"
+        "|expect-no-text:three|key:esc|wait:300|expect-no-text:three"
+        "|expect-no-text:F12 to read|expect-notes:3,3,0|quit",
+    # A dropped session reconnects: the history stays, and the new session
+    # says what arrived in between. HOME ends the history.
+    "notes-reconnect":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|expect-notes:1,1,0|session:drop"
+        "|wait:400|expect-stack:connecting|expect-notes:1,1,0"
+        "|feed:\\e]9;two\\a|wait:200|session:up|wait:300"
+        "|expect-stack:session|expect-text:1 notification - F12 to read"
+        "|expect-notes:2,2,0|session:drop|wait:400"
+        "|expect-stack:connecting"
+        "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
     # Setup > System turns notifications off: the history keeps nothing.
     "notes-off":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
@@ -641,6 +685,7 @@ FIXTURE_EDITS = {
     "idle-locks-retry-loop": LOOPBACK_CLOSED,
     "notes-lock": LOOPBACK_CLOSED,
     "notes-off": LOOPBACK_CLOSED,
+    "notes-reconnect": LOOPBACK_CLOSED,
     "host-delete-shared-key": [
         ("auth=password\npassword=changeme", "auth=key\nkey_id=id_deck"),
         ("#[server]\n#host=server.local\n#port=22\n#user=me\n"

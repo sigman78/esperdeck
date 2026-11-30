@@ -249,6 +249,20 @@ void ssh_session_begin(const conn_profile_t *profile,
     s_ss.state      = SSH_SESSION_ARMED;
 }
 
+#ifdef BUILD_SIMULATOR
+void ssh_session_debug_fake_up(const conn_profile_t *profile,
+                               const ssh_session_policy_t *policy)
+{
+    s_ss.active  = *profile;
+    s_ss.pol     = *policy;
+    s_ss.attempt = 0;
+    s_ss.pending = 0;
+    vterm_session_begin();
+    ssh_client_debug_fake(true);
+    s_ss.state = SSH_SESSION_UP;
+}
+#endif
+
 void ssh_session_rearm(uint64_t now)
 {
     s_ss.attempt = 0;

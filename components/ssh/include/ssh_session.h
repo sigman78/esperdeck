@@ -73,5 +73,12 @@ uint64_t ssh_session_retry_at(void);               /* countdown target */
 uint64_t ssh_session_attempt_started(void);        /* elapsed display  */
 int      ssh_session_attempt(void);                /* 0 = user-started */
 
+#ifdef BUILD_SIMULATOR
+/* Simulator test hook: a live session to @p profile with no transport.
+ * The terminal starts fresh, as on a real connect. */
+void ssh_session_debug_fake_up(const conn_profile_t *profile,
+                               const ssh_session_policy_t *policy);
+#endif
+
 /* Wipe the snapshot's secret (the app_creds_wipe companion). */
 void ssh_session_creds_wipe(void);

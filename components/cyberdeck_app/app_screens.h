@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "notif.h"
 #include "app_settings.h"
 #include "app_internal.h"
 #include "ssh_import.h"     /* ssh_import_mode_t */
@@ -44,6 +45,13 @@ void notify_tick(uint64_t now);
 /** The [notify] settings. A set applies at once; app_settings saves. */
 void notify_cfg_get(app_notify_cfg_t *c);
 void notify_cfg_set(const app_notify_cfg_t *c);
+/** The entry on the card and the arrivals it stands in for, or NULL
+ *  when no card is up. */
+const notif_entry_t *notify_card(int *extra);
+/** Take the card down. @p seen marks its entry as read. */
+void notify_dismiss(bool seen);
+/** Entries that arrived with the terminal hidden, since the last call. */
+int notify_take_away(void);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;

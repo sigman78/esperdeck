@@ -1,7 +1,7 @@
 /*
  * app_notify.c - notifications from the remote: the path from the
- * terminal to the policy (notif.c), and how long the history lives.
- * Nothing draws them yet. Design: docs/host-messages.md.
+ * terminal to the policy (notif.c), how long the history lives, and what
+ * the screens read from it. Design: docs/host-messages.md.
  */
 
 #include "app_internal.h"
@@ -85,6 +85,23 @@ void notify_tick(uint64_t now)
         }
     }
     notif_tick(n, front, now);
+}
+
+const notif_entry_t *notify_card(int *extra)
+{
+    const notif_entry_t *e = s_nt.n ? notif_popup(s_nt.n) : NULL;
+    if (extra) *extra = e ? notif_popup_extra(s_nt.n) : 0;
+    return e;
+}
+
+void notify_dismiss(bool seen)
+{
+    if (s_nt.n) notif_dismiss(s_nt.n, seen);
+}
+
+int notify_take_away(void)
+{
+    return s_nt.n ? notif_take_away(s_nt.n) : 0;
 }
 
 #ifdef BUILD_SIMULATOR

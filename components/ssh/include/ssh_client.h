@@ -139,6 +139,12 @@ int ssh_client_request_redraw(void);
  */
 bool ssh_client_is_connected(void);
 
+#ifdef BUILD_SIMULATOR
+/* Simulator test hook: the client reads as connected, or as dropped,
+ * with no transport. A send goes nowhere. */
+void ssh_client_debug_fake(bool up);
+#endif
+
 /**
  * True when the last session ended because the remote closed the channel
  * cleanly (orderly EOF — e.g. `exit` at the remote shell), as opposed to a

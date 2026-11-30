@@ -235,7 +235,8 @@ static void touch_tick(uint64_t now)
  * output (\e is ESC, \a is BEL, \xHH is one byte). expect-title:TEXT
  * checks the window title the remote set; no TEXT means none.
  * expect-notes:K,U,M checks the notification history: kept, unread
- * and missed. Touch
+ * and missed. session:up opens a session with no transport to the
+ * first host; session:drop drops it. Touch
  * steps: tap, hold (long press), press and release. Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
  * (wait:N overrides the gap), starting 2.5 s after boot. Each step
@@ -467,6 +468,8 @@ static void drive_tick(uint64_t now)
                     want, got);
             exit(3);
         }
+    } else if (!strncmp(step, "session:", 8)) {
+        cyberdeck_app_debug_session(!strcmp(step + 8, "up"), now);
     } else if (!strncmp(step, "expect-notes:", 13)) {
         char got[48];
         cyberdeck_app_debug_notes(got, sizeof got);

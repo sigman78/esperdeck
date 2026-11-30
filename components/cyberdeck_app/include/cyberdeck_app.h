@@ -192,4 +192,6 @@ bool cyberdeck_app_debug_overlay_contains(const char *text);
 bool cyberdeck_app_debug_status_idle(void);
 /* The notification history as "kept,unread,missed". */
 void cyberdeck_app_debug_notes(char *buf, size_t sz);
+/* A session with no transport to the first host, or its drop. */
+void cyberdeck_app_debug_session(bool up, uint64_t now);
 #endif

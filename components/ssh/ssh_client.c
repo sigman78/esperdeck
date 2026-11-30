@@ -973,6 +973,13 @@ bool ssh_client_is_connected(void)
     return s_connected;
 }
 
+#ifdef BUILD_SIMULATOR
+void ssh_client_debug_fake(bool up)
+{
+    s_connected = up;
+}
+#endif
+
 bool ssh_client_session_eof(void)
 {
     return s_clean_eof;
