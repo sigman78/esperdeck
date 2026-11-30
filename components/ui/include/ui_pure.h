@@ -121,6 +121,26 @@ int ui_wrap_spans(const char *text, int w1, int w, ui_span_t *out, int max);
  *  between characters. */
 void ui_span_put(char *dst, size_t sz, ui_span_t sp);
 
+#define UI_CARD_MAX_W 40
+#define UI_CARD_MIN_W 24
+
+/* A notification card laid out. The card has a stripe, a pad, @p tw
+ * cells of text and a last pad. Row 0 is the deck's row. The title
+ * takes the next row when there is one, then the body lines. */
+typedef struct {
+    int       w, h, tw;
+    bool      has_title;
+    int       nlines;            /* body lines, 0 to 2 */
+    ui_span_t line[2];
+} ui_card_plan_t;
+
+/** Lay out a card in @p room cells. The card is as wide as its text
+ *  needs, from UI_CARD_MIN_W to UI_CARD_MAX_W. @p extra_len is the
+ *  length of the count on the first row, 0 for none. False when @p room
+ *  is under UI_CARD_MIN_W. */
+bool ui_card_plan(int room, const char *host, int extra_len,
+                  const char *title, const char *body, ui_card_plan_t *out);
+
 /** Wrap UTF-8 @p text into two lines of @p w cells. Each line goes into
  *  a buffer of @p sz bytes. The first line breaks at the last space that
  *  fits, or cuts a word at @p w. The second line takes the rest whole.

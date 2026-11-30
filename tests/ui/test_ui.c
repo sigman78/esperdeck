@@ -865,6 +865,76 @@ static void test_wrap_n_counts_characters_not_bytes(void)
     TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[1]);
 }
 
+#define CARD_LONG_BODY \
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
+    "rate 0.02 % over 15 min; the previous release stays for rollback " \
+    "until 09:00 UTC tomorrow"
+
+static void test_card_is_as_wide_as_its_text_needs(void)
+{
+    ui_card_plan_t p;
+    /* The floor is the least width: 21 cells of text. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "Build",
+                                  "finished, 3 warnings", &p));
+    TEST_ASSERT_EQUAL(24, p.w);
+    TEST_ASSERT_EQUAL(3, p.h);
+    TEST_ASSERT_EQUAL(21, p.tw);
+    TEST_ASSERT_TRUE(p.has_title);
+    TEST_ASSERT_EQUAL(1, p.nlines);
+    /* A body of 36 cells and no title: two rows. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "",
+                                  "backup done: 14.2 GB to nas in 6 min", &p));
+    TEST_ASSERT_EQUAL(36 + 3, p.w);
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_FALSE(p.has_title);
+    /* A title and no body. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "Build", "", &p));
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_EQUAL(0, p.nlines);
+}
+
+static void test_card_stops_at_its_limits(void)
+{
+    ui_card_plan_t p;
+    TEST_ASSERT_TRUE(ui_card_plan(99, "vps-fra",
+        0, "Deploy to staging: api-gateway 2.14.1 and friends",
+        CARD_LONG_BODY, &p));
+    TEST_ASSERT_EQUAL(UI_CARD_MAX_W, p.w);
+    TEST_ASSERT_EQUAL(4, p.h);
+    TEST_ASSERT_EQUAL(2, p.nlines);
+    span_is("rollout of api-gateway 2.14.1 reached", p.line[0]);
+    /* The last line holds the rest: ui_text ends it in an ellipsis. */
+    TEST_ASSERT_EQUAL_PTR(CARD_LONG_BODY + strlen(CARD_LONG_BODY),
+                          p.line[1].s + p.line[1].len);
+    /* A narrow room narrows the card. Under the least width it has none. */
+    TEST_ASSERT_TRUE(ui_card_plan(30, "vps-fra", 0, "", CARD_LONG_BODY, &p));
+    TEST_ASSERT_EQUAL(30, p.w);
+    TEST_ASSERT_FALSE(ui_card_plan(UI_CARD_MIN_W - 1, "h", 0, "t", "b", &p));
+}
+
+static void test_card_head_row_makes_room_for_host_and_count(void)
+{
+    ui_card_plan_t p;
+    /* 34 cells of host, "+3" and its gap, the stripe, a pad and the mark. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "edge-gateway-03.eu-west-2.internal",
+                                  2, "", "done", &p));
+    TEST_ASSERT_EQUAL(UI_CARD_MAX_W, p.w);
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_TRUE(ui_card_plan(65, "build-box-long-name", 3, "", "ok", &p));
+    TEST_ASSERT_EQUAL(19 + 5 + 3 + 3, p.w);
+}
+
+static void test_card_counts_characters_not_bytes(void)
+{
+    ui_card_plan_t p;
+    /* 27 cells in 51 bytes. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "pi-garage", 0, "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0",
+                                  "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", &p));
+    TEST_ASSERT_EQUAL(27 + 3, p.w);
+    TEST_ASSERT_EQUAL(3, p.h);
+    TEST_ASSERT_EQUAL(1, p.nlines);
+}
+
 static void test_group4_spaces_every_fourth_character(void)
 {
     char o[32];
@@ -1346,6 +1416,10 @@ int main(void)
     RUN_TEST(test_wrap_spans_leaves_the_rest_on_the_last_line);
     RUN_TEST(test_wrap_spans_keeps_a_text_longer_than_a_step_line);
     RUN_TEST(test_wrap_n_counts_characters_not_bytes);
+    RUN_TEST(test_card_is_as_wide_as_its_text_needs);
+    RUN_TEST(test_card_stops_at_its_limits);
+    RUN_TEST(test_card_head_row_makes_room_for_host_and_count);
+    RUN_TEST(test_card_counts_characters_not_bytes);
     RUN_TEST(test_group4_spaces_every_fourth_character);
     RUN_TEST(test_qr_glyph_holds_two_modules);
     RUN_TEST(test_qr_panel_adds_zone_and_caption);

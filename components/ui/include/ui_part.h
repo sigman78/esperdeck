@@ -298,6 +298,21 @@ void ui_status(ui_rect_t r, const ui_status_t *s);
  *  the one-row rect @p r. Tone UI_NOTE_GOOD puts a check mark first. */
 void ui_toast(ui_rect_t r, const char *text, uint8_t tone);
 
+/* A notification from the remote. extra counts the arrivals the card
+ * stands in for. accent is the host's colour. */
+typedef struct {
+    const char *host, *title, *body;
+    int         extra;
+    uint8_t     accent;
+} ui_card_t;
+
+/** A notification card: flat rows at the top right of @p area, over the
+ *  live terminal. The first row is the deck's: the host name, the count
+ *  and a close mark. Text from the remote starts on the second row. The
+ *  touch target @p id is three rows at least. Returns that target, or an
+ *  empty rect when @p area has no room for a card. */
+ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c);
+
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */
 #define UI_ENTRY_BAD  0x04   /* invalid: red stripe, red value, a mark   */

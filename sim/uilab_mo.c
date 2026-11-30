@@ -14,7 +14,7 @@
 
 enum {
     MO_HOST = 2000, MO_PILL = 2100, MO_PREV = 2200, MO_NEXT, MO_HUB = 2300,
-    MO_OPT = 2400, MO_BTN = 2600, MO_KEY = 2700, MO_FIELD = 2800, MO_ROW = 2900,
+    MO_OPT = 2400, MO_BTN = 2600, MO_KEY = 2700, MO_FIELD = 2800, MO_ROW = 2900, MO_NOTE = 3100,
 };
 
 /* The chips of the real bar, as app_statusbar.c polls them. */
@@ -657,6 +657,59 @@ static void scr_session_toast_ok(void)
 {
     ui_toast(ui_rect(0, 0, ui_cols() - 1, 1),
              "homelab - F12 or long-press for menu", UI_NOTE_GOOD);
+}
+
+/* A notification card over the terminal, alone and under a toast. */
+#define LAB_LONG_BODY \
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
+    "rate 0.02 % over 15 min; the previous release stays for rollback " \
+    "until 09:00 UTC tomorrow"
+
+static void lab_card(int top, const char *host, const char *title,
+                     const char *body, int extra)
+{
+    ui_card(ui_rect(0, top, ui_cols() - 1, ui_rows() - top), MO_NOTE,
+            &(ui_card_t){ .host = host, .title = title, .body = body,
+                          .extra = extra, .accent = prof_accent(host) });
+}
+
+static void scr_card(void)
+{
+    lab_card(0, "homelab", "Build", "finished, 3 warnings", 0);
+}
+
+static void scr_card_plain(void)
+{
+    lab_card(0, "homelab", "", "backup done: 14.2 GB to nas in 6 min", 0);
+}
+
+static void scr_card_long(void)
+{
+    lab_card(0, "vps-fra", "Deploy to staging: api-gateway 2.14.1 and friends",
+             LAB_LONG_BODY, 0);
+}
+
+static void scr_card_more(void)
+{
+    lab_card(0, "homelab", "Build", "finished, 3 warnings", 12);
+}
+
+static void scr_card_cyr(void)
+{
+    lab_card(0, "pi-garage", "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0",
+             "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", 0);
+}
+
+static void scr_card_host(void)
+{
+    lab_card(0, "edge-gateway-03.eu-west-2.internal", "", "done", 3);
+}
+
+static void scr_card_toast(void)
+{
+    ui_toast(ui_rect(0, 0, ui_cols() - 1, 1), "session dropped - reconnecting",
+             UI_NOTE_PLAIN);
+    lab_card(1, "homelab", "Build", "finished, 3 warnings", 0);
 }
 
 /* Block, box and mark glyphs the look draws with, at this font. Each
@@ -2079,6 +2132,13 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-session-toast", scr_session_toast, .slate = true, .term = true },
     { "mo-session-toast-ok", scr_session_toast_ok, .slate = true,
       .term = true },
+    { "mo-card",        scr_card,        .slate = true, .term = true },
+    { "mo-card-plain",  scr_card_plain,  .slate = true, .term = true },
+    { "mo-card-long",   scr_card_long,   .slate = true, .term = true },
+    { "mo-card-more",   scr_card_more,   .slate = true, .term = true },
+    { "mo-card-cyr",    scr_card_cyr,    .slate = true, .term = true },
+    { "mo-card-host",   scr_card_host,   .slate = true, .term = true },
+    { "mo-card-toast",  scr_card_toast,  .slate = true, .term = true },
     { "mo-glyphs",      scr_glyphs,      .slate = true },
     { "mo-setup",       scr_setup,       .slate = true,
       .focus = MO_HUB + 3 },

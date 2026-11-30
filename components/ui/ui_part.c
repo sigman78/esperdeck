@@ -698,6 +698,52 @@ void ui_toast(ui_rect_t r, const char *text, uint8_t tone)
     ui_pen(OVERLAY_COL_DEFAULT);
 }
 
+ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c)
+{
+    char extra[12] = "";
+    if (c->extra > 0) snprintf(extra, sizeof extra, "+%d", c->extra);
+    const int ew = extra[0] ? ui_len(extra) + 2 : 0;
+    ui_card_plan_t p;
+    if (!ui_card_plan(area.w, str(c->host), ui_len(extra), str(c->title),
+                      str(c->body), &p))
+        return ui_rect(0, 0, 0, 0);
+
+    const ui_rect_t r = ui_rect(area.x + area.w - p.w, area.y, p.w, p.h);
+    const ui_rect_t hit = ui_rect(r.x, r.y, r.w, r.h > 3 ? r.h : 3);
+    const int x = r.x + 2;
+    ui_hot(hit, id);
+
+    ui_pen(OVERLAY_COL_BLUE);
+    ui_fill(r.x, r.y, r.w, 1, UI_WELL);
+    ui_putch(r.x + r.w - 2, r.y, 0x2718, UI_WELL);
+    if (extra[0])
+        ui_text(ui_rect(r.x + r.w - 3 - ew, r.y, ew - 1, 1), extra,
+                UI_WELL | UI_BOLD, UI_RIGHT);
+    ui_text(ui_rect(x, r.y, p.tw - 2 - ew, 1), str(c->host), UI_WELL | UI_BOLD,
+            UI_LEFT);
+
+    ui_pen(OVERLAY_COL_DEFAULT);
+    ui_fill(r.x, r.y + 1, r.w, r.h - 1, UI_PANEL);
+    int y = r.y + 1;
+    if (p.has_title)
+        ui_text(ui_rect(x, y++, p.tw, 1), c->title, UI_PANEL | UI_BOLD, UI_LEFT);
+    for (int i = 0; i < p.nlines; i++) {
+        /* The last line runs to the end of the body. */
+        char line[UI_CARD_MAX_W * 3 + 1];
+        const char *text = p.line[i].s;
+        if (i < p.nlines - 1) {
+            ui_span_put(line, sizeof line, p.line[i]);
+            text = line;
+        }
+        ui_text(ui_rect(x, y++, p.tw, 1), text, UI_PANEL, UI_LEFT);
+    }
+
+    ui_pen(c->accent);
+    for (int i = 0; i < r.h; i++) ui_putch(r.x, r.y + i, ' ', UI_BAR);
+    ui_pen(OVERLAY_COL_DEFAULT);
+    return hit;
+}
+
 void ui_entry(ui_rect_t r, ui_id_t id, const char *label, const char *value,
               int label_w, uint8_t flags)
 {

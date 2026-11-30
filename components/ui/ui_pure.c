@@ -342,6 +342,45 @@ void ui_span_put(char *dst, size_t sz, ui_span_t sp)
     put_n(dst, sz, sp.s ? sp.s : "", sp.s ? (size_t)sp.len : 0);
 }
 
+static int span_len(ui_span_t sp)
+{
+    int n = 0;
+    for (const char *p = sp.s, *end = sp.s + sp.len; p < end; n++)
+        ui_utf8_next(&p);
+    return n;
+}
+
+bool ui_card_plan(int room, const char *host, int extra_len,
+                  const char *title, const char *body, ui_card_plan_t *out)
+{
+    const int max_w = room < UI_CARD_MAX_W ? room : UI_CARD_MAX_W;
+    if (max_w < UI_CARD_MIN_W) return false;
+    const int max_tw = max_w - 3;
+    /* The first row: host, count with its gap, stripe, pad and mark. */
+    const int head = ui_len(host) + (extra_len ? extra_len + 2 : 0) + 3;
+    int floor = head < max_tw ? head : max_tw;
+    if (floor < UI_CARD_MIN_W - 3) floor = UI_CARD_MIN_W - 3;
+
+    const int tl = ui_len(title), bl = ui_len(body);
+    int tw = tl > bl ? tl : bl;
+    if (tw < floor) tw = floor;
+    if (tw > max_tw) tw = max_tw;
+
+    out->has_title = title[0] != 0;
+    out->nlines = body[0] ? ui_wrap_spans(body, tw, tw, out->line, 2) : 0;
+    /* The card narrows to its longest line. */
+    int need = tl < tw ? tl : tw;
+    if (need < floor) need = floor;
+    for (int i = 0; i < out->nlines; i++) {
+        const int n = span_len(out->line[i]);
+        if (n > need) need = n < tw ? n : tw;
+    }
+    out->tw = need;
+    out->w = need + 3;
+    out->h = 1 + (out->has_title ? 1 : 0) + out->nlines;
+    return true;
+}
+
 int ui_wrap2(const char *text, int w, char *l1, char *l2, size_t sz)
 {
     ui_span_t sp[2] = { { 0 } };
