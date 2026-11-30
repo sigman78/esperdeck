@@ -80,6 +80,9 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
 - [`docs/crypto-stack.md`](docs/crypto-stack.md) — what the SSH client and
   the keystore need from crypto, and what is vendored, fetched and patched
   to deliver it.
+- [`docs/host-messages.md`](docs/host-messages.md) — the terminal title
+  and notifications a remote program can send: what is accepted, what is
+  refused, and the staged plan.
 - [`docs/idf6-migration.md`](docs/idf6-migration.md) — the ESP-IDF 6 move and
   libssh2 on Mbed TLS 4 (PSA port); [`docs/ssh-stack-options.md`](docs/ssh-stack-options.md)
   weighs the alternatives (wolfSSH, libssh, PSA port) and when to switch.

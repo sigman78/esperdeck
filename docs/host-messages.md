@@ -1,0 +1,166 @@
+# Host messages: terminal title and notifications
+
+> **Status: stage 1 shipped (parser).** Stages 2 to 5 are planned in the
+> order below. This file is the design record: what the deck accepts
+> from the remote, what it refuses, and why.
+
+**Purpose:** a remote program can tell the person two things that do not
+belong in the cell grid. It can name the session (the window title), and
+it can raise a short alert ("build finished"). The deck shows the title
+in the session sheet (F12) and shows an alert as a popup over the
+terminal, with a short history in the same sheet.
+
+Both arrive as OSC strings (Operating System Command: `ESC ]`, a number,
+`;`, text, then BEL or `ESC \`).
+
+---
+
+## What the deck accepts
+
+| Sequence | Origin | Meaning here |
+|---|---|---|
+| `OSC 0 ; text` and `OSC 2 ; text` | xterm | Window title. An empty text clears it. |
+| `OSC 9 ; text` | iTerm2 | Notification with a body and no title. |
+| `OSC 777 ; notify ; title ; body` | rxvt-unicode | Notification. The body keeps any further `;`. |
+
+To raise one by hand on the remote:
+
+```sh
+printf '\033]777;notify;Build;finished, 3 warnings\a'
+printf '\033]9;backup done\a'
+```
+
+## What the deck ignores, on purpose
+
+- **`OSC 9 ; N ; ...` with N from 1 to 12.** ConEmu, a Windows terminal,
+  uses the same number for sub-commands. `OSC 9 ; 4 ; state ; percent` is
+  a progress report that many tools now emit. A leading sub-command
+  number closed by `;` or by the end of the string is never a
+  notification. This matches the rule kitty documents. A progress chip
+  is a later idea, not part of this work.
+- **`OSC 1`** (icon name), **`OSC 777`** commands other than `notify`
+  (`precmd`, `preexec`), and every other OSC number.
+- **A string with no number.** Before this work `ESC ] foo BEL` set the
+  title to `foo`. The number must now be digits closed by `;`.
+- **Every request for a reply.** The deck never reports the title back
+  (xterm's `CSI 21 t`) and never answers a support query. A reply that
+  echoes remote-chosen text into the input stream is a known way to
+  inject commands.
+
+## Not yet supported
+
+- **`OSC 99`** (kitty's notification protocol): metadata keys, base64
+  text, and one notification split over several strings. It needs an
+  assembly buffer and a longer read of the specification. Stage 6.
+- **Title stack** (xterm's `CSI 22 t` to save the title and `CSI 23 t`
+  to restore it). A full-screen program that sets a title and exits can
+  leave it stale. Most shells set the title again at each prompt, so the
+  gap is small. Stage 6.
+- **tmux and screen.** A multiplexer keeps these strings to itself
+  unless the program wraps them in a passthrough sequence (DCS, Device
+  Control String). The parser drops DCS data today, so a notification
+  from inside tmux does not arrive. The title does, when tmux is set to
+  forward titles (`set -g set-titles on`).
+
+## Caveats that shaped the design
+
+1. **The text is untrusted.** Any output can carry these strings: a log
+   line, a file printed with `cat`, a web page fetched with `curl`. So:
+   - A popup shows only over the live terminal. It never shows over the
+     lock pad, the saver, the host-key page or a question page.
+   - The deck draws its own marker and the host name on the popup's
+     first line. Remote text cannot take that line, so it cannot pass
+     for a message from the deck.
+   - The only action is dismiss. A notification never asks a question
+     and never runs anything.
+   - Control characters, zero-width characters and text-direction
+     overrides are removed before display.
+2. **A flood must cost nothing.** `yes` piped through `printf` can send
+   thousands of notifications a second. The parser side copies a few
+   hundred bytes into a small ring and drops the overflow with a count.
+   The shell shows at most one popup at a time, merges repeats, and
+   limits the rate. History keeps the newest entries only.
+3. **Programs choose a protocol by terminal name.** The deck announces
+   itself as `xterm-256color`, so a tool that probes for iTerm2 or kitty
+   sends nothing by default. The person points the tool at OSC 9 or
+   OSC 777, or uses the `printf` lines above in a shell hook.
+4. **Length.** The parser keeps 256 bytes of an OSC string and cuts the
+   rest on a character boundary. The shell keeps 48 bytes of title and
+   160 bytes of body.
+5. **Characters.** Text is UTF-8 limited to the Basic Multilingual Plane
+   (the first 65,536 Unicode code points), like the grid. An emoji
+   arrives as the replacement character. A character the font lacks
+   draws as the font's fallback glyph.
+6. **Every key belongs to the remote.** In a session only F12 stays
+   with the deck. So no key dismisses a popup: it leaves by time, by a
+   tap on it, or when F12 opens the sheet.
+7. **Memory.** Internal RAM is scarce (about 60 KB free). The title, the
+   pending ring and the history live in external RAM (PSRAM). Only tasks
+   touch them, never the render interrupt. The parser state gains one
+   byte and loses its unused 64-byte title buffer.
+8. **Two tasks.** The parser runs on the SSH read task, under the
+   session lock and then the terminal lock. The shell runs on the main
+   task. The parser side therefore only stores; the shell polls and
+   copies out under the terminal lock. No shell state is touched from
+   the SSH task.
+
+## Design by layer
+
+| Layer | Owns | Does not own |
+|---|---|---|
+| `tsm` (parser and terminal model) | Recognising the sequences, UTF-8 validation, the ConEmu filter. Reports through `tsm_set_msg_cb`; the text is valid during the call only. | Storage, policy, any reply. |
+| `vterm` (bridge) | The current title, a pending ring of 4 notifications, a drop counter, a change counter the shell can read without the lock. A session-start call that clears them. "Reset terminal" keeps the title, as xterm does. | Time, history, settings. |
+| shell policy (pure code, host-tested) | Text cleanup, merge of repeats, rate limit, wrapping, the history ring of 16, unread count. | Drawing. |
+| shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. | Protocol knowledge. |
+
+No new component edge is needed: the shell already consumes `vterm`.
+
+## Behaviour the UI stage must meet
+
+These are contracts. The look is settled on the display model first
+(`tools/uimock`), then ported to C behind the parity gate.
+
+- **Popup.** A card at the top right, at most 40 cells wide and 4 rows
+  high: the deck's marker and the host name, then the title, then up to
+  two lines of body with an ellipsis. One card at a time. A newer
+  notification replaces it and a counter shows how many came with it.
+- **Leaving.** After the set time, on a tap on the card, or when F12
+  opens the sheet. The "stay" setting removes the timer.
+- **Elsewhere.** With the sheet, Setup, the saver or the lock pad on
+  top, no card is drawn. The notification goes to history. Back on the
+  terminal, one deck-worded note says how many arrived.
+- **Session sheet.** A "Title" line carries the terminal title, cut
+  with an ellipsis. A "Notifications" row shows the unread count and
+  opens the history page. On the shortest grid (66x20) the sheet keeps
+  the Title line and drops Uptime and Session.
+- **History page.** Newest first, each with its age, title and body.
+  Paged like every list. One action clears it. Opening it marks all as
+  read.
+- **Lifetime.** History is RAM only. It survives an automatic
+  reconnect. It is cleared when the session ends and when the deck
+  locks.
+- **Settings** (Setup, System; `[notify]` in `settings.ini`):
+  `Notifications` = Off / Quiet / Popup, default Popup. Quiet keeps
+  history and draws no card. `Popup time` = 4 s / 8 s / 15 s / Stay,
+  default 8 s. The title has no setting.
+
+## Stages
+
+1. **Parser** (done). OSC strings keep UTF-8; `tsm` reports titles and
+   notifications; host tests and the fuzz harness cover both.
+2. **Bridge.** `vterm` stores the title and the pending ring; session
+   start clears them.
+3. **Policy.** Pure module with its own host test suite.
+4. **UI.** Model sketches and gate frames, then the popup, the sheet,
+   the history page and the settings.
+5. **Simulator and docs.** A drive step that injects remote bytes,
+   regress scenarios, the user guide, the architecture notes.
+6. **Later, each on its own:** OSC 99, the title stack, tmux
+   passthrough, a progress chip from `OSC 9 ; 4`.
+
+## References
+
+- xterm control sequences, "Operating System Commands".
+- iTerm2 proprietary escape codes (OSC 9).
+- kitty, "Desktop notifications" (OSC 99, and the OSC 9 ConEmu rule).
+- Ghostty terminal API reference, "ConEmu Extensions (OSC 9;n)".

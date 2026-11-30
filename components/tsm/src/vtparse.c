@@ -109,6 +109,32 @@ static inline void emit_osc(vtparse_t *p)
     p->cb.osc(p->osc_buf, p->osc_len, p->user);
 }
 
+/* Append one codepoint to the OSC string as UTF-8. The first one that does
+ * not fit closes the string. A cut never lands inside a codepoint, and
+ * nothing shorter slips in after it. C0, DEL and C1 never enter. */
+static void osc_put(vtparse_t *p, uint32_t cp)
+{
+    if (p->osc_full || cp < 0x20u || (cp >= 0x7Fu && cp <= 0x9Fu))
+        return;
+    const int n = cp < 0x80u ? 1 : cp < 0x800u ? 2 : 3;
+    if (p->osc_len + n > VTP_OSC_MAX) {
+        p->osc_full = true;
+        return;
+    }
+    uint8_t *o = &p->osc_buf[p->osc_len];
+    if (n == 1) {
+        o[0] = (uint8_t)cp;
+    } else if (n == 2) {
+        o[0] = (uint8_t)(0xC0u | (cp >> 6));
+        o[1] = (uint8_t)(0x80u | (cp & 0x3Fu));
+    } else {
+        o[0] = (uint8_t)(0xE0u | (cp >> 12));
+        o[1] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu));
+        o[2] = (uint8_t)(0x80u | (cp & 0x3Fu));
+    }
+    p->osc_len += n;
+}
+
 static inline void emit_dcs(vtparse_t *p, uint8_t final)
 {
     p->cb.dcs(p->prefix, p->intermediate, final, p->params, p->nparams, p->user);
@@ -212,6 +238,7 @@ static inline void st_esc(vtparse_t *p, uint8_t b)
         p->state = VTP_ST_CSI_ENTRY;
     } else if (b == 0x5D) {         /* ']' → OSC */
         p->osc_len     = 0;
+        p->osc_full    = false;
         p->prev_string = VTP_STR_NONE;
         p->state       = VTP_ST_OSC_STRING;
     } else if (b == 0x50) {         /* 'P' → DCS */
@@ -363,12 +390,10 @@ static inline void st_osc(vtparse_t *p, uint8_t b)
         /* BEL — xterm extension for OSC termination. */
         emit_osc(p);
         enter_ground(p);
-    } else if (b >= 0x20 && b <= 0x7E) {
-        /* Collect printable ASCII bytes (7-bit only). Phase 1 ignores UTF-8
-         * in titles; high bytes don't reach this function. */
-        if (p->osc_len < VTP_OSC_MAX)
-            p->osc_buf[p->osc_len++] = b;
-        /* Bytes beyond VTP_OSC_MAX are silently dropped. */
+    } else {
+        /* Printable ASCII. High bytes do not reach this function: the
+         * decoder in vtparse_feed appends whole codepoints. */
+        osc_put(p, b);
     }
     /* Other C0 (except BEL already handled above) → ignore. */
 }
@@ -437,6 +462,8 @@ void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len)
                     }
                     if (likely(p->state == VTP_ST_GROUND))
                         append_print(p, cp);
+                    else if (p->state == VTP_ST_OSC_STRING)
+                        osc_put(p, cp);
                 }
                 continue;
             }

@@ -23,6 +23,9 @@ Supported features:
 - Terminal reporting (device attributes, cursor position)
 - Bell reporting (`tsm_set_bell_cb`) — C0 BELs only; OSC terminators and
   ignored string payloads do not ring
+- Host messages (`tsm_set_msg_cb`) — the window title (OSC 0/2) and
+  notifications (OSC 9, OSC 777;notify) as UTF-8 text; nothing is stored
+  and no reply is sent. See `docs/host-messages.md`
 
 Tested by `tests/tsm` — host-compiled Unity suites for both parts; see
 `docs/DEVELOPMENT.md`.

@@ -478,9 +478,72 @@ void test_osc_utf8_0x9c_continuation_is_not_st(void)
     feed_bytes(bs, sizeof(bs));
     TEST_ASSERT_EQUAL_INT(1, g_event_count);
     TEST_ASSERT_EQUAL_INT(VT_EV_OSC, g_events[0].type);
-    /* High bytes are not stored (7-bit payload) → "2;A" = 3 bytes. */
-    TEST_ASSERT_EQUAL_UINT16(3, g_events[0].as_osc.osc_len);
-    TEST_ASSERT_EQUAL_UINT8('A', g_events[0].as_osc.osc[2]);
+    /* The string keeps the codepoint: "2;" + E2 9C 93 + "A". */
+    TEST_ASSERT_EQUAL_UINT16(6, g_events[0].as_osc.osc_len);
+    TEST_ASSERT_EQUAL_STRING("2;\xe2\x9c\x93" "A",
+                             (const char *)g_events[0].as_osc.osc);
+}
+
+void test_osc_keeps_utf8_at_every_feed_split(void)
+{
+    /* U+00E9 (2 bytes), U+2713 (3 bytes) and ASCII around them. */
+    static const char s[] = "\x1b]9;caf\xc3\xa9 \xe2\x9c\x93 ok\x07";
+    const size_t len = sizeof(s) - 1;
+    for (size_t split = 0; split <= len; split++) {
+        setUp();
+        vtparse_feed(&g_parser, (const uint8_t *)s, split);
+        vtparse_feed(&g_parser, (const uint8_t *)s + split, len - split);
+        TEST_ASSERT_EQUAL_INT(1, g_event_count);
+        TEST_ASSERT_EQUAL_STRING("9;caf\xc3\xa9 \xe2\x9c\x93 ok",
+                                 (const char *)g_events[0].as_osc.osc);
+    }
+}
+
+void test_osc_astral_codepoint_becomes_replacement(void)
+{
+    /* U+1F600 is beyond the BMP: the string carries U+FFFD instead. */
+    feed_str("\x1b]9;a\xf0\x9f\x98\x80" "b\x07");
+    TEST_ASSERT_EQUAL_INT(1, g_event_count);
+    TEST_ASSERT_EQUAL_STRING("9;a\xef\xbf\xbd" "b",
+                             (const char *)g_events[0].as_osc.osc);
+}
+
+void test_osc_drops_c1_codepoints(void)
+{
+    /* U+009B (CSI as a C1 control) must not survive into the string. */
+    feed_str("\x1b]9;a\xc2\x9b" "b\x07");
+    TEST_ASSERT_EQUAL_INT(1, g_event_count);
+    TEST_ASSERT_EQUAL_STRING("9;ab", (const char *)g_events[0].as_osc.osc);
+}
+
+void test_osc_truncates_on_a_codepoint_boundary(void)
+{
+    /* Two bytes of room remain when a 3-byte codepoint arrives. It does
+     * not fit, and nothing after it may slip into the gap. */
+    uint8_t buf[VTP_OSC_MAX + 16];
+    size_t n = 0;
+    buf[n++] = 0x1B; buf[n++] = ']';
+    for (int i = 0; i < VTP_OSC_MAX - 2; i++) buf[n++] = 'X';
+    buf[n++] = 0xE2; buf[n++] = 0x9C; buf[n++] = 0x93;
+    buf[n++] = 'Y'; buf[n++] = 'Z';
+    buf[n++] = 0x07;
+    feed_bytes(buf, n);
+    TEST_ASSERT_EQUAL_INT(1, g_event_count);
+    TEST_ASSERT_EQUAL_UINT16(VTP_OSC_MAX - 2, g_events[0].as_osc.osc_len);
+    TEST_ASSERT_EQUAL_UINT8('X',
+        g_events[0].as_osc.osc[g_events[0].as_osc.osc_len - 1]);
+}
+
+void test_osc_truncation_does_not_carry_into_the_next_string(void)
+{
+    uint8_t buf[VTP_OSC_MAX + 12];
+    buf[0] = 0x1B; buf[1] = ']';
+    for (int i = 2; i < (int)sizeof(buf) - 1; i++) buf[i] = 'X';
+    buf[sizeof(buf) - 1] = 0x07;
+    feed_bytes(buf, sizeof(buf));
+    feed_str("\x1b]2;next\x07");
+    TEST_ASSERT_EQUAL_INT(2, g_event_count);
+    TEST_ASSERT_EQUAL_STRING("2;next", (const char *)g_events[1].as_osc.osc);
 }
 
 void test_osc_utf8_then_standalone_0x9c_still_terminates(void)
@@ -490,7 +553,8 @@ void test_osc_utf8_then_standalone_0x9c_still_terminates(void)
     feed_bytes(bs, sizeof(bs));
     TEST_ASSERT_EQUAL_INT(1, g_event_count);
     TEST_ASSERT_EQUAL_INT(VT_EV_OSC, g_events[0].type);
-    TEST_ASSERT_EQUAL_UINT16(2, g_events[0].as_osc.osc_len);  /* "2;" */
+    TEST_ASSERT_EQUAL_STRING("2;\xe2\x9c\x93",
+                             (const char *)g_events[0].as_osc.osc);
 }
 
 void test_utf8_inside_csi_cannot_terminate_or_leak(void)
@@ -1019,6 +1083,11 @@ int main(void)
     RUN_TEST(test_osc_truncation);
     RUN_TEST(test_osc_8bit_st);
     RUN_TEST(test_osc_utf8_0x9c_continuation_is_not_st);
+    RUN_TEST(test_osc_keeps_utf8_at_every_feed_split);
+    RUN_TEST(test_osc_astral_codepoint_becomes_replacement);
+    RUN_TEST(test_osc_drops_c1_codepoints);
+    RUN_TEST(test_osc_truncates_on_a_codepoint_boundary);
+    RUN_TEST(test_osc_truncation_does_not_carry_into_the_next_string);
     RUN_TEST(test_osc_utf8_then_standalone_0x9c_still_terminates);
     RUN_TEST(test_utf8_inside_csi_cannot_terminate_or_leak);
     RUN_TEST(test_utf8_inside_esc_is_discarded);

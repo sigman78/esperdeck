@@ -6,7 +6,8 @@ Two coverage-guided libFuzzer targets compile the production TSM sources:
   traces, and parser state equivalence across whole-buffer, bytewise, and
   variable-sized feeds. Print spans are compared as individual codepoints.
 - `fuzz_termstate`: the same chunk comparisons for screen cells, inactive
-  screen, saved cursors, modes, dirty ranges, parser state, and response bytes.
+  screen, saved cursors, modes, dirty ranges, parser state, response bytes, and
+  host messages (title, notifications).
   It checks cursor/ring bounds, reads visible scrollback rows, feeds more data
   while scrolled back, clears dirty tracking, and checks reset output.
 

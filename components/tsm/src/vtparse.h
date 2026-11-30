@@ -24,7 +24,8 @@
 /* Maximum number of CSI/DCS parameters (sub-params via ':' share slots). */
 #define VTP_PARAMS_MAX  16
 
-/* Maximum bytes collected into the OSC string buffer (truncated beyond). */
+/* Maximum bytes collected into the OSC string buffer. A longer string is
+ * cut on a codepoint boundary. The string is UTF-8 with no C0, DEL or C1. */
 #define VTP_OSC_MAX     256
 
 /* Maximum codepoints the parser buffers before it flushes a VT_EV_PRINT span. */
@@ -41,7 +42,7 @@ typedef struct {
      * no copy; valid only during the callback. */
     void (*csi)  (uint8_t prefix, uint8_t intermediate, uint8_t final,
                   const int32_t *params, int nparams, void *user);
-    /* OSC string.  data is null-terminated; len excludes the terminator. */
+    /* OSC string: UTF-8, null-terminated; len excludes the terminator. */
     void (*osc)  (const uint8_t *data, int len, void *user);
     /* DCS hook (stub).  params point into the parser buffer. */
     void (*dcs)  (uint8_t prefix, uint8_t intermediate, uint8_t final,
@@ -91,6 +92,7 @@ typedef struct {
     /* OSC string buffer (+1 for a null terminator written on emit) */
     uint8_t        osc_buf[VTP_OSC_MAX + 1];
     int            osc_len;
+    bool           osc_full;        /* cut: the rest of the string drops     */
 
     /* Print span buffer */
     uint32_t       print_buf[VTP_PRINT_BUF];
