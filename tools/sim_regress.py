@@ -198,7 +198,7 @@ SCENARIOS = {
         "|feed:\\ec|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
         "|tap:130,64|wait:150|expect:connecting|expect-title:"
         "|key:esc|sleep:300|wait:700|expect:home|quit",
-    # Notifications reach the history from every screen of a session. On
+    # Notifications reach the history while a connect has the stack. On
     # HOME there is no session to keep them for. The same text again joins
     # the newest entry, and an OSC 9 progress report is not a notification.
     # A burst overflows the terminal's four pending slots: the newest four
@@ -214,6 +214,13 @@ SCENARIOS = {
         "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
         "|wait:200|expect-notes:6,6,2"
         "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # The history stays through the retries of a connect. A lock ends it.
+    "notes-lock":
+        PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|tap:130,64|wait:300|expect:connecting|feed:\\e]9;one\\a|wait:200"
+        "|expect-notes:1,1,0|wait:20000|expect:connecting"
+        "|expect-notes:1,1,0|wait:165000|sleep:300|wait:700|expect:saver"
+        "|expect-notes:0,0,0|quit",
     # One tap on a tile connects. The fixture edit points it at a closed
     # loopback port. Esc cancels; the SSH thread needs real time to stop.
     "tap-connect":
@@ -624,6 +631,7 @@ FIXTURE_EDITS = {
     "editor-key-delete": KEY_MISSING,
     "editor-key-back": KEY_MISSING,
     "idle-locks-retry-loop": LOOPBACK_CLOSED,
+    "notes-lock": LOOPBACK_CLOSED,
     "host-delete-shared-key": [
         ("auth=password\npassword=changeme", "auth=key\nkey_id=id_deck"),
         ("#[server]\n#host=server.local\n#port=22\n#user=me\n"

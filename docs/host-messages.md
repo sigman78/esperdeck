@@ -136,7 +136,9 @@ it to the policy with one fact: whether the terminal is on top.
 The history is one `notif_t` in external RAM. If the allocation fails,
 the feature is off and the deck works as before.
 
-The history belongs to one session:
+The history belongs to one session. These rules carry out the
+proposed default for its lifetime (see the UI proposals below). They
+change if the verdict on that proposal does:
 
 - A connect takes the whole nav stack, so HOME on the stack means the
   session ended. That edge clears the history.
