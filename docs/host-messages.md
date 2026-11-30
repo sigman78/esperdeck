@@ -218,7 +218,10 @@ The user gave a verdict on the sketches of the display model
   shows two lines of it. The deck shows the rest of a long body nowhere.
   A detail view for one entry is a possible later item.
   The page tells two facts in a timed note on the status row when it
-  opens: that notifications are off, or how many a burst lost.
+  opens: that notifications are off, or how many a burst lost. The note
+  goes when the person leaves the page. Clear has no undo, so key focus
+  starts on the back bar: Enter goes back, and Clear takes an arrow key
+  first.
 - **Lifetime.** History is RAM only. It survives an automatic
   reconnect. It is cleared when the session ends and when the deck
   locks. One limit is older than this feature: the shell retries a

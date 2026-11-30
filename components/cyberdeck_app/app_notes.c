@@ -37,6 +37,13 @@ static void notes_exit(uint64_t now)
     notify_mark_read();
 }
 
+/* Back to the sheet. The page's note stays behind: it is about the list. */
+static void notes_back(uint64_t now)
+{
+    app.toast[0] = 0;
+    nav_pop(now);
+}
+
 static void notes_tick(uint64_t now)
 {
     if (!ssh_client_is_connected()) {
@@ -59,6 +66,8 @@ static void render_notes(uint64_t now)
     if (count > pg.body.h) count = pg.body.h;
     if (count > NOTIF_HISTORY) count = NOTIF_HISTORY;
 
+    /* Enter goes back. Clear takes an arrow key first: it has no undo. */
+    ui_focus_default(UI_ID_BACK);
     ui_rect_t head = pg.header;
     if (count) ui_pill(&head, ID_CLEAR, "Clear", UI_TONE_CARD, 0, 0);
     ui_title(head, "Session", "Notifications", NULL, true);
@@ -96,7 +105,7 @@ static void notes_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
 {
     (void)ch;
     if (k == K_ESC) {
-        nav_pop(now);
+        notes_back(now);
         return;
     }
     const ui_act_t a = app_hot_input(ev, k);
@@ -104,7 +113,7 @@ static void notes_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     nav_invalidate();
     if (a.kind != UI_ACT_PRESS) return;
     if (a.id == UI_ID_BACK) {
-        nav_pop(now);
+        notes_back(now);
     } else if (a.id == ID_CLEAR) {
         notify_clear();
         toast(now, "Cleared");

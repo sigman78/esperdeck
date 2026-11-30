@@ -264,17 +264,23 @@ SCENARIOS = {
         "|key:esc|wait:300|expect-stack:session,menu|expect-notes:2,0,0"
         "|expect-no-text:new|key:esc|wait:300|expect-stack:session"
         "|expect-no-text:F12 to read|quit",
-    # Clear empties the history and the missed count. The page says how
-    # many notifications a burst lost.
+    # The page says how many notifications a burst lost; the note does not
+    # follow the person out. Enter goes back: Clear needs an arrow key
+    # first. Clear empties the history and the missed count.
     "notes-clear":
         "key:esc|wait:400|expect:home|session:up|wait:300"
         "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
         "|wait:300|expect-notes:4,4,2|key:f12|wait:300|key:enter|wait:300"
         "|expect-stack:session,menu,notes"
         "|expect-text:2 more came too fast to keep.|expect-text:Clear"
-        "|key:enter|wait:300|expect-notes:0,0,0|expect-text:Cleared"
+        "|key:enter|wait:300|expect-stack:session,menu"
+        "|expect-notes:4,0,2|expect-no-text:came too fast"
+        "|key:enter|wait:300|expect-stack:session,menu,notes"
+        "|key:right|key:enter|wait:300|expect-notes:0,0,0"
+        "|expect-text:Cleared"
         "|expect-text:No notifications in this session."
-        "|key:esc|wait:300|expect-stack:session,menu|expect-text:none|quit",
+        "|key:esc|wait:300|expect-stack:session,menu|expect-text:none"
+        "|expect-no-text:Cleared|quit",
     # A dropped session reconnects: the history stays, and the new session
     # says what arrived in between. HOME ends the history.
     "notes-reconnect":
