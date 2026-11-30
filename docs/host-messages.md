@@ -166,8 +166,10 @@ parity gate. Each default below names the choice it makes.
 3. **Policy.** Pure module with its own host test suite.
 4. **UI.** Model sketches and gate frames, then the popup, the sheet,
    the history page and the settings.
-5. **Simulator and docs.** A drive step that injects remote bytes,
-   regress scenarios, the user guide, the architecture notes.
+5. **Simulator and docs.** Regress scenarios for the popup, the sheet and
+   the history page, then the user guide. The drive steps that inject
+   remote bytes (`feed:`) and check the title (`expect-title:`) arrived
+   with stage 2, and one scenario covers the title path.
 6. **Later, each on its own:** OSC 99, the title stack, tmux
    passthrough, a progress chip from `OSC 9 ; 4`.
 
