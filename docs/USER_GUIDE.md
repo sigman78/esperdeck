@@ -315,6 +315,7 @@ apart at the bottom of the section, on its last page.
 | **Motion FX** | Wobble, Wipe in, Collapse, Static |
 | **System** | Font size (8×16 / 10×20 / 12×24; another size asks, then the deck restarts and an open session ends); Saver + lock timeout in minutes; Edge scroll switch; Notifications (off / quiet / popup) and Popup time (4 s / 8 s / 15 s / stay) ([section 7](#7-using-the-terminal)); Clear host keys and Factory reset, both ask first ([section 11](#11-resetting-things)) |
 | **Keystore** | Create keystore / Change code / Remove code / Lock deck ([section 9](#9-securing-the-deck-with-an-access-code)) |
+| **Saver** | One tile for each screensaver. A tap ticks it or unticks it ([section 10](#10-auto-lock-and-the-screensaver)) |
 
 In a session, **F12** or a long press opens the **session menu**: a sheet in
 the middle of the screen, over the dimmed terminal
@@ -363,9 +364,28 @@ the code first.
 ## 10. Auto-lock and the screensaver
 
 - **Setup → System → "Saver + lock"** (1/3/5/10/30 minutes)
-  controls when the digital-rain screensaver starts on an idle HOME
+  controls when the screensaver starts on an idle HOME
   screen — and, once a keystore exists, when the deck re-locks. Waking
   from the saver lands on the PIN pad.
+- **Setup → Saver** has one tile for each screensaver. A tap ticks a
+  saver ("✓ on", green stripe) or unticks it ("off"). The ticked ones
+  take turns of two minutes. With one ticked, the deck always shows
+  that one. The last ticked saver stays on. A new deck has the rain
+  ticked.
+
+  Each saver shows the time in its own way, and moves it to a new place
+  every 30 seconds or sooner:
+
+  | Saver | What you see |
+  |---|---|
+  | **rain** | Digital rain paints the time, then washes it off. |
+  | **fire** | The digits burn white-hot under their flames, then fade to embers. |
+  | **life** | Conway's Game of Life. Every 10 seconds the time lands on the field, holds for a moment, then boils away. |
+  | **sparks** | Fireworks. The time hangs in the dark, and each burst lights the digits near it. A new minute gets a salvo. |
+  | **snow** | Snow settles on the digits and on the ground. When the time changes or moves, the caps fall off. |
+
+  Until the deck has the time (no Wi-Fi yet), each one plays with no
+  clock.
 - **Phone presence** (if the build includes it): press **P** on HOME and
   follow the toast — pair the deck from your phone once. Afterwards the
   `PHN` light shows whether your phone is in range, and about a minute

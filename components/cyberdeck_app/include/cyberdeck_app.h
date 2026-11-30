@@ -194,4 +194,8 @@ bool cyberdeck_app_debug_status_idle(void);
 void cyberdeck_app_debug_notes(char *buf, size_t sz);
 /* A session with no transport to the first host, or its drop. */
 void cyberdeck_app_debug_session(bool up, uint64_t now);
+/* Put the saver called @p name up at once. False for an unknown name. */
+bool cyberdeck_app_debug_saver(const char *name, uint64_t now);
+/* Name of the saver on screen; "" when the saver is not up. */
+const char *cyberdeck_app_debug_saver_name(void);
 #endif

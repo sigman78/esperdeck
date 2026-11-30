@@ -838,7 +838,7 @@ typedef struct {
 typedef struct {
     const char *name, *note;
     int         n;
-    item_t      it[7];
+    item_t      it[8];
     bool        list;                 /* host tiles under the items    */
     bool        stack;                /* actions one per row, one width */
 } cat_t;
@@ -889,6 +889,7 @@ static const cat_t MO_SETUP[] = {
         { IT_ACT, "Lock deck" }, { IT_ACT, "Change code", .nav = true },
         { IT_ACT, "Remove code", .nav = true, .accent = OVERLAY_COL_RED,
           .danger = true } }, .stack = true },
+    { "Saver", "3 of 5 in turn", 0, { { 0 } } },
 };
 
 static void scr_setup(void)
@@ -1467,6 +1468,49 @@ static void scr_section_motion(void) { draw_section(4, 0); }
 static void scr_section_system(void) { draw_section(5, 0); }
 static void scr_section_danger(void) { draw_section(5, 9); }
 static void scr_section_keystore(void) { draw_section(6, 0); }
+
+/* One tile per saver. A ticked saver carries the stripe and the mark. */
+static void scr_section_saver(void)
+{
+    static const struct { const char *name, *blurb; bool on; } SV[] = {
+        { "rain", "paints the clock", true },
+        { "fire", "burns the clock", true },
+        { "life", "eats the clock", false },
+        { "sparks", "lights the clock", false },
+        { "snow", "caps the clock", true },
+    };
+    ui_slate_t pg = ui_slate_page();
+    const int gx = pg.m.gutter, n = NELEM(SV);
+    int tcols = 0, tper = 0, pages = 1;
+
+    for (int room = pg.body.w, pass = 0; pass < 2; pass++, room -= 2) {
+        const ui_grid_t g = ui_grid(ui_rect(0, 0, room, pg.body.h),
+                                    ui_cols_for(room, 24, gx), 4, gx, 0);
+        tcols = g.ncols;
+        tper = ui_grid_capacity(&g);
+        pages = ui_page_count(n, tper);
+        if (pages == 1) break;
+    }
+    ui_focus_default(MO_OPT);
+    const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, 0, pages);
+    ui_title(head, "Setup", MO_SETUP[7].name, NULL, true);
+    if (pages > 1) {
+        ui_rail(ui_cut_right(&pg.body, 1), 0, pages);
+        ui_cut_right(&pg.body, 1);
+    }
+    const ui_grid_t g = ui_grid(pg.body, tcols, 4, gx, 0);
+    for (int i = 0; i < tper && i < n; i++)
+        ui_part(ui_grid_cell(&g, i), (ui_id_t)(MO_HOST + i),
+                &(ui_part_t){
+                    .title = SV[i].name, .detail = SV[i].blurb,
+                    .right = SV[i].on ? UI_S_CHECK " on" : "off",
+                    .stripe = SV[i].on ? OVERLAY_COL_GREEN : 0,
+                    .flags = SV[i].on ? 0 : UI_PART_PLAIN },
+                NULL);
+    ui_debug_pose((ui_id_t)MO_HOST, UI_POSE_FOCUS);
+    mo_bar(pg.status,"A change applies at once.",
+              UI_S_ENTER " change  Esc back", NULL);
+}
 
 /* A long list in pages. The header carries the page and its controls,
  * the rail at the side shows where the page sits. */
@@ -2248,6 +2292,7 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_OPT + 48 },
     { "mo-section-keystore", scr_section_keystore, .slate = true,
       .focus = MO_OPT + 16 },
+    { "mo-section-saver", scr_section_saver, .slate = true },
     { "mo-section-hosts", scr_section_hosts, .slate = true },
     { "mo-section-hosts-few", scr_section_hosts_few, .slate = true },
     { "mo-section-hosts-32", scr_section_hosts_32, .slate = true },

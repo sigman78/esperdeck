@@ -229,6 +229,10 @@ cmake --build build-sim
   (connected, lost, failed). `settle` waits until no chip announcement
   is live or waiting. The boot announcement runs for about 5 s after
   HOME appears.
+  `saver:NAME` puts a screensaver up at once (`rain`, `fire`, `life`,
+  `sparks`, `snow`), ticked or not, with no idle wait. `expect-saver:NAME` checks which one is
+  up. `clock:off` makes the deck a deck with no time yet, and `clock:on`
+  gives the time back.
 - **`--headless`** runs a `--drive` script with no window and on a
   virtual clock. Each loop pass counts as 16 ms of deck time and takes
   no wall time, so a `wait:` costs nothing and a run takes about a

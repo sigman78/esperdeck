@@ -505,6 +505,39 @@ static void saver_set(intptr_t a, int i, uint64_t now)
     app_settings_saver_set(i);
 }
 
+static void savers_row(int i, ui_part_t *out, char *buf, size_t sz)
+{
+    (void)buf; (void)sz;
+    const bool on = saver_on(i);
+    *out = (ui_part_t){
+        .title = saver_name(i), .detail = saver_blurb(i),
+        .right = on ? UI_S_CHECK " on" : "off",
+        .stripe = on ? OVERLAY_COL_GREEN : 0,
+        .flags = on ? 0 : UI_PART_PLAIN,
+    };
+}
+
+/* A tap ticks a saver or unticks it. The ticked savers take turns. */
+static void savers_open(int i, uint64_t now)
+{
+    if (!app_settings_saver_toggle(i))
+        menu_note(now, MENU_MSG_MS, false, "one saver stays on");
+}
+
+static const menu_list_t savers_list = {
+    .count = saver_count, .row = savers_row, .open = savers_open,
+    .empty = "", .min_w = 24,
+};
+
+static const char *note_saver(char *buf, size_t sz)
+{
+    const int on = saver_on_count();
+    for (int i = 0; on == 1 && i < saver_count(); i++)
+        if (saver_on(i)) return saver_name(i);
+    snprintf(buf, sz, "%d of %d in turn", on, saver_count());
+    return buf;
+}
+
 static int notify_n(intptr_t t)
 {
     return app_settings_notify_count((app_notify_tunable_t)t);
@@ -691,11 +724,14 @@ static const menu_page_t PAGES[MS_COUNT] = {
                        .back_to = MS_CONFIG,
                        .on_open = ks_snap, .note = note_keystore,
                        .unavail = unavail_keystore },
+    [MS_SAVER]     = { .title = "Saver", .list = &savers_list,
+                       .back_to = MS_CONFIG,
+                       .hold = APP_SETTINGS_HOLD_SYS, .note = note_saver },
 };
 
 static const uint8_t HUB[] = {
     MS_HOSTS, MS_WIFI, MS_KEYBOARD, MS_FX_CRT, MS_FX_MOTION,
-    MS_SYSTEM, MS_KEYSTORE,
+    MS_SYSTEM, MS_KEYSTORE, MS_SAVER,
 };
 
 const menu_page_t *menu_page(int sc)

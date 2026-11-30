@@ -125,9 +125,22 @@ extern const nav_screen_t ask_screen;
 void ask_open(const ask_t *q, uint64_t now);
 
 /* ---- screensaver (app_saver.c, plugin) ---- */
-/** The rain screen; the saver plugin pushes it when session_guard says
+/** The saver screen; the saver plugin pushes it when session_guard says
  *  the deck idles on HOME or the gate pad. Any input pops it. */
 extern const nav_screen_t saver_screen;
+/** The saver table. The savers that are on take turns on the idle
+ *  screen; Setup > Saver ticks them. */
+int         saver_count(void);
+const char *saver_name(int i);
+const char *saver_blurb(int i);
+bool        saver_on(int i);
+int         saver_on_count(void);
+/** Tick or untick saver @p i. False, with no change, for the last
+ *  saver that is on. */
+bool        saver_toggle(int i);
+/** The names of the savers that are on, with commas between: the "on"
+ *  value of [saver]. A name that does not fit whole stays out. */
+void        saver_on_list(char *buf, size_t sz);
 
 extern const nav_screen_t pairing_screen;
 void enter_pairing(uint64_t now);
