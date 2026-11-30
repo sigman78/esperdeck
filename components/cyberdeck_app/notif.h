@@ -101,8 +101,9 @@ int notif_popup_extra(const notif_t *n);
  *  tapped it. */
 void notif_dismiss(notif_t *n, bool seen);
 
-/** Notifications that arrived in Popup mode with the terminal hidden,
- *  since the last call. Reading resets the count. */
+/** Entries that arrived in Popup mode with the terminal hidden, since
+ *  the last call. A repeat of an unread entry adds nothing. Reading
+ *  resets the count. */
 int notif_take_away(notif_t *n);
 
 int                  notif_count(const notif_t *n);

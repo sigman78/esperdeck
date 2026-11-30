@@ -115,6 +115,18 @@ static void card_down(notif_t *n)
     n->popup_extra = 0;
 }
 
+/* The away count is of entries, not arrivals: a repeat of an unread
+ * entry adds nothing. */
+static void away_add(notif_t *n)
+{
+    if (n->away < UINT16_MAX) n->away++;
+}
+
+static void extra_add(notif_t *n)
+{
+    if (n->popup_extra < UINT16_MAX) n->popup_extra++;
+}
+
 void notif_init(notif_t *n, uint64_t now)
 {
     memset(n, 0, sizeof *n);
@@ -164,8 +176,11 @@ bool notif_post(notif_t *n, const char *title, const char *body, bool front,
             !strcmp(e->body, b)) {
             if (e->repeats < UINT16_MAX) e->repeats++;
             e->at = now;
-            if (!e->unread) { e->unread = true; n->unread++; }
-            if (hidden) n->away++;
+            if (!e->unread) {
+                e->unread = true;
+                n->unread++;
+                if (hidden) away_add(n);     /* read before: new again */
+            }
             n->gen++;
             return true;
         }
@@ -191,17 +206,18 @@ bool notif_post(notif_t *n, const char *title, const char *body, bool front,
 
     if (n->mode != NOTIF_POPUP) return true;
     if (hidden) {
-        n->away++;
+        away_add(n);
         return true;
     }
     if (bucket_take(&n->popup_rate, NOTIF_POPUP_BURST, NOTIF_POPUP_REFILL_MS,
                     now)) {
-        n->popup_extra = n->popup_on ? (uint16_t)(n->popup_extra + 1) : 0;
+        if (n->popup_on) extra_add(n);
+        else n->popup_extra = 0;
         n->popup_on = true;
         n->popup_slot = slot;
         n->popup_until = n->popup_ms ? now + n->popup_ms : UINT64_MAX;
     } else if (n->popup_on) {
-        n->popup_extra++;
+        extra_add(n);
     }
     return true;
 }

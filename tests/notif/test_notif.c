@@ -164,6 +164,38 @@ void test_repeats_do_not_use_the_flood_budget(void)
     TEST_ASSERT_EQUAL_UINT16(500, notif_at(&n, 0)->repeats);
     TEST_ASSERT_EQUAL_UINT32(0, notif_missed(&n));
     TEST_ASSERT_TRUE(notif_post(&n, "", "other", false, 100));
+    /* Two entries arrived behind the sheet, not 501. */
+    TEST_ASSERT_EQUAL_INT(2, notif_take_away(&n));
+}
+
+void test_away_counts_entries_not_arrivals(void)
+{
+    /* Seen on a card and tapped, then the same text behind the sheet. */
+    notif_post(&n, "", "done", true, 0);
+    notif_dismiss(&n, true);
+    notif_post(&n, "", "done", false, 1000);
+    notif_post(&n, "", "done", false, 2000);
+    TEST_ASSERT_EQUAL_INT(1, notif_take_away(&n));      /* new again, once */
+
+    /* Unread already: a repeat behind the sheet adds nothing. */
+    notif_post(&n, "", "other", true, 20000);
+    notif_tick(&n, false, 20100);
+    notif_post(&n, "", "other", false, 21000);
+    TEST_ASSERT_EQUAL_INT(0, notif_take_away(&n));
+}
+
+void test_counters_stop_at_their_limit(void)
+{
+    n.away = UINT16_MAX;
+    notif_post(&n, "", "one", false, 0);
+    TEST_ASSERT_EQUAL_INT(UINT16_MAX, notif_take_away(&n));
+
+    notif_post(&n, "", "two", true, 5000);
+    n.popup_extra = UINT16_MAX;
+    notif_post(&n, "", "three", true, 5001);
+    notif_post(&n, "", "four", true, 5002);
+    notif_post(&n, "", "five", true, 5003);             /* over the card rate */
+    TEST_ASSERT_EQUAL_INT(UINT16_MAX, notif_popup_extra(&n));
 }
 
 void test_history_keeps_the_newest_entries(void)
@@ -436,6 +468,8 @@ int main(void)
     RUN_TEST(test_off_mode_ignores_arrivals_and_keeps_history);
     RUN_TEST(test_same_text_soon_after_joins_the_newest_entry);
     RUN_TEST(test_repeats_do_not_use_the_flood_budget);
+    RUN_TEST(test_away_counts_entries_not_arrivals);
+    RUN_TEST(test_counters_stop_at_their_limit);
     RUN_TEST(test_history_keeps_the_newest_entries);
     RUN_TEST(test_unread_count_follows_evictions);
     RUN_TEST(test_a_flood_replaces_only_part_of_the_history);

@@ -124,8 +124,8 @@ No new component edge is needed: the shell already consumes `vterm`.
 
 ## Policy rules (stage 3)
 
-These are fixed in `notif` and its tests. The numbers are constants in
-`notif.h`.
+`notif` and its tests implement these rules. The numbers are defaults,
+set as constants in `notif.h`; none has been through a play-test.
 
 - **Cleanup.** Every kind of space becomes one plain space, and the ends
   are trimmed. Control characters, zero-width characters, direction
@@ -141,15 +141,24 @@ These are fixed in `notif` and its tests. The numbers are constants in
 - **History rate.** A flood may replace 8 of the 16 entries at once,
   then one entry per second. The rest are counted as missed, together
   with what the terminal's pending ring dropped. Half the history
-  survives a flood.
+  survives a short burst. A flood that lasts 8 s or more still replaces
+  all of it.
+- **Known gap: a long flood keeps a card up.** Each new card restarts
+  the timer, and distinct texts arrive at one card per 2 s. The way out
+  today is the Quiet or Off setting. The UI stage must decide whether a
+  dismissed card stays down for a while.
+- **Known gap: a repeat is silent.** The 10 s window slides with each
+  repeat. The same text from commands run less than 10 s apart raises
+  one card, the first.
 - **The card.** It goes up only with the live terminal on top. It comes
   down when its time is up, when the terminal is covered, on a tap, or
   when its entry leaves the history. A tap marks the entry read; time
   and F12 do not.
 - **Unread.** Every arrival is unread until the history page opens or
   its card is tapped. A repeat makes its entry unread again.
-- **Away count.** In Popup mode, arrivals with the terminal covered are
-  counted for the note shown on return. Quiet mode counts nothing.
+- **Away count.** In Popup mode, entries that arrive with the terminal
+  covered are counted for the note shown on return. A repeat of an
+  unread entry adds nothing. Quiet mode counts nothing.
 
 ## Proposed behaviour for the UI stage
 
