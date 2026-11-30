@@ -1,11 +1,10 @@
 # Host messages: terminal title and notifications
 
-> **Status: stage 1 (parser) is committed and host-tested.** It has not
-> been through a device or simulator build yet; stage 2 starts with
-> both. Stages 2 to 5 are planned in the order below. The UI section is
-> a proposal until the model round settles it. This file is the design
-> record: what the deck accepts from the remote, what it refuses, and
-> why.
+> **Status: stages 1 (parser) and 2 (bridge) are done.** Stages 3 to 5
+> are planned in the order below. The UI section is a proposal until the
+> model round settles it; the decisions already taken are marked. This
+> file is the design record: what the deck accepts from the remote, what
+> it refuses, and why.
 
 **Purpose:** a remote program can tell the person two things that do not
 belong in the cell grid. It can name the session (the window title), and
@@ -116,7 +115,7 @@ printf '\033]9;backup done\a'
 | Layer | Owns | Does not own |
 |---|---|---|
 | `tsm` (parser and terminal model) | Recognising the sequences, UTF-8 validation, the ConEmu filter. Reports through `tsm_set_msg_cb`; the text is valid during the call only. | Storage, policy, any reply. |
-| `vterm` (bridge) | The current title, a pending ring of 4 notifications, a drop counter, a change counter the shell can read without the lock. A session-start call that clears them. "Reset terminal" keeps the title, as xterm does. | Time, history, settings. |
+| `vterm` (bridge) | The current title (95 bytes), a pending ring of 4 notifications, a drop counter, and two counters the shell reads without the lock. A burst drops the oldest pending entry, because the newest is the one that says how the work ended. `vterm_session_begin()` clears title and ring. "Reset terminal" keeps them, as xterm does. | Time, history, settings. |
 | shell policy (pure code, host-tested) | Text cleanup, merge of repeats, rate limit, wrapping, the history ring of 16, unread count. | Drawing. |
 | shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. | Protocol knowledge. |
 
@@ -140,11 +139,12 @@ parity gate. Each default below names the choice it makes.
 - **Session sheet.** A "Title" line carries the terminal title, cut
   with an ellipsis. A "Notifications" row shows the unread count and
   opens the history page.
-- **Open: the sheet at 66x20.** The sheet uses 18 of the 19 rows there
-  today and shows Uptime and Session. A fourth action and a Title line
-  do not fit in one column. The model round compares two layouts: one
-  column that drops Uptime and Session at that size, and a wider sheet
-  with the actions in two columns that keeps all three lines.
+- **Decided 2026-11-29: the sheet at 66x20.** The sheet uses 18 of the
+  19 rows there today. A fourth action and a Title line do not fit in
+  one column. At that size the sheet goes wide with the actions in two
+  columns, and Uptime and Session share one line. Larger grids keep the
+  one-column sheet unless the model round shows the wide one reads
+  better there too.
 - **History page.** Newest first, each with its age, title and body.
   Paged like every list. One action clears it. Opening it marks all as
   read.
@@ -160,8 +160,9 @@ parity gate. Each default below names the choice it makes.
 
 1. **Parser** (done). OSC strings keep UTF-8; `tsm` reports titles and
    notifications; host tests and the fuzz harness cover both.
-2. **Bridge.** `vterm` stores the title and the pending ring; session
-   start clears them.
+2. **Bridge** (done). `vterm` stores the title and the pending ring;
+   session start clears them. The store is a pure module (`vthost`) with
+   its own host suite.
 3. **Policy.** Pure module with its own host test suite.
 4. **UI.** Model sketches and gate frames, then the popup, the sheet,
    the history page and the settings.

@@ -125,6 +125,9 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   keyboard path)
 - **`vtkeys`** — the shared key-sequence encoder (cursor modes, xterm
   modifiers)
+- **`vthost`** — the store for host messages: the window title and the
+  pending notification ring (cuts between characters, burst overflow,
+  session clear)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight
   from the BLE peer: truncated, oversized and malformed input)
 - **`ssh_txbuf`** — the SSH TX FIFO (append, partial consume, EAGAIN keeps
@@ -210,6 +213,9 @@ cmake --build build-sim
   `expect-no-text:TEXT` fails while the overlay shows TEXT.
   `expect-stack:a,b` checks the whole nav stack, bottom first, by screen name.
   `expect-cursor:on|off` checks whether the terminal cursor would draw.
+  `feed:TEXT` hands TEXT to the terminal as if the remote had sent it
+  (`\e` is ESC, `\a` is BEL, `\xHH` is one byte); `expect-title:TEXT`
+  checks the window title the remote set, and no TEXT means none.
   `wifi:up`, `wifi:down` and `wifi:fail` set the mocked Wi-Fi link
   (connected, lost, failed). `settle` waits until no chip announcement
   is live or waiting. The boot announcement runs for about 5 s after

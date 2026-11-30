@@ -185,6 +185,19 @@ SCENARIOS = {
         "|tap:400,300|wait:300|expect-text:From PC"
         "|tap:40,24|wait:400|expect-text:1 stored|tap:40,24|wait:500"
         "|expect:home|quit",
+    # The remote names the session. A terminal reset keeps the title. A new
+    # connect forgets it, even one that fails. A string with no number or
+    # an OSC 9 progress report is not a title.
+    "title-feed":
+        "key:esc|wait:400|expect:home|expect-title:"
+        "|feed:\\e]2;user@box: ~\\a|expect-title:user@box: ~"
+        "|feed:\\e]0;caf\\xc3\\xa9 \\xe2\\x9c\\x93\\e\\\\"
+        "|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|feed:\\e]foo\\a\\e]9;4;1;50\\a\\e]9;hello\\a"
+        "|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|feed:\\ec|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|tap:130,64|wait:150|expect:connecting|expect-title:"
+        "|key:esc|sleep:300|wait:700|expect:home|quit",
     # One tap on a tile connects. The fixture edit points it at a closed
     # loopback port. Esc cancels; the SSH thread needs real time to stop.
     "tap-connect":
@@ -602,6 +615,8 @@ FIXTURE_EDITS = {
          "[server]\nhost=10.0.0.5\nport=22\nuser=ops\nauth=key\nkey_id=id_deck")],
     "tap-connect": [("host=192.168.1.10", "host=127.0.0.1"),
                     ("port=22", "port=1")],
+    "title-feed": [("host=192.168.1.10", "host=127.0.0.1"),
+                   ("port=22", "port=1")],
     "home-digit-and-edges": LOOPBACK_CLOSED,
     "hold-opens-host": [("host=192.168.1.10", "host=127.0.0.1"),
                         ("port=22", "port=1")],

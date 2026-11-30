@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include "tsm.h"
+#include "vthost.h"
 
 /* Bench instrumentation */
 
@@ -59,6 +60,7 @@ static bool                s_initialized;
 static tsm_t              *s_tsm;
 static terminal_cell_t    *s_buffer;
 static SemaphoreHandle_t   s_lock;
+static vthost_t           *s_host;          /* NULL: no memory, feature off */
 
 static inline void vt_lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static inline void vt_unlock(void) { xSemaphoreGive(s_lock); }
@@ -87,6 +89,13 @@ static void vterm_bell_cb(void *user)
     (void)user;
     display_bell();
     display_fx_static_brief();
+}
+
+/* Runs on the SSH read task, inside tsm_feed() and under the vterm lock.
+ * It only stores: the shell polls from its own task. */
+static void vterm_msg_cb(const tsm_msg_t *msg, void *user)
+{
+    vthost_on_msg((vthost_t *)user, msg);
 }
 
 /* Copy one full row of the current view into the display buffer. */
@@ -215,6 +224,17 @@ esp_err_t vterm_init(int cols, int rows)
     tsm_set_response_cb(s_tsm, tsm_response_forward, NULL);
     tsm_set_bell_cb(s_tsm, vterm_bell_cb, NULL);
 
+    /* Only tasks read the host messages, so they live in PSRAM. Without
+     * the memory the terminal still works; it reports no messages. */
+    if (!s_host)
+        s_host = heap_caps_calloc(1, sizeof(*s_host), MALLOC_CAP_SPIRAM);
+    if (!s_host)
+        s_host = heap_caps_calloc(1, sizeof(*s_host), MALLOC_CAP_8BIT);
+    if (s_host)
+        tsm_set_msg_cb(s_tsm, vterm_msg_cb, s_host);
+    else
+        ESP_LOGW(TAG, "no memory for host messages");
+
     display_set_text_buffer(s_buffer, cols, rows);
     display_set_cursor(0, 0, CURSOR_BLOCK);
     s_initialized = true;
@@ -291,15 +311,55 @@ void vterm_set_response_cb(vterm_response_cb_t cb, void *user)
     s_response_user = user;
 }
 
+/* Callers hold the vterm lock. */
+static void reset_locked(void)
+{
+    s_sync_open = false;         /* new session, new hold */
+    tsm_reset(s_tsm);
+}
+
 void vterm_reset(void)
 {
     if (!s_initialized) return;
     vt_lock();
-    s_sync_open = false;         /* new session, new hold */
-    tsm_reset(s_tsm);
+    reset_locked();
     refresh_display();
     vt_unlock();
 }
+
+void vterm_session_begin(void)
+{
+    if (!s_initialized) return;
+    vt_lock();
+    reset_locked();
+    if (s_host) vthost_clear(s_host);
+    refresh_display();
+    vt_unlock();
+}
+
+/* Host messages */
+
+size_t vterm_title(char *buf, size_t size)
+{
+    if (size) buf[0] = '\0';
+    if (!s_host) return 0;
+    vt_lock();
+    const size_t n = vthost_title(s_host, buf, size);
+    vt_unlock();
+    return n;
+}
+
+bool vterm_note_take(vterm_note_t *out, uint32_t *lost)
+{
+    if (!s_host) return false;
+    vt_lock();
+    const bool got = vthost_take(s_host, out, lost);
+    vt_unlock();
+    return got;
+}
+
+uint32_t vterm_title_gen(void) { return s_host ? s_host->title_gen : 0; }
+uint32_t vterm_note_seq(void)  { return s_host ? s_host->seq : 0; }
 
 /* Scrollback */
 

@@ -176,9 +176,9 @@ static void launch(uint64_t now)
     /* The read task is not up yet and the worker never touches vterm.
      * The reset below cannot race a feed. A fresh session must not
      * inherit SGR colors, the alt screen, DECCKM, charsets, or the old
-     * host's scrollback. That takes a full reset, not an ED clear —
-     * ED fills with the CURRENT colors. */
-    vterm_reset();
+     * host's scrollback, title and notifications. That takes a full
+     * reset, not an ED clear — ED fills with the CURRENT colors. */
+    vterm_session_begin();
     vterm_bench_reset();
     vterm_set_response_cb(response_cb, NULL);
 
