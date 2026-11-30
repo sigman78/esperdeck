@@ -14,7 +14,8 @@
  *   - Auto-wrap mode (DECAWM)
  *   - Origin mode (DECOM)
  *   - Soft reset (DECSTR) and hard reset (RIS)
- *   - OSC 0/2 title (stored locally; no OS hook)
+ *   - OSC 0/2 title, OSC 9 and OSC 777 notifications (reported through
+ *     tsm_set_msg_cb; nothing is stored here)
  *
  * Mouse reporting: stubs only; see TODO: MOUSE below.
  *
@@ -49,6 +50,12 @@ void tsm_set_bell_cb(tsm_t *t, tsm_bell_fn_t cb, void *user)
 {
     t->bell_cb = cb;
     t->bell_user = user;
+}
+
+void tsm_set_msg_cb(tsm_t *t, tsm_msg_fn_t cb, void *user)
+{
+    t->msg_cb = cb;
+    t->msg_user = user;
 }
 
 /* Resolve a CSI parameter; return def if the slot is -1 (omitted). */
@@ -744,20 +751,68 @@ static void do_esc(tsm_t *t, uint8_t intermediate, uint8_t final)
     }
 }
 
+static void send_msg(tsm_t *t, tsm_msg_kind_t kind, const char *title,
+                     int title_len, const char *body, int body_len)
+{
+    const tsm_msg_t m = {
+        .kind = kind,
+        .title = title, .title_len = (size_t)title_len,
+        .body = body, .body_len = (size_t)body_len,
+    };
+    t->msg_cb(&m, t->msg_user);
+}
+
+/* Two terminals claim OSC 9. iTerm2 sends a notification. ConEmu sends
+ * sub-commands 1..12, and many tools emit its 9;4 progress report. A
+ * leading sub-command number closed by ';' or the end is not a message. */
+static bool osc9_is_conemu(const char *s, int n)
+{
+    int i = 0, sub = 0;
+    while (i < n && i < 2 && s[i] >= '0' && s[i] <= '9')
+        sub = sub * 10 + (s[i++] - '0');
+    return i > 0 && sub >= 1 && sub <= 12 && (i == n || s[i] == ';');
+}
+
+/* OSC 777 from rxvt-unicode: "notify;<title>;<body>". The body keeps any
+ * further ';'. Other 777 commands (precmd, preexec) are not messages. */
+static void osc777(tsm_t *t, const char *s, int n)
+{
+    static const char CMD[] = "notify;";
+    const int cl = (int)sizeof(CMD) - 1;
+    if (n <= cl || memcmp(s, CMD, (size_t)cl) != 0) return;
+    s += cl; n -= cl;
+    const char *sep = memchr(s, ';', (size_t)n);
+    const int tl = sep ? (int)(sep - s) : n;
+    const int bl = sep ? n - tl - 1 : 0;
+    if (tl == 0 && bl == 0) return;
+    send_msg(t, TSM_MSG_NOTIFY, s, tl, s + n - bl, bl);
+}
+
+/* The number must be digits closed by ';'. A string with no number is not
+ * a title. Unknown numbers drop here, and nothing is ever sent back. */
 static void do_osc(tsm_t *t, const uint8_t *data, int len)
 {
-    if (len < 2) return;
-    const uint8_t *d = data;
-    int ps = 0;
-    int i  = 0;
-    while (i < len && d[i] >= '0' && d[i] <= '9')
-        ps = ps * 10 + (d[i++] - '0');
-    if (i < len && d[i] == ';') i++;
-    if (ps == 0 || ps == 2) {
-        int tlen = len - i;
-        if (tlen >= (int)sizeof(t->title)) tlen = (int)sizeof(t->title) - 1;
-        memcpy(t->title, &d[i], (size_t)tlen);
-        t->title[tlen] = '\0';
+    if (!t->msg_cb) return;
+    int i = 0, ps = 0;
+    while (i < len && i < 4 && data[i] >= '0' && data[i] <= '9')
+        ps = ps * 10 + (data[i++] - '0');
+    if (i == 0 || i >= len || data[i] != ';') return;
+    const char *s = (const char *)data + i + 1;
+    const int n = len - i - 1;
+    switch (ps) {
+    case 0:
+    case 2:
+        send_msg(t, TSM_MSG_TITLE, s, n, s + n, 0);
+        break;
+    case 9:
+        if (n > 0 && !osc9_is_conemu(s, n))
+            send_msg(t, TSM_MSG_NOTIFY, s, 0, s, n);
+        break;
+    case 777:
+        osc777(t, s, n);
+        break;
+    default:
+        break;
     }
 }
 

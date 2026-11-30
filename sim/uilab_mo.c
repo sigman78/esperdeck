@@ -14,7 +14,7 @@
 
 enum {
     MO_HOST = 2000, MO_PILL = 2100, MO_PREV = 2200, MO_NEXT, MO_HUB = 2300,
-    MO_OPT = 2400, MO_BTN = 2600, MO_KEY = 2700, MO_FIELD = 2800, MO_ROW = 2900,
+    MO_OPT = 2400, MO_BTN = 2600, MO_KEY = 2700, MO_FIELD = 2800, MO_ROW = 2900, MO_NOTE = 3100,
 };
 
 /* The chips of the real bar, as app_statusbar.c polls them. */
@@ -659,6 +659,59 @@ static void scr_session_toast_ok(void)
              "homelab - F12 or long-press for menu", UI_NOTE_GOOD);
 }
 
+/* A notification card over the terminal, alone and under a toast. */
+#define LAB_LONG_BODY \
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
+    "rate 0.02 % over 15 min; the previous release stays for rollback " \
+    "until 09:00 UTC tomorrow"
+
+static void lab_card(int top, const char *host, const char *title,
+                     const char *body, int extra)
+{
+    ui_card(ui_rect(0, top, ui_cols() - 1, ui_rows() - top), MO_NOTE,
+            &(ui_card_t){ .host = host, .title = title, .body = body,
+                          .extra = extra, .accent = prof_accent(host) });
+}
+
+static void scr_card(void)
+{
+    lab_card(0, "homelab", "Build", "finished, 3 warnings", 0);
+}
+
+static void scr_card_plain(void)
+{
+    lab_card(0, "homelab", "", "backup done: 14.2 GB to nas in 6 min", 0);
+}
+
+static void scr_card_long(void)
+{
+    lab_card(0, "vps-fra", "Deploy to staging: api-gateway 2.14.1 and friends",
+             LAB_LONG_BODY, 0);
+}
+
+static void scr_card_more(void)
+{
+    lab_card(0, "homelab", "Build", "finished, 3 warnings", 12);
+}
+
+static void scr_card_cyr(void)
+{
+    lab_card(0, "pi-garage", "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0",
+             "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", 0);
+}
+
+static void scr_card_host(void)
+{
+    lab_card(0, "edge-gateway-03.eu-west-2.internal", "", "done", 3);
+}
+
+static void scr_card_toast(void)
+{
+    ui_toast(ui_rect(0, 0, ui_cols() - 1, 1), "session dropped - reconnecting",
+             UI_NOTE_PLAIN);
+    lab_card(1, "homelab", "Build", "finished, 3 warnings", 0);
+}
+
 /* Block, box and mark glyphs the look draws with, at this font. Each
  * shows on the slate and on a panel. */
 static void scr_glyphs(void)
@@ -785,7 +838,7 @@ typedef struct {
 typedef struct {
     const char *name, *note;
     int         n;
-    item_t      it[5];
+    item_t      it[7];
     bool        list;                 /* host tiles under the items    */
     bool        stack;                /* actions one per row, one width */
 } cat_t;
@@ -818,12 +871,16 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "0.2 s", "0.5 s" } },
         { IT_PICK, "Static", .init = 1, .nset = 3,
           .set = { "off", "light", "heavy" } } } },
-    { "System", "saver, reset", 5, {
+    { "System", "saver, reset", 7, {
         { IT_PICK, "Font size", .init = 2, .nset = 3,
           .set = { "8x16", "10x20", "12x24" } },
         { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
           .set = { "1", "3", "5", "10", "30" } },
         { IT_TOGGLE, "Edge scroll", .init = 0 },
+        { IT_PICK, "Notifications", .init = 2, .nset = 3,
+          .set = { "off", "quiet", "popup" } },
+        { IT_PICK, "Popup time", .init = 1, .nset = 4,
+          .set = { "4 s", "8 s", "15 s", "stay" } },
         { IT_ACT, "Clear host keys", .accent = OVERLAY_COL_RED,
           .danger = true },
         { IT_ACT, "Factory reset", .accent = OVERLAY_COL_RED,
@@ -852,6 +909,8 @@ static void scr_setup(void)
 }
 
 typedef struct { int n; struct { int it, w; } c[5]; } sec_row_t;
+
+#define LAB_SEC_ROWS 7
 
 #define LAB_STACK_MIN_W 24   /* MENU_STACK_MIN_W in app_menu_defs.h */
 
@@ -930,13 +989,14 @@ static void value_row(const item_t *it, ui_rect_t r, ui_id_t id, int cap_w)
                         ui_len(it->unit), 1), it->unit, UI_MUTED, UI_LEFT);
 }
 
-/* One section. A switch or a choice takes a row on the caption grid.
- * Actions keep their own width and pack from the left. */
-static void draw_section(int cat)
+/* One section, at page @p page of its rows. A switch or a choice takes a
+ * row on the caption grid. Actions keep their own width and pack from the
+ * left. Plain rows fill pages from the top. Danger rows take the last. */
+static void draw_section(int cat, int page)
 {
     ui_slate_t pg = ui_slate_page();
     const cat_t *c = &MO_SETUP[cat];
-    sec_row_t rows[5];
+    sec_row_t rows[LAB_SEC_ROWS];
     const int gx0 = pg.m.gutter;
 
     ui_focus_default(MO_OPT);
@@ -958,20 +1018,20 @@ static void draw_section(int cat)
             const int w = ui_caption_w(c->it[n].label);
             if (w > cap_w) cap_w = w;
         }
-    const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, 0, pages);
+    if (page > pages - 1) page = pages - 1;
+    const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, page, pages);
     ui_title(head, "Setup", c->name, NULL, true);
     if (pages > 1) {
-        ui_rail(ui_cut_right(&pg.body, 1), 0, pages);
+        ui_rail(ui_cut_right(&pg.body, 1), page, pages);
         ui_cut_right(&pg.body, 1);
     }
     const ui_rect_t body = pg.body;
     const int gx = pg.m.gutter;
     for (int ri = 0; ri < nrows; ri++) {
-        const bool last = pages == 1;
-        if (ri < plain ? ri >= per : !last) continue;
-        int y = body.y + ri * 3;
+        if ((ri < plain ? ri / per : pages - 1) != page) continue;
+        int y = body.y + (ri % per) * 3;
         if (ri >= plain && c->stack) {
-            y += 1;
+            y = body.y + (plain % per + ri - plain) * 3 + 1;
         } else if (ri >= plain) {
             y = body.y + body.h - (nrows - ri) * 3;
             if (y < body.y) y = body.y;
@@ -1402,11 +1462,11 @@ static void scr_confirm_forget_kbd(void)
                            OVERLAY_COL_RED });
 }
 
-static void scr_section_fx(void)     { draw_section(3); }
-static void scr_section_motion(void) { draw_section(4); }
-static void scr_section_system(void) { draw_section(5); }
-static void scr_section_danger(void) { draw_section(5); }
-static void scr_section_keystore(void) { draw_section(6); }
+static void scr_section_fx(void)     { draw_section(3, 0); }
+static void scr_section_motion(void) { draw_section(4, 0); }
+static void scr_section_system(void) { draw_section(5, 0); }
+static void scr_section_danger(void) { draw_section(5, 9); }
+static void scr_section_keystore(void) { draw_section(6, 0); }
 
 /* A long list in pages. The header carries the page and its controls,
  * the rail at the side shows where the page sits. */
@@ -1989,39 +2049,118 @@ static void scr_import_rejected(void)
 }
 
 /* Session menu: a slate sheet centred over the dimmed terminal. */
+#define LAB_HOST_TITLE "deck@homelab: ~/src/cyberdeck"
+#define LAB_LONG_TITLE \
+    "deck@edge-gateway-03.eu-west-2.compute.internal: " \
+    "/srv/releases/api-gateway/2.14.1/config"
+
+static void lab_sheet(const char *title, const char *notes, bool bold)
+{
+    ui_sheet(&(ui_sheet_t){
+        .host = PROFILES[0].name, .title = title, .notes = notes,
+        .notes_bold = bold, .uptime = "2 h 14 min", .session = "14 min",
+        .id_notes = MO_BTN, .id_setup = MO_BTN + 1, .id_reset = MO_BTN + 2,
+        .id_disconnect = MO_BTN + 3 });
+}
+
 static void scr_menu(void)
 {
-    const int cols = ui_cols(), rows = ui_rows();
+    lab_sheet(LAB_HOST_TITLE, "2 new " UI_S_CHEVRON, true);
+}
 
-    ui_dim();
-    const ui_rect_t area = ui_rect(0, 0, cols, rows > 1 ? rows - 1 : rows);
-    const bool info = area.h >= 18, gaps = area.h >= 15;
-    const int g = gaps ? 1 : 0;
-    const ui_rect_t sheet = ui_center(area, cols >= 32 ? 30 : cols,
-                                      info ? 18 : gaps ? 15 : 11);
-    ui_fill(sheet.x, sheet.y, sheet.w, sheet.h, UI_TEXT);
-    ui_rect_t inn = ui_inset(sheet, 1, 1);
-    ui_title(ui_cut_top(&inn, 3), "Session", PROFILES[0].name, NULL, true);
-    ui_part(ui_cut_top(&inn, 3), MO_BTN,
-            &(ui_part_t){ .title = "Reset terminal" }, NULL);
-    ui_part(ui_cut_top(&inn, 3), MO_BTN + 1,
-            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
-    ui_cut_top(&inn, g);
-    ui_push(ui_cut_top(&inn, 3), MO_BTN + 2, "Disconnect", UI_TONE_TINT,
-            OVERLAY_COL_RED, 0);
-    if (!info) return;
+static void scr_menu_empty(void)
+{
+    lab_sheet("", "none " UI_S_CHEVRON, false);
+}
 
-    ui_cut_top(&inn, g);
-    const char *lab[2] = { "Uptime", "Session" };
-    const char *val[2] = { "2 h 14 min", "14 min" };
-    const ui_rect_t txt = ui_inset(inn, 1, 0);
-    for (int i = 0; i < 2; i++) {
-        ui_pen(OVERLAY_COL_CYAN);
-        ui_text(ui_rect(txt.x, inn.y + i, 9, 1), lab[i], UI_TEXT, UI_LEFT);
+static void scr_menu_long(void)
+{
+    lab_sheet(LAB_LONG_TITLE, "2 new " UI_S_CHEVRON, true);
+}
+
+/* The notification history, newest first. age is in seconds. */
+typedef struct {
+    const char *title, *body;
+    int         age;
+    bool        unread;
+    int         reps;
+} lab_note_t;
+
+static const lab_note_t MO_NOTE_LIST[] = {
+    { "Build", "finished, 3 warnings", 20, true, 1 },
+    { "", "backup done: 14.2 GB to nas in 6 min", 140, true, 1 },
+    { "cargo", "test result: ok. 214 passed; 0 failed; 3 ignored; finished in 41.07 s", 300, false, 3 },
+    { "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0", "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", 900, false, 1 },
+    { "Deploy to staging", LAB_LONG_BODY, 1900, false, 1 },
+    { "", "make: *** [Makefile:212: flash] Error 2", 3700, false, 1 },
+    { "rsync", "photos: 1204 files, 3.1 GB, no errors", 4100, false, 1 },
+    { "", "long-running job 4411 ended with status 0", 5000, false, 1 },
+    { "apt", "12 packages can be upgraded", 6000, false, 1 },
+    { "CI", "pipeline 8841 passed on main", 7000, false, 1 },
+    { "", "disk /dev/sda1 is at 91 %", 7300, false, 1 },
+    { "pytest", "3 failed, 211 passed in 58.20 s", 8000, false, 1 },
+    { "Download", "ubuntu-26.04-live-server-arm64.iso is complete", 9000, false, 1 },
+    { "", "timer: tea is ready", 9500, false, 1 },
+    { "docker", "image cyberdeck-ci:latest built", 9900, false, 1 },
+    { "", "agent: waiting for your input", 10000, false, 1 },
+};
+
+/* "42 s", "14 min" or "2 h 14 min"; app_fmt_span in the shell. */
+static void lab_span(char *buf, size_t sz, int s)
+{
+    if (s < 60) snprintf(buf, sz, "%d s", s);
+    else if (s < 3600) snprintf(buf, sz, "%d min", s / 60);
+    else snprintf(buf, sz, "%d h %d min", s / 3600, s / 60 % 60);
+}
+
+static void draw_notes(int count, const char *hint)
+{
+    ui_slate_t pg = ui_slate_page();
+    if (count > pg.body.h) count = pg.body.h;
+    ui_rect_t head = pg.header;
+    if (count) ui_pill(&head, MO_BTN, "Clear", UI_TONE_CARD, 0, 0);
+    ui_title(head, "Session", "Notifications", NULL, true);
+    if (!count) {
         ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(txt.x + 9, inn.y + i, txt.w - 9, 1), val[i], UI_TEXT,
-                 UI_MUTED, UI_LEFT);
+        ui_text(ui_rect(pg.body.x + 1, pg.body.y, pg.body.w - 2, 1),
+                "No notifications in this session.", UI_MUTED, UI_LEFT);
     }
+    char right[NELEM(MO_NOTE_LIST)][24];
+    int rw = 0;
+    for (int i = 0; i < count; i++) {
+        const lab_note_t *e = &MO_NOTE_LIST[i];
+        char span[16];
+        lab_span(span, sizeof span, e->age);
+        if (e->reps > 1)
+            snprintf(right[i], sizeof right[i], UI_S_TIMES "%d  %s", e->reps,
+                     span);
+        else
+            snprintf(right[i], sizeof right[i], "%s", span);
+        if (ui_len(right[i]) > rw) rw = ui_len(right[i]);
+    }
+    for (int i = 0; i < count; i++) {
+        const lab_note_t *e = &MO_NOTE_LIST[i];
+        ui_note_row(ui_rect(pg.body.x, pg.body.y + i, pg.body.w, 1),
+                    &(ui_note_t){ .title = e->title, .body = e->body,
+                                  .right = right[i], .unread = e->unread },
+                    rw);
+    }
+    mo_bar(pg.status, hint, "Esc back", NULL);
+}
+
+static void scr_notes(void)
+{
+    draw_notes(NELEM(MO_NOTE_LIST), "The bar at the top goes back.");
+}
+
+static void scr_notes_empty(void)
+{
+    draw_notes(0, "The bar at the top goes back.");
+}
+
+static void scr_notes_few(void)
+{
+    draw_notes(5, "184 more came too fast to keep.");
 }
 
 static const lab_screen_t MO_SCREENS[] = {
@@ -2072,6 +2211,13 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-session-toast", scr_session_toast, .slate = true, .term = true },
     { "mo-session-toast-ok", scr_session_toast_ok, .slate = true,
       .term = true },
+    { "mo-card",        scr_card,        .slate = true, .term = true },
+    { "mo-card-plain",  scr_card_plain,  .slate = true, .term = true },
+    { "mo-card-long",   scr_card_long,   .slate = true, .term = true },
+    { "mo-card-more",   scr_card_more,   .slate = true, .term = true },
+    { "mo-card-cyr",    scr_card_cyr,    .slate = true, .term = true },
+    { "mo-card-host",   scr_card_host,   .slate = true, .term = true },
+    { "mo-card-toast",  scr_card_toast,  .slate = true, .term = true },
     { "mo-glyphs",      scr_glyphs,      .slate = true },
     { "mo-setup",       scr_setup,       .slate = true,
       .focus = MO_HUB + 3 },
@@ -2099,7 +2245,7 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-section-system", scr_section_system, .slate = true,
       .focus = MO_OPT + 16 },
     { "mo-section-danger", scr_section_danger, .slate = true,
-      .focus = MO_OPT + 32 },
+      .focus = MO_OPT + 48 },
     { "mo-section-keystore", scr_section_keystore, .slate = true,
       .focus = MO_OPT + 16 },
     { "mo-section-hosts", scr_section_hosts, .slate = true },
@@ -2132,6 +2278,11 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_BTN },
     { "mo-menu",        scr_menu,        .slate = true, .term = true,
       .focus = MO_BTN },
+    { "mo-menu-empty",  scr_menu_empty,  .slate = true, .term = true },
+    { "mo-menu-long",   scr_menu_long,   .slate = true, .term = true },
+    { "mo-notes",       scr_notes,       .slate = true },
+    { "mo-notes-empty", scr_notes_empty, .slate = true },
+    { "mo-notes-few",   scr_notes_few,   .slate = true },
     { "mo-pair-scan",   scr_pair_scan,   .slate = true },
     { "mo-pair",        scr_pair,        .slate = true,
       .focus = MO_HOST },

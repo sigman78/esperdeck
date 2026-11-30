@@ -77,3 +77,13 @@ bool clock_str(char *buf, size_t sz)
     return true;
 }
 
+void app_fmt_span(char *buf, size_t sz, uint64_t s)
+{
+    if (s < 60)
+        snprintf(buf, sz, "%u s", (unsigned)s);
+    else if (s < 3600)
+        snprintf(buf, sz, "%u min", (unsigned)(s / 60));
+    else
+        snprintf(buf, sz, "%u h %u min", (unsigned)(s / 3600),
+                 (unsigned)(s / 60 % 60));
+}

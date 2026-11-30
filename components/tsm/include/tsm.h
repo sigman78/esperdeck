@@ -170,6 +170,34 @@ typedef void (*tsm_bell_fn_t)(void *user);
 /* Register (or clear, if cb==NULL) the bell callback. */
 void tsm_set_bell_cb(tsm_t *tsm, tsm_bell_fn_t cb, void *user);
 
+/* Host message callback */
+
+/* What the remote says to the person, not to the grid. */
+typedef enum {
+    TSM_MSG_TITLE = 0,   /* OSC 0, OSC 2: empty text clears the title */
+    /* OSC 9 (body only) and OSC 777;notify (title, body or both). */
+    TSM_MSG_NOTIFY,
+} tsm_msg_kind_t;
+
+/* Text is UTF-8 (Basic Multilingual Plane) with no control characters. It
+ * is NOT NUL-terminated and is valid only during the callback. Any program
+ * output can carry these strings: treat the text as untrusted. */
+typedef struct {
+    tsm_msg_kind_t kind;
+    const char    *title;
+    size_t         title_len;
+    const char    *body;
+    size_t         body_len;
+} tsm_msg_t;
+
+/* tsm_feed() calls this synchronously. The callback must not re-enter tsm.
+ * tsm sends no reply to any of these sequences. Accepted and refused
+ * forms: docs/host-messages.md. */
+typedef void (*tsm_msg_fn_t)(const tsm_msg_t *msg, void *user);
+
+/* Register (or clear, if cb==NULL) the host message callback. */
+void tsm_set_msg_cb(tsm_t *tsm, tsm_msg_fn_t cb, void *user);
+
 /* Performance instrumentation (CONFIG_VTERM_BENCH) */
 
 /* Parse-vs-state cycle split: cycles spent inside each vtable shim

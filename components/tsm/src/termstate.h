@@ -104,9 +104,6 @@ struct tsm_s {
     /* Mode flags */
     tsm_mode_t mode;
 
-    /* OSC title buffer (last received OSC 0/2) */
-    char title[64];
-
     /* VT parser */
     vtparse_t vtp;
 
@@ -117,6 +114,10 @@ struct tsm_s {
     /* Bell callback */
     tsm_bell_fn_t     bell_cb;
     void             *bell_user;
+
+    /* Host message callback (title, notifications) */
+    tsm_msg_fn_t      msg_cb;
+    void             *msg_user;
 };
 
 /* ── Internal helpers (used only within termstate.c) ─────────────────────── */

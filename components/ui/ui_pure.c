@@ -286,44 +286,148 @@ bool ui_text_delete(char *buf, int *caret)
 }
 
 /* Copy at most @p n bytes of @p src into @p dst of @p sz bytes. */
+/* A full buffer cuts between UTF-8 characters. */
 static void put_n(char *dst, size_t sz, const char *src, size_t n)
 {
     if (sz == 0) return;
-    if (n > sz - 1) n = sz - 1;
+    if (n > sz - 1) {
+        n = sz - 1;
+        while (n > 0 && ((uint8_t)src[n] & 0xC0) == 0x80) n--;
+    }
     memcpy(dst, src, n);
     dst[n] = '\0';
 }
 
+/* The first line of @p text in @p w cells: its bytes go to *@p len. A
+ * space at cells 1 to @p w may end it. Returns the start of the rest, or
+ * NULL when the whole text fits. */
+static const char *wrap_cut(const char *text, int w, int *len)
+{
+    const char *p = text, *space = NULL, *at_w = NULL;
+    int cell = 0;
+    while (*p && cell <= w) {
+        if (cell == w) at_w = p;
+        if (*p == ' ' && cell > 0) space = p;
+        ui_utf8_next(&p);
+        cell++;
+    }
+    if (cell <= w) {
+        *len = (int)(p - text);
+        return NULL;
+    }
+    const char *cut = space ? space : at_w;
+    *len = (int)(cut - text);
+    while (*cut == ' ') cut++;
+    return cut;
+}
+
+int ui_wrap_spans(const char *text, int w1, int w, ui_span_t *out, int max)
+{
+    int n = 0;
+    if (max < 1) return 0;
+    while (n < max - 1) {
+        const int lw = n ? w : w1;
+        int len;
+        const char *rest = wrap_cut(text, lw < 1 ? 1 : lw, &len);
+        if (!rest) break;
+        out[n++] = (ui_span_t){ text, len };
+        text = rest;
+    }
+    out[n++] = (ui_span_t){ text, (int)strlen(text) };
+    return n;
+}
+
+void ui_span_put(char *dst, size_t sz, ui_span_t sp)
+{
+    put_n(dst, sz, sp.s ? sp.s : "", sp.s ? (size_t)sp.len : 0);
+}
+
+static int span_len(ui_span_t sp)
+{
+    int n = 0;
+    for (const char *p = sp.s, *end = sp.s + sp.len; p < end; n++)
+        ui_utf8_next(&p);
+    return n;
+}
+
+bool ui_card_plan(int room, const char *host, int extra_len,
+                  const char *title, const char *body, ui_card_plan_t *out)
+{
+    const int max_w = room < UI_CARD_MAX_W ? room : UI_CARD_MAX_W;
+    if (max_w < UI_CARD_MIN_W) return false;
+    const int max_tw = max_w - 3;
+    /* The first row: host, count with its gap, stripe, pad and mark. */
+    const int head = ui_len(host) + (extra_len ? extra_len + 2 : 0) + 3;
+    int floor = head < max_tw ? head : max_tw;
+    if (floor < UI_CARD_MIN_W - 3) floor = UI_CARD_MIN_W - 3;
+
+    const int tl = ui_len(title), bl = ui_len(body);
+    int tw = tl > bl ? tl : bl;
+    if (tw < floor) tw = floor;
+    if (tw > max_tw) tw = max_tw;
+
+    out->has_title = title[0] != 0;
+    out->nlines = body[0] ? ui_wrap_spans(body, tw, tw, out->line, 2) : 0;
+    /* The card narrows to its longest line. */
+    int need = tl < tw ? tl : tw;
+    if (need < floor) need = floor;
+    for (int i = 0; i < out->nlines; i++) {
+        const int n = span_len(out->line[i]);
+        if (n > need) need = n < tw ? n : tw;
+    }
+    out->tw = need;
+    out->w = need + 3;
+    out->h = 1 + (out->has_title ? 1 : 0) + out->nlines;
+    return true;
+}
+
+int ui_slide_step(ui_slide_t *s, bool on, uint64_t now, uint32_t in_ms,
+                  uint32_t out_ms)
+{
+    const uint32_t dur = on ? in_ms : out_ms;
+    if (on != s->on) {
+        /* The new trip starts as far along as the old one had left. */
+        const uint32_t done = on ? s->p : UI_SLIDE_FULL - s->p;
+        s->on = on;
+        s->t0 = now - (uint64_t)done * dur / UI_SLIDE_FULL;
+    }
+    const uint64_t dt = now - s->t0;
+    const int done = dt >= dur ? UI_SLIDE_FULL
+                               : (int)(dt * UI_SLIDE_FULL / dur);
+    s->p = (uint16_t)(on ? done : UI_SLIDE_FULL - done);
+    return s->p;
+}
+
+int ui_slide_shift(int span, int p)
+{
+    if (span <= 0 || p >= UI_SLIDE_FULL) return 0;
+    if (p < 0) p = 0;
+    const int64_t left = UI_SLIDE_FULL - p;
+    const int64_t full = (int64_t)UI_SLIDE_FULL * UI_SLIDE_FULL;
+    return (int)((span * left * left + full / 2) / full);
+}
+
 int ui_wrap2(const char *text, int w, char *l1, char *l2, size_t sz)
 {
-    const int n = (int)strlen(text);
-    if (n <= w) {
-        put_n(l1, sz, text, (size_t)n);
-        put_n(l2, sz, "", 0);
-        return 1;
-    }
-    int cut = w;
-    while (cut > 0 && text[cut] != ' ') cut--;
-    if (cut <= 0) cut = w;
-    put_n(l1, sz, text, (size_t)cut);
-    const char *rest = text + cut;
-    while (*rest == ' ') rest++;
-    put_n(l2, sz, rest, strlen(rest));
-    return 2;
+    ui_span_t sp[2] = { { 0 } };
+    const int n = ui_wrap_spans(text, w, w, sp, 2);
+    ui_span_put(l1, sz, sp[0]);
+    ui_span_put(l2, sz, sp[1]);
+    return n;
 }
 
 int ui_wrap_n(const char *text, int w, char (*lines)[UI_STEP_TEXT],
               int max_lines)
 {
-    char rest[UI_STEP_TEXT], next[UI_STEP_TEXT];
     int n = 0;
-    if (w < 1) w = 1;
-    put_n(rest, sizeof rest, text, strlen(text));
-    while ((int)strlen(rest) > w && n < max_lines - 1) {
-        ui_wrap2(rest, w, lines[n++], next, UI_STEP_TEXT);
-        memcpy(rest, next, sizeof rest);
+    while (n < max_lines - 1) {
+        int len;
+        const char *rest = wrap_cut(text, w < 1 ? 1 : w, &len);
+        if (!rest) break;
+        put_n(lines[n++], UI_STEP_TEXT, text, (size_t)len);
+        text = rest;
     }
-    put_n(lines[n++], UI_STEP_TEXT, rest, strlen(rest));
+    put_n(lines[n++], UI_STEP_TEXT, text, strlen(text));
     return n;
 }
 

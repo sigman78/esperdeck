@@ -2089,6 +2089,201 @@ void test_osc_utf8_title_does_not_reach_grid(void)
     tsm_free(t);
 }
 
+/* Host messages (OSC 0/2 title, OSC 9 and OSC 777 notifications) */
+
+typedef struct {
+    int  count;
+    int  kind;
+    char title[300];
+    char body[300];
+} msg_log_t;
+
+static void log_msg(const tsm_msg_t *m, void *user)
+{
+    msg_log_t *l = user;
+    l->count++;
+    l->kind = (int)m->kind;
+    memcpy(l->title, m->title, m->title_len);
+    l->title[m->title_len] = '\0';
+    memcpy(l->body, m->body, m->body_len);
+    l->body[m->body_len] = '\0';
+}
+
+/* Feed @p s to a fresh terminal and return what the callback saw. */
+static msg_log_t msg_of(const char *s)
+{
+    msg_log_t l = { 0 };
+    l.kind = -1;
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_msg, &l);
+    feed(t, s);
+    tsm_free(t);
+    return l;
+}
+
+void test_msg_title_from_osc_0_and_2(void)
+{
+    msg_log_t l = msg_of("\x1b]0;user@box: ~\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_TITLE, l.kind);
+    TEST_ASSERT_EQUAL_STRING("user@box: ~", l.title);
+    TEST_ASSERT_EQUAL_STRING("", l.body);
+
+    l = msg_of("\x1b]2;vim notes.md\x1b\\");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("vim notes.md", l.title);
+}
+
+void test_msg_title_keeps_utf8(void)
+{
+    msg_log_t l = msg_of("\x1b]2;\xe2\x9c\x93 model - caf\xc3\xa9\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("\xe2\x9c\x93 model - caf\xc3\xa9", l.title);
+}
+
+void test_msg_empty_title_clears(void)
+{
+    msg_log_t l = msg_of("\x1b]2;\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_TITLE, l.kind);
+    TEST_ASSERT_EQUAL_STRING("", l.title);
+}
+
+void test_msg_ignores_other_osc(void)
+{
+    static const char *const quiet[] = {
+        "\x1b]1;icon name\x07",          /* OSC 1 is not the title      */
+        "\x1b]2\x07",                    /* no ';' after the number     */
+        "\x1b]foo;bar\x07",              /* not a number: no title      */
+        "\x1b];bar\x07",
+        "\x1b]52;c;aGVsbG8=\x07",        /* clipboard                   */
+        "\x1b]7;file://box/home\x07",    /* working directory           */
+        "\x1b]133;A\x07",                /* prompt mark                 */
+        "\x1b]20;x\x07", "\x1b]99999999999;x\x07",
+    };
+    for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++) {
+        msg_log_t l = msg_of(quiet[i]);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, l.count, quiet[i] + 1);
+    }
+}
+
+void test_msg_osc9_notification(void)
+{
+    msg_log_t l = msg_of("\x1b]9;build finished\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_NOTIFY, l.kind);
+    TEST_ASSERT_EQUAL_STRING("", l.title);
+    TEST_ASSERT_EQUAL_STRING("build finished", l.body);
+
+    /* A leading number is text unless ';' or the end follows it. */
+    l = msg_of("\x1b]9;5 files changed\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("5 files changed", l.body);
+
+    /* 13 and up are not ConEmu sub-commands. */
+    l = msg_of("\x1b]9;13;x\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("13;x", l.body);
+}
+
+void test_msg_osc9_conemu_subcommands_are_not_notifications(void)
+{
+    static const char *const quiet[] = {
+        "\x1b]9;4;1;50\x07",             /* progress, the common one    */
+        "\x1b]9;4;0\x07", "\x1b]9;4;3\x1b\\",
+        "\x1b]9;9;/home/user\x07",       /* working directory           */
+        "\x1b]9;1;500\x07", "\x1b]9;2;message box\x07",
+        "\x1b]9;12\x07",                 /* prompt start: no ';' after  */
+        "\x1b]9;12;\x07",
+        "\x1b]9;\x07",                   /* empty                       */
+    };
+    for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++) {
+        msg_log_t l = msg_of(quiet[i]);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, l.count, quiet[i] + 1);
+    }
+}
+
+void test_msg_osc777_notification(void)
+{
+    msg_log_t l = msg_of("\x1b]777;notify;Build;done; 3 warnings\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_NOTIFY, l.kind);
+    TEST_ASSERT_EQUAL_STRING("Build", l.title);
+    TEST_ASSERT_EQUAL_STRING("done; 3 warnings", l.body);   /* body keeps ';' */
+
+    l = msg_of("\x1b]777;notify;Only a title\x1b\\");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("Only a title", l.title);
+    TEST_ASSERT_EQUAL_STRING("", l.body);
+
+    l = msg_of("\x1b]777;notify;;only a body\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("", l.title);
+    TEST_ASSERT_EQUAL_STRING("only a body", l.body);
+}
+
+void test_msg_osc777_other_forms_are_quiet(void)
+{
+    static const char *const quiet[] = {
+        "\x1b]777;notify\x07", "\x1b]777;notify;\x07", "\x1b]777;notify;;\x07",
+        "\x1b]777;precmd\x07", "\x1b]777;preexec\x07",
+        "\x1b]777;notifyX;a;b\x07", "\x1b]777;\x07",
+    };
+    for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++) {
+        msg_log_t l = msg_of(quiet[i]);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, l.count, quiet[i] + 1);
+    }
+}
+
+void test_msg_survives_every_feed_split(void)
+{
+    static const char s[] = "\x1b]777;notify;caf\xc3\xa9;\xe2\x9c\x93 done\x1b\\Z";
+    const size_t len = sizeof(s) - 1;
+    for (size_t split = 0; split <= len; split++) {
+        msg_log_t l = { 0 };
+        tsm_t *t = tsm_new(40, 3, 0);
+        tsm_set_msg_cb(t, log_msg, &l);
+        tsm_feed(t, (const uint8_t *)s, split);
+        tsm_feed(t, (const uint8_t *)s + split, len - split);
+        TEST_ASSERT_EQUAL_INT(1, l.count);
+        TEST_ASSERT_EQUAL_STRING("caf\xc3\xa9", l.title);
+        TEST_ASSERT_EQUAL_STRING("\xe2\x9c\x93 done", l.body);
+        TEST_ASSERT_EQUAL_HEX16('Z', cp_at(t, 0, 0));   /* grid untouched */
+        TEST_ASSERT_EQUAL_HEX16(' ', cp_at(t, 1, 0));
+        tsm_free(t);
+    }
+}
+
+void test_msg_is_silent_and_optional(void)
+{
+    /* No callback registered: nothing happens. With one: no bell rings. */
+    tsm_t *t = tsm_new(20, 3, 0);
+    feed(t, "\x1b]9;hello\x07\x1b]2;t\x07");
+    int hits = 0;
+    msg_log_t l = { 0 };
+    tsm_set_bell_cb(t, count_bell, &hits);
+    tsm_set_msg_cb(t, log_msg, &l);
+    feed(t, "\x1b]9;hello\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(0, hits);
+    tsm_set_msg_cb(t, NULL, NULL);
+    feed(t, "\x1b]9;again\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    tsm_free(t);
+}
+
+void test_msg_overlong_notification_is_cut_not_dropped(void)
+{
+    char s[600];
+    int n = snprintf(s, sizeof s, "\x1b]777;notify;T;");
+    memset(s + n, 'b', 400);
+    strcpy(s + n + 400, "\x07");
+    msg_log_t l = msg_of(s);
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_STRING("T", l.title);
+    TEST_ASSERT_TRUE(strlen(l.body) > 200 && strlen(l.body) < 300);
+}
+
 void test_utf8_strings_preserve_grid_at_every_feed_split(void)
 {
     const char *prefixes[] = {
@@ -2288,6 +2483,19 @@ int main(void)
     RUN_TEST(test_bell_cb_ignores_osc_terminator);
     RUN_TEST(test_bell_cb_ignores_utf8_title_terminator);
     RUN_TEST(test_osc_utf8_title_does_not_reach_grid);
+
+    /* host messages */
+    RUN_TEST(test_msg_title_from_osc_0_and_2);
+    RUN_TEST(test_msg_title_keeps_utf8);
+    RUN_TEST(test_msg_empty_title_clears);
+    RUN_TEST(test_msg_ignores_other_osc);
+    RUN_TEST(test_msg_osc9_notification);
+    RUN_TEST(test_msg_osc9_conemu_subcommands_are_not_notifications);
+    RUN_TEST(test_msg_osc777_notification);
+    RUN_TEST(test_msg_osc777_other_forms_are_quiet);
+    RUN_TEST(test_msg_survives_every_feed_split);
+    RUN_TEST(test_msg_is_silent_and_optional);
+    RUN_TEST(test_msg_overlong_notification_is_cut_not_dropped);
 
     /* cursor movement */
     RUN_TEST(test_csi_cup_moves_cursor);

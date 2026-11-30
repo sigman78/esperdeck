@@ -176,9 +176,9 @@ static void launch(uint64_t now)
     /* The read task is not up yet and the worker never touches vterm.
      * The reset below cannot race a feed. A fresh session must not
      * inherit SGR colors, the alt screen, DECCKM, charsets, or the old
-     * host's scrollback. That takes a full reset, not an ED clear —
-     * ED fills with the CURRENT colors. */
-    vterm_reset();
+     * host's scrollback, title and notifications. That takes a full
+     * reset, not an ED clear — ED fills with the CURRENT colors. */
+    vterm_session_begin();
     vterm_bench_reset();
     vterm_set_response_cb(response_cb, NULL);
 
@@ -248,6 +248,20 @@ void ssh_session_begin(const conn_profile_t *profile,
     s_ss.connect_at = not_before;
     s_ss.state      = SSH_SESSION_ARMED;
 }
+
+#ifdef BUILD_SIMULATOR
+void ssh_session_debug_fake_up(const conn_profile_t *profile,
+                               const ssh_session_policy_t *policy)
+{
+    s_ss.active  = *profile;
+    s_ss.pol     = *policy;
+    s_ss.attempt = 0;
+    s_ss.pending = 0;
+    vterm_session_begin();
+    ssh_client_debug_fake(true);
+    s_ss.state = SSH_SESSION_UP;
+}
+#endif
 
 void ssh_session_rearm(uint64_t now)
 {

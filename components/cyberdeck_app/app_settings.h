@@ -28,6 +28,14 @@ typedef struct { uint32_t idle_min; } app_saver_cfg_t;
 extern const char app_saver_section[];
 extern const storage_kv_field_t app_saver_fields[];
 
+/* [notify] — notifications from the remote. mode is a notif_mode_t.
+ * popup_s is the card time in seconds; 0 keeps the card until a tap. */
+#define APP_NOTIFY_DEFAULT_MODE    2
+#define APP_NOTIFY_DEFAULT_POPUP_S 8
+typedef struct { uint8_t mode; uint8_t popup_s; } app_notify_cfg_t;
+extern const char app_notify_section[];
+extern const storage_kv_field_t app_notify_fields[];
+
 /* [touch] — gesture toggles. */
 typedef struct { bool scroll; } app_touch_cfg_t;
 extern const char app_touch_section[];
@@ -75,6 +83,15 @@ void        app_settings_saver_set(int idx);
 #if CONFIG_INPUT_TOUCH_SCROLL
 void        app_settings_touch_toggle(void);
 #endif
+
+/* Notifications: the mode (off, quiet, popup) and the card time (4 s,
+ * 8 s, 15 s, stay). The index is -1 for a hand-edited value that is no
+ * step. */
+typedef enum { APP_NOTIFY_MODE, APP_NOTIFY_TIME } app_notify_tunable_t;
+int         app_settings_notify_count(app_notify_tunable_t t);
+int         app_settings_notify_index(app_notify_tunable_t t);
+const char *app_settings_notify_label(app_notify_tunable_t t, int idx);
+void        app_settings_notify_set(app_notify_tunable_t t, int idx);
 
 enum { APP_SETTINGS_HOLD_FX = 1 << 0, APP_SETTINGS_HOLD_SYS = 1 << 1 };
 /* Defer dirty writes for the given groups (the menu sets this while the

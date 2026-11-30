@@ -161,12 +161,12 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:right|key:right|key:enter"
         "|wait:300|expect-text:Setup / System|key:down|key:down|key:down"
-        "|key:left|key:enter|wait:300|expect:ask"
+        "|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
         "|expect-text:Clear every pinned host key?|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System"
         "|key:enter|wait:300|expect:ask|key:right|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System|expect-text:host keys"
-        "|key:up|key:up|key:up|key:enter|wait:300|expect:menu"
+        "|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300|expect:menu"
         "|key:right|key:enter|wait:300|expect:ask"
         "|expect-text:Restart with the 10x20 font?|key:esc|wait:300"
         "|expect:menu|expect-text:Font size"
@@ -185,6 +185,202 @@ SCENARIOS = {
         "|tap:400,300|wait:300|expect-text:From PC"
         "|tap:40,24|wait:400|expect-text:1 stored|tap:40,24|wait:500"
         "|expect:home|quit",
+    # The remote names the session. A terminal reset keeps the title. A new
+    # connect forgets it, even one that fails. A string with no number or
+    # an OSC 9 progress report is not a title.
+    "title-feed":
+        "key:esc|wait:400|expect:home|expect-title:"
+        "|feed:\\e]2;user@box: ~\\a|expect-title:user@box: ~"
+        "|feed:\\e]0;caf\\xc3\\xa9 \\xe2\\x9c\\x93\\e\\\\"
+        "|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|feed:\\e]foo\\a\\e]9;4;1;50\\a\\e]9;hello\\a"
+        "|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|feed:\\ec|expect-title:caf\\xc3\\xa9 \\xe2\\x9c\\x93"
+        "|tap:130,64|wait:150|expect:connecting|expect-title:"
+        "|key:esc|sleep:300|wait:700|expect:home|quit",
+    # Notifications reach the history while a connect has the stack. On
+    # HOME there is no session to keep them for. The same text again joins
+    # the newest entry, and an OSC 9 progress report is not a notification.
+    # A burst overflows the terminal's four pending slots: the newest four
+    # stay and the rest count as missed. HOME ends the history.
+    "notes-feed":
+        "key:esc|wait:400|expect:home|expect-notes:0,0,0"
+        "|feed:\\e]9;stray\\a|wait:200|expect-notes:0,0,0"
+        "|tap:130,64|wait:150|expect-stack:connecting"
+        "|feed:\\e]9;backup done\\a\\e]777;notify;Build;finished\\a"
+        "|wait:200|expect-notes:2,2,0"
+        "|feed:\\e]777;notify;Build;finished\\a\\e]9;4;1;50\\a"
+        "|wait:200|expect-notes:2,2,0"
+        "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
+        "|wait:200|expect-notes:6,6,2"
+        "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # A session with no transport (session:up) has the terminal on top.
+    # A notification raises a card with the host name. A tap takes the
+    # card down and marks the entry read. An untouched card leaves when
+    # its time is up and the entry stays unread.
+    "notes-card":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|expect-stack:session|wait:3500"
+        "|feed:\\e]777;notify;Build;finished\\a|wait:200|expect-text:Build"
+        "|expect-text:finished|expect-text:example|expect-notes:1,1,0"
+        "|tap:780,10|wait:200|expect-no-text:Build|expect-notes:1,0,0"
+        "|feed:\\e]9;second\\a|wait:200|expect-text:second|wait:9000"
+        "|expect-no-text:second|expect-notes:2,1,0|quit",
+    # The toast keeps the top row and the card starts under it. A tap on
+    # the top row misses the card. A second notification joins the card
+    # as a count. A key does not take the card down.
+    "notes-card-toast":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|expect-text:F12 or long-press|feed:\\e]9;one\\a|wait:200"
+        "|expect-text:one|expect-text:F12 or long-press|tap:780,10"
+        "|wait:200|expect-text:one|feed:\\e]9;two\\a|wait:200"
+        "|expect-text:two|expect-text:+1|key:x|wait:200|expect-text:two"
+        "|tap:780,40|wait:200|expect-no-text:two|expect-notes:2,1,0|quit",
+    # With the sheet on top no card goes up. Back on the terminal one
+    # note says how many arrived. F12 takes a live card down unread.
+    "notes-away":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|key:f12|wait:300|expect-stack:session,menu"
+        "|feed:\\e]9;one\\a\\e]9;two\\a|wait:300|expect-no-text:two"
+        "|expect-notes:2,2,0|key:esc|wait:300|expect-stack:session"
+        "|expect-text:2 notifications - F12 to read|wait:3500"
+        "|feed:\\e]9;three\\a|wait:200|expect-text:three|key:f12|wait:300"
+        "|expect-no-text:three|key:esc|wait:300|expect-no-text:three"
+        "|expect-no-text:F12 to read|expect-notes:3,3,0|quit",
+    # The sheet shows the title the remote set, and "not set" before. Its
+    # Notifications part counts the unread entries and opens the history.
+    # The page lists them, newest first. Leaving it marks all read: the
+    # part then shows the count, and the terminal gets no return note.
+    "notes-sheet":
+        "key:esc|wait:400|expect:home|session:up|wait:300|key:f12|wait:300"
+        "|expect-stack:session,menu|expect-text:Title|expect-text:not set"
+        "|expect-text:none|feed:\\e]0;deck@lab: ~/src\\a|wait:300"
+        "|expect-text:deck@lab: ~/src|expect-no-text:not set"
+        "|feed:\\e]9;one\\a\\e]777;notify;Build;done\\a|wait:300"
+        "|expect-text:2 new|key:enter|wait:300"
+        "|expect-stack:session,menu,notes"
+        "|expect-text:Session / Notifications|expect-text:Build"
+        "|expect-text:done|expect-text:one|expect-notes:2,2,0"
+        "|key:esc|wait:300|expect-stack:session,menu|expect-notes:2,0,0"
+        "|expect-no-text:new|key:esc|wait:300|expect-stack:session"
+        "|expect-no-text:F12 to read|quit",
+    # The page says how many notifications a burst lost; the note does not
+    # follow the person out. Enter goes back: Clear needs an arrow key
+    # first. Clear empties the history and the missed count.
+    "notes-clear":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
+        "|wait:300|expect-notes:4,4,2|key:f12|wait:300|key:enter|wait:300"
+        "|expect-stack:session,menu,notes"
+        "|expect-text:2 more came too fast to keep.|expect-text:Clear"
+        "|key:enter|wait:300|expect-stack:session,menu"
+        "|expect-notes:4,0,2|expect-no-text:came too fast"
+        "|key:enter|wait:300|expect-stack:session,menu,notes"
+        "|key:right|key:enter|wait:300|expect-notes:0,0,0"
+        "|expect-text:Cleared"
+        "|expect-text:No notifications in this session."
+        "|key:esc|wait:300|expect-stack:session,menu|expect-text:none"
+        "|expect-no-text:Cleared|quit",
+    # Popup time "stay": the card has no timer. It is up after the longest
+    # timed setting would have taken it down. F12 takes it down, and so
+    # does a tap. The setting reaches settings.ini.
+    "notes-stay":
+        HUB + "|key:down|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / System|expect-text:Popup time"
+        "|key:down|key:down|key:down|key:down|key:right|key:right"
+        "|key:right|key:enter|wait:300|key:esc|wait:300|key:esc|wait:500"
+        "|expect:home|session:up|wait:3500|feed:\\e]9;stayhere\\a"
+        "|wait:16500|expect-text:stayhere|key:f12|wait:300"
+        "|expect-stack:session,menu|key:esc|wait:300"
+        "|expect-stack:session|expect-no-text:stayhere"
+        "|feed:\\e]9;tapme\\a|wait:16500|expect-text:tapme"
+        "|tap:780,10|wait:200|expect-no-text:tapme|quit",
+    # Quiet, set from inside the session: no card and no return note.
+    # The history and the sheet count the entry. The setting reaches
+    # settings.ini.
+    "notes-quiet":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;cardup\\a|wait:200|expect-text:cardup|key:f12"
+        "|wait:300|key:right|key:enter|wait:500|key:down|key:right"
+        "|key:right|key:enter|wait:300|expect-text:Setup / System"
+        "|key:down|key:down|key:down|key:right|key:enter|wait:300"
+        "|key:esc|wait:300|key:esc|wait:300|key:esc|wait:300"
+        "|expect-stack:session|feed:\\e]9;quietone\\a|wait:300"
+        "|expect-no-text:quietone|expect-notes:2,2,0|key:f12|wait:300"
+        "|expect-text:2 new|feed:\\e]9;covered\\a|wait:300"
+        "|expect-text:3 new|key:esc|wait:300|expect-stack:session"
+        "|expect-no-text:F12 to read|expect-no-text:covered"
+        "|expect-notes:3,3,0|quit",
+    # The deck reads the popup time from settings.ini at start. A 4 s
+    # card is gone when the default 8 s card would still be up.
+    "notes-load":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;shortcard\\a|wait:300|expect-text:shortcard"
+        "|wait:5200|expect-no-text:shortcard|expect-notes:1,1,0|quit",
+    # The card slides in from the right edge and back out. 80 ms after
+    # the arrival the end of the body is still past the edge. A card
+    # whose time is up stays in sight on its way out. The policy took
+    # the second card down 50 ms before the check.
+    "notes-card-motion":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;finished, 3 warnings\\a|wait:80"
+        "|expect-no-text:warnings|expect-text:warnings"
+        "|wait:5000|expect-no-text:warnings"
+        "|feed:\\e]9;second\\a|wait:4050|expect-text:second"
+        "|expect-no-text:second|expect-notes:2,2,0|quit",
+    # "Lock deck" from inside the session takes the session off the stack.
+    # The gate pad is alone, and the history is gone.
+    "notes-lock-deck":
+        PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|session:up|wait:3500|feed:\\e]9;one\\a|wait:300"
+        "|expect-notes:1,1,0|key:f12|wait:300|key:right|key:enter"
+        "|wait:500|key:left|key:down|key:down|key:enter|wait:300"
+        "|expect-text:Lock deck|key:enter|wait:500|expect-stack:unlock"
+        "|expect-notes:0,0,0|quit",
+    # A notification inside the passthrough wrapper of tmux arrives: the
+    # first ESC of the payload ends the DCS string. Plain DCS data does
+    # not make one.
+    "notes-wrapped":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\x1bPnot a note\\x1b\\x5c|wait:300|expect-notes:0,0,0"
+        "|feed:\\x1bPtmux;\\x1b\\x1b]777;notify;Build;wrapped\\x07"
+        "|feed:\\x1b\\x5c|wait:300|expect-notes:1,1,0"
+        "|expect-text:Build|expect-text:wrapped|expect-no-text:tmux|quit",
+    # A dropped session reconnects: the history stays, and the new session
+    # says what arrived in between. HOME ends the history.
+    "notes-reconnect":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|expect-notes:1,1,0|session:drop"
+        "|wait:400|expect-stack:connecting|expect-notes:1,1,0"
+        "|feed:\\e]9;two\\a|wait:200|session:up|wait:300"
+        "|expect-stack:session|expect-text:1 notification - F12 to read"
+        "|expect-notes:2,2,0|session:drop|wait:400"
+        "|expect-stack:connecting"
+        "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # A drop under the history page ends the session, as under the sheet.
+    # The history goes with the session.
+    "notes-drop":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|key:f12|wait:300|key:enter|wait:300"
+        "|expect-stack:session,menu,notes|expect-notes:1,1,0|session:drop"
+        "|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # Setup > System turns notifications off: the history keeps nothing,
+    # and the sheet and the page say so.
+    "notes-off":
+        HUB + "|key:down|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / System|expect-text:Notifications"
+        "|key:down|key:down|key:down|key:enter|wait:300"
+        "|key:esc|wait:300|key:esc|wait:500|expect:home|session:up|wait:300"
+        "|feed:\\e]9;one\\a|wait:200|expect-notes:0,0,0|key:f12|wait:300"
+        "|expect-text:off|key:enter|wait:300|expect-stack:session,menu,notes"
+        "|expect-text:Notifications are off: Setup, System.|quit",
+    # The history stays through the retries of a connect. A lock ends it.
+    "notes-lock":
+        PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|tap:130,64|wait:300|expect:connecting|feed:\\e]9;one\\a|wait:200"
+        "|expect-notes:1,1,0|wait:20000|expect:connecting"
+        "|expect-notes:1,1,0|wait:165000|sleep:300|wait:700|expect:saver"
+        "|expect-notes:0,0,0|quit",
     # One tap on a tile connects. The fixture edit points it at a closed
     # loopback port. Esc cancels; the SSH thread needs real time to stop.
     "tap-connect":
@@ -595,6 +791,8 @@ FIXTURE_EDITS = {
     "editor-key-delete": KEY_MISSING,
     "editor-key-back": KEY_MISSING,
     "idle-locks-retry-loop": LOOPBACK_CLOSED,
+    "notes-lock": LOOPBACK_CLOSED,
+    "notes-reconnect": LOOPBACK_CLOSED,
     "host-delete-shared-key": [
         ("auth=password\npassword=changeme", "auth=key\nkey_id=id_deck"),
         ("#[server]\n#host=server.local\n#port=22\n#user=me\n"
@@ -602,6 +800,10 @@ FIXTURE_EDITS = {
          "[server]\nhost=10.0.0.5\nport=22\nuser=ops\nauth=key\nkey_id=id_deck")],
     "tap-connect": [("host=192.168.1.10", "host=127.0.0.1"),
                     ("port=22", "port=1")],
+    "title-feed": [("host=192.168.1.10", "host=127.0.0.1"),
+                   ("port=22", "port=1")],
+    "notes-feed": [("host=192.168.1.10", "host=127.0.0.1"),
+                   ("port=22", "port=1")],
     "home-digit-and-edges": LOOPBACK_CLOSED,
     "hold-opens-host": [("host=192.168.1.10", "host=127.0.0.1"),
                         ("port=22", "port=1")],
@@ -644,6 +846,29 @@ FIXTURE_FILES["setup-wifi-add"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-esc"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
+FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
+FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
+
+# Lines a scenario must leave in a section of settings.ini.
+FIXTURE_WROTE = {
+    "notes-stay": ("notify", "popup_s=0"),
+    "notes-quiet": ("notify", "mode=1"),
+    "notes-off": ("notify", "mode=0"),
+}
+
+
+def ini_has(path, section, line):
+    """True when @p line is in @p section of the INI file at @p path."""
+    here = None
+    if not path.exists():
+        return False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        text = raw.strip()
+        if text.startswith("["):
+            here = text.strip("[]")
+        elif here == section and text.replace(" ", "") == line:
+            return True
+    return False
 
 
 def run(sim, name, script, window):
@@ -676,6 +901,11 @@ def run(sim, name, script, window):
                     if not (fixture / k).exists()]
             if gone:
                 return False, out + f"\ndrive: files gone after the run: {gone}"
+            if r.returncode == 0 and name in FIXTURE_WROTE:
+                section, line = FIXTURE_WROTE[name]
+                if not ini_has(fixture / "settings.ini", section, line):
+                    return False, out + (
+                        f"\ndrive: settings.ini lacks {line} in [{section}]")
             return r.returncode == 0, out
     except subprocess.TimeoutExpired:
         return False, "timed out"

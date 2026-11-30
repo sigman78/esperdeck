@@ -108,7 +108,61 @@ bool ui_text_insert(char *buf, int max, int *caret, char ch);
  *  changed. */
 bool ui_text_delete(char *buf, int *caret);
 
-/** Wrap ASCII @p text into two lines of @p w cells. Each line goes into
+/* One wrapped line: @p len bytes of the text it came from. */
+typedef struct { const char *s; int len; } ui_span_t;
+
+/** Wrap UTF-8 @p text into at most @p max lines without a copy. The
+ *  first line has @p w1 cells and the others @p w. A line breaks at the
+ *  last space that fits, or cuts a word at its width. The last line holds
+ *  the rest whole: ui_text ends it in an ellipsis. Returns the line count. */
+int ui_wrap_spans(const char *text, int w1, int w, ui_span_t *out, int max);
+
+/** Copy a span into @p dst of @p sz bytes with a NUL. A full buffer cuts
+ *  between characters. */
+void ui_span_put(char *dst, size_t sz, ui_span_t sp);
+
+#define UI_CARD_MAX_W 40
+#define UI_CARD_MIN_W 24
+
+/* A notification card laid out. The card has a stripe, a pad, @p tw
+ * cells of text and a last pad. Row 0 is the deck's row. The title
+ * takes the next row when there is one, then the body lines. */
+typedef struct {
+    int       w, h, tw;
+    bool      has_title;
+    int       nlines;            /* body lines, 0 to 2 */
+    ui_span_t line[2];
+} ui_card_plan_t;
+
+/** Lay out a card in @p room cells. The card is as wide as its text
+ *  needs, from UI_CARD_MIN_W to UI_CARD_MAX_W. @p extra_len is the
+ *  length of the count on the first row, 0 for none. False when @p room
+ *  is under UI_CARD_MIN_W. */
+bool ui_card_plan(int room, const char *host, int extra_len,
+                  const char *title, const char *body, ui_card_plan_t *out);
+
+/* A part that slides in and out. p is 0 when the part is away and
+ * UI_SLIDE_FULL when it is in place. All zero is away, at rest. */
+#define UI_SLIDE_FULL 1000
+
+typedef struct {
+    uint64_t t0;     /* ms: start of the trip under way */
+    uint16_t p;
+    bool     on;     /* the trip under way leads into place */
+} ui_slide_t;
+
+/** Move @p s to time @p now, toward its place when @p on, else away. A
+ *  whole trip takes @p in_ms or @p out_ms. A change of @p on turns the
+ *  part round from where it is. Returns p. */
+int ui_slide_step(ui_slide_t *s, bool on, uint64_t now, uint32_t in_ms,
+                  uint32_t out_ms);
+
+/** Cells a part at @p p is off its place: @p span at 0, none at
+ *  UI_SLIDE_FULL. The part slows as it lands, so it also leaves slowly
+ *  and gathers speed. */
+int ui_slide_shift(int span, int p);
+
+/** Wrap UTF-8 @p text into two lines of @p w cells. Each line goes into
  *  a buffer of @p sz bytes. The first line breaks at the last space that
  *  fits, or cuts a word at @p w. The second line takes the rest whole.
  *  Returns the line count; @p l2 is empty for one. */

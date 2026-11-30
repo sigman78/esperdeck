@@ -119,8 +119,9 @@ Logo wipe and tagline; CRT collapse after a session. Any input skips.
 
 ### MENU (`app_menu.c`, `app_menu_defs.c`)
 One screen, three pages. The session sheet opens over a dimmed
-terminal by F12 or a long-press: Reset terminal, Setup, Disconnect, with
-uptime and link time. The setup hub is a tile per section. A section
+terminal by F12 or a long-press: the title the remote set, then
+Notifications (unread count; opens the history), Setup, Reset terminal
+and Disconnect in two columns, with uptime and session time on one line. The setup hub is a tile per section. A section
 shows switches, choices and actions on one page; a long one pages.
 
 | Section | Items |
@@ -131,10 +132,17 @@ shows switches, choices and actions on one page; a long one pages.
 | CRT FX | Scanlines, Bold pop, Phosphor; Row glow and Glow decay when built |
 | Motion FX | Wobble, Wipe in, Collapse, Static |
 | Font | Size 8x16, 10x20, 12x24 (asks, then restarts) |
-| System | Saver + lock (1/3/5/10/30 min), Edge scroll, Clear host keys (asks), Factory reset (asks) |
+| System | Saver + lock (1/3/5/10/30 min), Edge scroll, Notifications (off/quiet/popup), Popup time (4 s/8 s/15 s/stay), Clear host keys (asks), Factory reset (asks) |
 | Keystore | Lock deck, Create keystore or Change code, Remove code |
 
 Edit, delete and reorder moved to the host page; the pickers are gone.
+
+### NOTES (`app_notes.c`)
+The notification history, opened from the session sheet. One row for
+each entry, newest first: an unread mark, the title in bold, the body,
+the repeat count and the age. Clear is in the header; key focus starts
+on the back bar. Leaving the page marks all read.
+- **Model:** `mo-notes`, `mo-notes-empty`, `mo-notes-few`.
 
 ### HOST FORM (`app_profile.c`)
 - **Shows:** Name, User, Host, Port, Sign-in chips (password, key). With

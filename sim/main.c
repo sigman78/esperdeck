@@ -231,7 +231,12 @@ static void touch_tick(uint64_t now)
  * status chips stop announcing. expect-no-text:TEXT fails when the
  * overlay still shows TEXT. expect-stack:a,b checks the whole nav
  * stack, bottom first. expect-cursor:on|off checks whether the terminal
- * cursor would draw. Touch
+ * cursor would draw. feed:TEXT hands TEXT to the terminal as remote
+ * output (\e is ESC, \a is BEL, \xHH is one byte). expect-title:TEXT
+ * checks the window title the remote set; no TEXT means none.
+ * expect-notes:K,U,M checks the notification history: kept, unread
+ * and missed. session:up opens a session with no transport to the
+ * first host; session:drop drops it. Touch
  * steps: tap, hold (long press), press and release. Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
  * (wait:N overrides the gap), starting 2.5 s after boot. Each step
@@ -375,6 +380,29 @@ static void drive_key(const char *name, uint64_t now)
     if (seq) send_key_bytes(seq, strlen(seq), now);
 }
 
+/* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
+static size_t drive_unescape(const char *in, char *out)
+{
+    size_t n = 0;
+    while (*in) {
+        char c = *in++;
+        if (c == '\\' && *in) {
+            const char e = *in++;
+            if      (e == 'e') c = 0x1b;
+            else if (e == 'a') c = 0x07;
+            else if (e == 'n') c = '\n';
+            else if (e == 'r') c = '\r';
+            else if (e == 'x' && in[0] && in[1]) {
+                const char hex[3] = { in[0], in[1], 0 };
+                c = (char)strtoul(hex, NULL, 16);
+                in += 2;
+            } else c = e;
+        }
+        out[n++] = c;
+    }
+    return n;
+}
+
 static void drive_tick(uint64_t now)
 {
     if (!s_drive || now < s_drive_next) return;
@@ -424,6 +452,30 @@ static void drive_tick(uint64_t now)
         if (display_cursor_shown() != want) {
             fprintf(stderr, "drive: expected cursor %s on screen '%s'\n",
                     want ? "on" : "off", cyberdeck_app_debug_screen());
+            exit(3);
+        }
+    } else if (!strncmp(step, "feed:", 5)) {
+        char raw[sizeof(step)];
+        const size_t len = drive_unescape(step + 5, raw);
+        vterm_write(raw, len);
+        gap = 0;
+    } else if (!strncmp(step, "expect-title:", 13)) {
+        char got[VTERM_TITLE_MAX], want[sizeof(step)];
+        want[drive_unescape(step + 13, want)] = '\0';
+        vterm_title(got, sizeof got);
+        if (strcmp(got, want) != 0) {
+            fprintf(stderr, "drive: expected title '%s', got '%s'\n",
+                    want, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "session:", 8)) {
+        cyberdeck_app_debug_session(!strcmp(step + 8, "up"), now);
+    } else if (!strncmp(step, "expect-notes:", 13)) {
+        char got[48];
+        cyberdeck_app_debug_notes(got, sizeof got);
+        if (strcmp(got, step + 13) != 0) {
+            fprintf(stderr, "drive: expected notes '%s' (kept,unread,"
+                    "missed), got '%s'\n", step + 13, got);
             exit(3);
         }
     } else if (!strncmp(step, "expect-no-text:", 15)) {

@@ -698,6 +698,139 @@ void ui_toast(ui_rect_t r, const char *text, uint8_t tone)
     ui_pen(OVERLAY_COL_DEFAULT);
 }
 
+/* The card's count text and its layout in @p room cells. */
+static bool card_plan(int room, const ui_card_t *c, char extra[12],
+                      ui_card_plan_t *p)
+{
+    extra[0] = '\0';
+    if (c->extra > 0) snprintf(extra, 12, "+%d", c->extra);
+    return ui_card_plan(room, str(c->host), ui_len(extra), str(c->title),
+                        str(c->body), p);
+}
+
+int ui_card_w(int room, const ui_card_t *c)
+{
+    char extra[12];
+    ui_card_plan_t p;
+    return card_plan(room, c, extra, &p) ? p.w : 0;
+}
+
+ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c)
+{
+    char extra[12];
+    ui_card_plan_t p;
+    if (!card_plan(area.w, c, extra, &p)) return ui_rect(0, 0, 0, 0);
+    const int ew = extra[0] ? ui_len(extra) + 2 : 0;
+
+    const ui_rect_t r = ui_rect(area.x + area.w - p.w, area.y, p.w, p.h);
+    const ui_rect_t hit = ui_rect(r.x, r.y, r.w, r.h > 3 ? r.h : 3);
+    const int x = r.x + 2;
+    ui_hot(hit, id);
+
+    ui_pen(OVERLAY_COL_BLUE);
+    ui_fill(r.x, r.y, r.w, 1, UI_WELL);
+    ui_putch(r.x + r.w - 2, r.y, 0x2718, UI_WELL);
+    if (extra[0])
+        ui_text(ui_rect(r.x + r.w - 3 - ew, r.y, ew - 1, 1), extra,
+                UI_WELL | UI_BOLD, UI_RIGHT);
+    ui_text(ui_rect(x, r.y, p.tw - 2 - ew, 1), str(c->host), UI_WELL | UI_BOLD,
+            UI_LEFT);
+
+    ui_pen(OVERLAY_COL_DEFAULT);
+    ui_fill(r.x, r.y + 1, r.w, r.h - 1, UI_PANEL);
+    int y = r.y + 1;
+    if (p.has_title)
+        ui_text(ui_rect(x, y++, p.tw, 1), c->title, UI_PANEL | UI_BOLD, UI_LEFT);
+    for (int i = 0; i < p.nlines; i++) {
+        /* The last line runs to the end of the body. */
+        char line[UI_CARD_MAX_W * 3 + 1];
+        const char *text = p.line[i].s;
+        if (i < p.nlines - 1) {
+            ui_span_put(line, sizeof line, p.line[i]);
+            text = line;
+        }
+        ui_text(ui_rect(x, y++, p.tw, 1), text, UI_PANEL, UI_LEFT);
+    }
+
+    ui_pen(c->accent);
+    for (int i = 0; i < r.h; i++) ui_putch(r.x, r.y + i, ' ', UI_BAR);
+    ui_pen(OVERLAY_COL_DEFAULT);
+    return hit;
+}
+
+#define SHEET_COL 27   /* one column of actions */
+#define SHEET_LW  9    /* the label column of its text lines */
+
+static void sheet_label(int x, int y, const char *text)
+{
+    ui_pen(OVERLAY_COL_CYAN);
+    ui_text(ui_rect(x, y, SHEET_LW, 1), text, UI_TEXT, UI_LEFT);
+    ui_pen(OVERLAY_COL_DEFAULT);
+}
+
+ui_rect_t ui_sheet(const ui_sheet_t *s)
+{
+    const int cols = ui_cols(), rows = ui_rows();
+    const int cw = SHEET_COL, g = ui_metrics().gutter;
+
+    ui_dim();
+    const ui_rect_t area = ui_rect(0, 0, cols, rows > 1 ? rows - 1 : rows);
+    const ui_rect_t sheet = ui_center(area, 2 * cw + g + 2, 15);
+    ui_fill(sheet.x, sheet.y, sheet.w, sheet.h, UI_TEXT);
+    ui_rect_t inn = ui_inset(sheet, 1, 1);
+    const int x2 = inn.x + cw + g;
+
+    ui_focus_default(s->id_notes);
+    ui_title(ui_cut_top(&inn, 3), "Session", str(s->host), NULL, true);
+    int y = ui_cut_top(&inn, 2).y;
+    const bool set = s->title && s->title[0];
+    sheet_label(inn.x + 1, y, "Title");
+    ui_text(ui_rect(inn.x + 1 + SHEET_LW, y, inn.w - 2 - SHEET_LW, 1),
+            set ? s->title : "not set", set ? UI_TEXT : UI_MUTED, UI_LEFT);
+
+    y = ui_cut_top(&inn, 3).y;
+    ui_part(ui_rect(inn.x, y, cw, 3), s->id_notes,
+            &(ui_part_t){ .title = "Notifications", .right = s->notes,
+                          .flags = s->notes_bold ? UI_PART_RIGHT_BOLD : 0 },
+            NULL);
+    ui_part(ui_rect(x2, y, cw, 3), s->id_setup,
+            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
+    y = ui_cut_top(&inn, 3).y;
+    ui_part(ui_rect(inn.x, y, cw, 3), s->id_reset,
+            &(ui_part_t){ .title = "Reset terminal" }, NULL);
+    ui_part(ui_rect(x2, y, cw, 3), s->id_disconnect,
+            &(ui_part_t){ .title = "Disconnect", .tone = UI_TONE_TINT,
+                          .accent = OVERLAY_COL_RED }, NULL);
+
+    ui_cut_top(&inn, 1);
+    const char *const lab[2] = { "Uptime", "Session" };
+    const char *const val[2] = { s->uptime, s->session };
+    for (int i = 0; i < 2; i++) {
+        const int x = (i ? x2 : inn.x) + 1;
+        sheet_label(x, inn.y, lab[i]);
+        ui_units(ui_rect(x + SHEET_LW, inn.y, cw - 2 - SHEET_LW, 1),
+                 str(val[i]), UI_TEXT, UI_MUTED, UI_LEFT);
+    }
+    return sheet;
+}
+
+void ui_note_row(ui_rect_t r, const ui_note_t *e, int right_w)
+{
+    ui_pen(OVERLAY_COL_BLUE);
+    if (e->unread) ui_putch(r.x, r.y, ' ', UI_BAR);
+    ui_pen(OVERLAY_COL_DEFAULT);
+    ui_units(ui_rect(r.x + r.w - 1 - right_w, r.y, right_w, 1), str(e->right),
+             UI_TEXT, UI_MUTED, UI_RIGHT);
+    int x = r.x + 2, room = r.w - 2 - right_w - 3;
+    if (e->title && e->title[0]) {
+        const int len = ui_len(e->title), tl = len < room ? len : room;
+        ui_text(ui_rect(x, r.y, tl, 1), e->title, UI_TEXT | UI_BOLD, UI_LEFT);
+        x += tl + 2;
+        room -= tl + 2;
+    }
+    if (room > 0) ui_text(ui_rect(x, r.y, room, 1), str(e->body), UI_TEXT, UI_LEFT);
+}
+
 void ui_entry(ui_rect_t r, ui_id_t id, const char *label, const char *value,
               int label_w, uint8_t flags)
 {

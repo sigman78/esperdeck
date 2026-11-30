@@ -45,3 +45,7 @@ void host_tile(const conn_profile_t *p, ui_part_t *out, char *buf, size_t sz);
 
 const char *wifi_status_str(void);
 const char *ble_status_str(void);
+
+/** "42 s", "14 min" or "2 h 14 min" for @p s seconds: the units are
+ *  separate words. */
+void app_fmt_span(char *buf, size_t sz, uint64_t s);

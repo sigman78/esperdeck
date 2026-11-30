@@ -21,7 +21,7 @@ import { PROFILES, PROFILES32, TERM_LINES, WIFI_UP, WIFI_DOWN, WIFI_FULL,
 
 const MO_ID = {
   HOST: 2000, PILL: 2100, PREV: 2200, NEXT: 2201, HUB: 2300, OPT: 2400,
-  BTN: 2600, KEY: 2700, FIELD: 2800, ROW: 2900, MORE: 3000,
+  BTN: 2600, KEY: 2700, FIELD: 2800, ROW: 2900, MORE: 3000, NOTE: 3100,
 };
 const MO_TERM_FG = 0x57EA;
 const moLen = (s) => Array.from(String(s)).length;
@@ -902,6 +902,8 @@ const MO_SETUP = [
         lines: ['The deck restarts to change the font.', 'An open session ends.'] }) },
     { t: 'pick', key: 'saver', label: 'Saver + lock', unit: 'min', set: ['1', '3', '5', '10', '30'], init: 2 },
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
+    { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
+    { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
     { t: 'act', label: 'Clear host keys', accent: C.RED, danger: true, ask: 'Clear every pinned host key?' },
     { t: 'act', label: 'Factory reset', accent: C.RED, danger: true, ask: 'Erase every host and setting?' }] },
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
@@ -1504,41 +1506,233 @@ function moImport(ui, app) {
   moBarRow(ui, pg.status,'', '');
 }
 
-// Session menu: a slate sheet centred over the dimmed terminal, above the
-// status row. Its parts are the same parts, because the sheet is screen
-// background. Short grids drop the info lines, then the gaps.
-function moMenu(ui, app) {
-  const st = app.state, p = moHostOf(st);
-  ui.term(TERM_LINES, MO_TERM_FG, 0);
-  ui.dim();
-  const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
-  const info = area.h >= 18, gaps = area.h >= 15, g = gaps ? 1 : 0;
-  const sheet = center(area, ui.cols >= 32 ? 30 : ui.cols, info ? 18 : gaps ? 15 : 11);
-  ui.fill(sheet, ' ', S.TEXT);
-  const inn = inset(sheet, 1, 1);
-  moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN, { title: 'Reset terminal' }, { tap: () => app.back() });
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN + 1, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
-  cutTop(inn, g);
-  moBtn(ui, cutTop(inn, 3), MO_ID.BTN + 2, 'Disconnect', { tone: 'tint', accent: C.RED },
-    { tap: () => app.home() });
-  if (!info) return;
-  cutTop(inn, g);
-  const txt = inset(inn, 1, 0), lw = 9;
-  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([label, value], i) => {
-    const y = inn.y + i;
-    ui.pen(MO_LABEL);
-    ui.text(rect(txt.x, y, lw, 1), label, S.TEXT, LEFT);
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(txt.x + lw, y, txt.w - lw, 1), value, S.TEXT, S.MUTED);
-  });
-}
-
 // In-session toast: a panel-tone box at the top right of the terminal.
 function moSession(ui, app) {
   const t = app.state.toast || { text: 'session dropped - reconnecting', tone: NOTE.PLAIN };
   ui.term(TERM_LINES, MO_TERM_FG, 0);
   toast(ui, rect(0, 0, ui.cols - 1, 1), t.text, t.tone);
+}
+
+// ---- Host messages: the terminal title and notifications from the remote.
+// Design: docs/host-messages.md.
+
+const MO_HOST_TITLE = 'deck@homelab: ~/src/cyberdeck';
+const MO_LONG_TITLE = 'deck@edge-gateway-03.eu-west-2.compute.internal: '
+  + '/srv/releases/api-gateway/2.14.1/config';
+const MO_LONG_BODY = 'rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error rate '
+  + '0.02 % over 15 min; the previous release stays for rollback until 09:00 UTC tomorrow';
+// The history, newest first. age is in seconds. reps counts merged repeats.
+const MO_NOTE_LIST = [
+  { title: 'Build', body: 'finished, 3 warnings', age: 20, unread: true },
+  { title: '', body: 'backup done: 14.2 GB to nas in 6 min', age: 140, unread: true },
+  { title: 'cargo', body: 'test result: ok. 214 passed; 0 failed; 3 ignored; finished in 41.07 s',
+    age: 300, reps: 3 },
+  { title: 'Сборка', body: 'завершена, 3 предупреждения', age: 900 },
+  { title: 'Deploy to staging', body: MO_LONG_BODY, age: 1900 },
+  { title: '', body: 'make: *** [Makefile:212: flash] Error 2', age: 3700 },
+  { title: 'rsync', body: 'photos: 1204 files, 3.1 GB, no errors', age: 4100 },
+  { title: '', body: 'long-running job 4411 ended with status 0', age: 5000 },
+  { title: 'apt', body: '12 packages can be upgraded', age: 6000 },
+  { title: 'CI', body: 'pipeline 8841 passed on main', age: 7000 },
+  { title: '', body: 'disk /dev/sda1 is at 91 %', age: 7300 },
+  { title: 'pytest', body: '3 failed, 211 passed in 58.20 s', age: 8000 },
+  { title: 'Download', body: 'ubuntu-26.04-live-server-arm64.iso is complete', age: 9000 },
+  { title: '', body: 'timer: tea is ready', age: 9500 },
+  { title: 'docker', body: 'image cyberdeck-ci:latest built', age: 9900 },
+  { title: '', body: 'agent: waiting for your input', age: 10000 },
+];
+
+// "42 s", "14 min" or "2 h 14 min"; fmt_span in app_menu.c.
+function moSpan(s) {
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.trunc(s / 60)} min`;
+  return `${Math.trunc(s / 3600)} h ${Math.trunc(s / 60) % 60} min`;
+}
+
+// Text in at most `max` lines of `w` cells; the first line may have its own
+// width `w1`. A last line that does not fit ends in an ellipsis.
+function moWrapCut(text, w, max, w1 = w) {
+  let lines;
+  if (w1 !== w && max > 1) {
+    const [first, rest] = wrapLines(text, w1, 2);
+    lines = rest === undefined ? [first] : [first, ...wrapLines(rest, w, max - 1)];
+  } else lines = wrapLines(text, w, max);
+  const li = lines.length - 1, lw = li === 0 ? w1 : w, cs = Array.from(lines[li]);
+  if (cs.length > lw) lines[li] = `${cs.slice(0, lw - 1).join('')}…`;
+  return lines;
+}
+
+// A notification card: flat rows at the right end of `area`, over the live
+// terminal. The first row is the deck's: the host name on a blue wash, the
+// count of arrivals the card stands in for, a close mark. The stripe is the
+// host's colour. Text from the remote starts on the second row, so it
+// cannot pass for the deck's. n: { host, title, body, extra }.
+// The card is as wide as its text needs. Returns the rows it took.
+const MO_CARD_MAX = 40, MO_CARD_MIN = 24;
+function moCard(ui, area, n, act) {
+  const maxW = Math.min(MO_CARD_MAX, area.w);
+  if (maxW < MO_CARD_MIN) { ui.issues.push({ kind: 'drop', text: 'card' }); return 0; }
+  const extra = n.extra ? `+${n.extra}` : '';
+  const headW = moLen(n.host) + (extra ? moLen(extra) + 2 : 0) + 3;
+  const floor = Math.max(Math.min(headW, maxW - 3), MO_CARD_MIN - 3);
+  let tw = Math.min(Math.max(moLen(n.title), moLen(n.body), floor), maxW - 3);
+  const title = n.title ? moWrapCut(n.title, tw, 1)[0] : '';
+  const lines = n.body ? moWrapCut(n.body, tw, 2) : [];
+  tw = Math.max(moLen(title), ...lines.map(moLen), floor);
+  const w = tw + 3, h = 1 + (title ? 1 : 0) + lines.length;
+  const r = rect(area.x + area.w - w, area.y, w, h), x = r.x + 2;
+  // The finger's target is three rows at least, also under a two-row card.
+  ui.hot(rect(r.x, r.y, w, Math.max(h, 3)), MO_ID.NOTE, act);
+  ui.pen(C.BLUE);
+  ui.fill(rect(r.x, r.y, w, 1), ' ', S.WELL);
+  ui.putch(r.x + w - 2, r.y, G.CROSS, S.WELL);
+  const ew = extra ? moLen(extra) + 2 : 0;
+  if (extra) ui.text(rect(r.x + w - 3 - ew, r.y, ew - 1, 1), extra, S.WELL | BOLD, RIGHT);
+  ui.text(rect(x, r.y, tw - 2 - ew, 1), n.host, S.WELL | BOLD, LEFT);
+  ui.pen(C.DEFAULT);
+  ui.fill(rect(r.x, r.y + 1, w, h - 1), ' ', S.PANEL);
+  let y = r.y + 1;
+  if (title) ui.text(rect(x, y++, tw, 1), title, S.PANEL | BOLD, LEFT);
+  for (const l of lines) ui.text(rect(x, y++, tw, 1), l, S.PANEL, LEFT);
+  ui.pen(profAccent(n.host));
+  for (let i = 0; i < h; i++) ui.putch(r.x, r.y + i, ' ', S.BAR);
+  ui.pen(C.DEFAULT);
+  return h;
+}
+
+// The scrollback column of a live session; draw_scrollbar in C.
+function moScrollbar(ui, offset, total) {
+  const col = ui.cols - 1, f = Math.min(8 * ui.rows, Math.trunc(offset * 8 * ui.rows / total));
+  ui.pen(C.DEFAULT);
+  for (let y = 0; y < ui.rows; y++) {
+    const up = ui.rows - 1 - y, full = f >> 3, rem = f & 7;
+    ui.putch(col, y, up < full ? G.BLOCK : up === full && rem ? 0x2580 + rem : ' ', S.TRACK);
+  }
+  const label = ` ${offset} `;
+  ui.puts(col - 1 - label.length, 0, label, S.BAR);
+}
+
+const MO_CARDS = {
+  build: { host: 'homelab', title: 'Build', body: 'finished, 3 warnings' },
+  plain: { host: 'homelab', title: '', body: 'backup done: 14.2 GB to nas in 6 min' },
+  two: { host: 'build-box', title: 'cargo',
+         body: 'test result: ok. 214 passed; 0 failed; 3 ignored; finished in 41.07 s' },
+  long: { host: 'vps-fra', title: 'Deploy to staging: api-gateway 2.14.1 and friends',
+          body: MO_LONG_BODY },
+  more: { host: 'homelab', title: 'Build', body: 'finished, 3 warnings', extra: 12 },
+  cyr: { host: 'pi-garage', title: 'Сборка', body: 'завершена, 3 предупреждения' },
+  host: { host: 'edge-gateway-03.eu-west-2.internal', title: '', body: 'done', extra: 3 },
+};
+
+// A live session with a card. st.card is a name in MO_CARDS or a card;
+// null takes it down. st.toast adds the deck's toast: it keeps the top
+// row and the card starts under it. st.scroll shows the scrollback
+// column, at that many lines back.
+function moCardScreen(ui, app) {
+  const st = app.state;
+  const n = st.card === undefined ? MO_CARDS.build : typeof st.card === 'string' ? MO_CARDS[st.card] : st.card;
+  ui.term(TERM_LINES, MO_TERM_FG, 0);
+  if (st.scroll) moScrollbar(ui, st.scroll, 400);
+  const top = st.toast ? 1 : 0;
+  if (st.toast) toast(ui, rect(0, 0, ui.cols - 1, 1), st.toast.text, st.toast.tone || NOTE.PLAIN);
+  if (n) moCard(ui, rect(0, top, ui.cols - 1, ui.rows - top), n, { tap: () => { st.card = null; } });
+}
+
+// The Notifications part of the sheet: the unread count, else how many
+// the history holds.
+function moNotesRight(st) {
+  const unread = st.unread === undefined ? 2 : st.unread, count = st.count === undefined ? 5 : st.count;
+  if (st.mode === 'off') return { right: 'off ›' };
+  if (unread) return { right: `${unread} new ›`, rightBold: true };
+  return { right: `${count || 'none'} ›` };
+}
+
+// Session sheet: a slate sheet centred over the dimmed terminal, above the
+// status row. The title the remote set is the first line under the header.
+// The actions are in two columns and the clocks share a line. st.title is
+// the title; '' is a remote that set none.
+const MO_SHEET_COL = 27;
+function moSheet(ui, app) {
+  const st = app.state, p = moHostOf(st), m = ui.metrics();
+  ui.term(TERM_LINES, MO_TERM_FG, 0);
+  ui.dim();
+  const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
+  const title = st.title === undefined ? MO_HOST_TITLE : st.title;
+  const cw = MO_SHEET_COL, g = m.gutter, lw = 9;
+  const sheet = center(area, 2 * cw + g + 2, 15);
+  ui.fill(sheet, ' ', S.TEXT);
+  const inn = inset(sheet, 1, 1), x2 = inn.x + cw + g;
+  const label = (x, y, text) => { ui.pen(MO_LABEL); ui.text(rect(x, y, lw, 1), text, S.TEXT, LEFT); };
+  moFirst(ui, MO_ID.BTN);
+  moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
+  let y = cutTop(inn, 2).y;
+  label(inn.x + 1, y, 'Title');
+  ui.pen(C.DEFAULT);
+  ui.text(rect(inn.x + 1 + lw, y, inn.w - 2 - lw, 1), title || 'not set', title ? S.TEXT : S.MUTED, LEFT);
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN, { title: 'Notifications', ...moNotesRight(st) },
+    { tap: () => app.go('mo-notes') });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 1, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 2, { title: 'Reset terminal' }, { tap: () => app.back() });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 3, { title: 'Disconnect', tone: 'tint', accent: C.RED },
+    { tap: () => app.home() });
+  y = cutTop(inn, 1).y + 1;
+  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([l, v], i) => {
+    const x = (i ? x2 : inn.x) + 1;
+    label(x, y, l);
+    ui.pen(C.DEFAULT);
+    moUnits(ui, rect(x + lw, y, cw - 2 - lw, 1), v, S.TEXT, S.MUTED);
+  });
+}
+
+// The right end of a history row: the repeat count, then the age.
+function moNoteRight(e) {
+  return `${e.reps > 1 ? `×${e.reps}  ` : ''}${moSpan(e.age)}`;
+}
+
+// One row of the history. An unread entry has a blue mark. The title is
+// bold and the body follows it. The repeat count and the age are at the
+// right. Text that does not fit ends in an ellipsis. The row is text, not
+// a touch target.
+// rw is the width of the right column, the same for every row of the page.
+function moNoteRow(ui, r, e, rw) {
+  ui.pen(C.BLUE);
+  if (e.unread) ui.putch(r.x, r.y, ' ', S.BAR);
+  ui.pen(C.DEFAULT);
+  moUnits(ui, rect(r.x + r.w - 1 - rw, r.y, rw, 1), moNoteRight(e), S.TEXT, S.MUTED, RIGHT);
+  let x = r.x + 2, room = r.w - 2 - rw - 3;
+  if (e.title) {
+    const tl = Math.min(moLen(e.title), room);
+    ui.text(rect(x, r.y, tl, 1), e.title, S.TEXT | BOLD, LEFT);
+    x += tl + 2;
+    room -= tl + 2;
+  }
+  if (room > 0) ui.text(rect(x, r.y, room, 1), e.body, S.TEXT, LEFT);
+}
+
+// The history page: newest first, one row for each. The history holds 16
+// and the shortest grid has 16 rows of body, so the page has no pager.
+// st.notes is a count of entries, default all. st.missed is the flood
+// count.
+function moNotes(ui, app) {
+  const st = app.state, pg = moPage(ui), body = pg.body;
+  const list = MO_NOTE_LIST.slice(0, st.notes === undefined ? MO_NOTE_LIST.length : st.notes)
+    .slice(0, body.h);
+  let head = pg.header;
+  if (list.length) head = moPills(ui, head, [{ id: MO_ID.BTN, label: 'Clear',
+    act: { tap: () => { st.notes = 0; st.missed = 0; app.note = 'Cleared'; } } }]);
+  moHeader(ui, head, { path: 'Session', title: 'Notifications', back: { tap: () => app.back() } });
+  if (!list.length) {
+    ui.pen(C.DEFAULT);
+    ui.text(rect(body.x + 1, body.y, body.w - 2, 1), 'No notifications in this session.', S.MUTED, LEFT);
+  }
+  const rw = Math.max(0, ...list.map((e) => moLen(moNoteRight(e))));
+  list.forEach((e, i) => moNoteRow(ui, rect(body.x, body.y + i, body.w, 1), e, rw));
+  // The flood count is the deck's own text, so it goes on the status row.
+  const hint = st.mode === 'off' ? 'Notifications are off: Setup, System.'
+    : st.missed ? `${st.missed} more came too fast to keep.` : 'The bar at the top goes back.';
+  moBarRow(ui, pg.status, app.note || hint, 'Esc back');
 }
 
 // Block, box and mark glyphs the look draws with, at this font. Each
@@ -1623,6 +1817,14 @@ export const MO_GATE = [
   { name: 'mo-status-collapse', sketch: 'mo-home', state: () => ({ bar: 'collapse' }) },
   { name: 'mo-status-up-note', sketch: 'mo-home', state: () => ({ bar: 'up-note' }) },
   { name: 'mo-session-toast', sketch: 'mo-session' },
+  { name: 'mo-card', sketch: 'mo-card' },
+  { name: 'mo-card-plain', sketch: 'mo-card', state: () => ({ card: 'plain' }) },
+  { name: 'mo-card-long', sketch: 'mo-card', state: () => ({ card: 'long' }) },
+  { name: 'mo-card-more', sketch: 'mo-card', state: () => ({ card: 'more' }) },
+  { name: 'mo-card-cyr', sketch: 'mo-card', state: () => ({ card: 'cyr' }) },
+  { name: 'mo-card-host', sketch: 'mo-card', state: () => ({ card: 'host' }) },
+  { name: 'mo-card-toast', sketch: 'mo-card',
+    state: () => ({ toast: { text: 'session dropped - reconnecting' } }) },
   { name: 'mo-session-toast-ok', sketch: 'mo-session',
     state: () => ({ toast: { text: 'homelab - F12 or long-press for menu', tone: NOTE.GOOD } }) },
   { name: 'mo-glyphs', sketch: 'mo-glyphs' },
@@ -1649,7 +1851,8 @@ export const MO_GATE = [
   { name: 'mo-section-fx', sketch: 'mo-section', state: () => ({ cat: 3 }), pose: { focus: MO_ID.OPT + 16 } },
   { name: 'mo-section-motion', sketch: 'mo-section', state: () => ({ cat: 4 }), pose: { down: MO_ID.OPT + 9 } },
   { name: 'mo-section-system', sketch: 'mo-section', state: () => ({ cat: 5 }), pose: { focus: MO_ID.OPT + 16 } },
-  { name: 'mo-section-danger', sketch: 'mo-section', state: () => ({ cat: 5 }), pose: { focus: MO_ID.OPT + 32 } },
+  { name: 'mo-section-danger', sketch: 'mo-section', state: () => ({ cat: 5, spage: 9 }),
+    pose: { focus: MO_ID.OPT + 48 } },
   { name: 'mo-section-keystore', sketch: 'mo-section', state: () => ({ cat: 6 }), pose: { focus: MO_ID.OPT + 16 } },
   { name: 'mo-section-hosts', sketch: 'mo-section', state: () => ({ cat: 0 }) },
   { name: 'mo-section-hosts-few', sketch: 'mo-section',
@@ -1682,6 +1885,11 @@ export const MO_GATE = [
     state: () => ({ ask: { title: 'Replace the pinned key?', verb: 'Replace', accent: C.RED,
                            lines: ['A changed key can mean an attack.', 'The old pin is lost.'] } }) },
   { name: 'mo-menu', sketch: 'mo-menu', pose: { focus: MO_ID.BTN } },
+  { name: 'mo-menu-empty', sketch: 'mo-menu', state: () => ({ title: '', unread: 0, count: 0 }) },
+  { name: 'mo-menu-long', sketch: 'mo-menu', state: () => ({ title: MO_LONG_TITLE }) },
+  { name: 'mo-notes', sketch: 'mo-notes' },
+  { name: 'mo-notes-empty', sketch: 'mo-notes', state: () => ({ notes: 0 }) },
+  { name: 'mo-notes-few', sketch: 'mo-notes', state: () => ({ notes: 5, missed: 184 }) },
   { name: 'mo-pair-scan', sketch: 'mo-pair' },
   { name: 'mo-pair', sketch: 'mo-pair', state: () => ({ n: 2 }), pose: { focus: MO_ID.HOST } },
   { name: 'mo-pair-closing', sketch: 'mo-pair', state: () => ({ n: 1, left: 9 }), pose: { focus: MO_ID.BTN } },
@@ -1728,8 +1936,10 @@ export const MO_SKETCHES = [
   { name: 'mo-wifi', title: 'Add a network from the phone', theme: 'slate', draw: moWifi },
   { name: 'mo-wifiadd', title: 'Add a network by hand', theme: 'slate', draw: moWifiAdd },
   { name: 'mo-import', title: 'Import hosts', theme: 'slate', draw: moImport },
-  { name: 'mo-menu', title: 'Session menu sheet', theme: 'slate', draw: moMenu },
+  { name: 'mo-menu', title: 'Session sheet', theme: 'slate', draw: moSheet },
   { name: 'mo-session', title: 'Session toast', theme: 'slate', draw: moSession },
+  { name: 'mo-card', title: 'Notification card', theme: 'slate', draw: moCardScreen },
+  { name: 'mo-notes', title: 'Notification history', theme: 'slate', draw: moNotes },
   { name: 'mo-glyphs', title: 'Block, box and mark glyphs', theme: 'slate', draw: moGlyphs },
   { name: 'mo-parts', title: 'Parts in every state', theme: 'slate', draw: moParts },
 ];

@@ -101,6 +101,48 @@ int vterm_scroll_capacity(void);
  */
 bool vterm_app_cursor_keys(void);
 
+/*
+ * Host messages — what the remote says to the person: the window title
+ * and notifications. vterm stores them; the shell polls. Any program
+ * output can carry this text, so treat it as untrusted. Accepted
+ * sequences, sizes and the reasons: docs/host-messages.md.
+ */
+
+#define VTERM_TITLE_MAX      96   /* bytes, NUL included */
+#define VTERM_NOTE_TITLE_MAX 48
+#define VTERM_NOTE_BODY_MAX  160
+
+/** One notification. Both fields are NUL-terminated UTF-8 with no control
+ *  characters; at most one of them is empty. */
+typedef struct {
+    char title[VTERM_NOTE_TITLE_MAX];
+    char body[VTERM_NOTE_BODY_MAX];
+} vterm_note_t;
+
+/** Copy the window title into @p buf. Returns its length; 0 means the
+ *  remote set none. A cut lands between characters. */
+size_t vterm_title(char *buf, size_t size);
+
+/** Changes whenever the title text changes. One lock-free read: poll it
+ *  each tick and call vterm_title() only on a change. */
+uint32_t vterm_title_gen(void);
+
+/** Take the oldest pending notification. vterm holds a few; a burst
+ *  drops the oldest, and @p lost (may be NULL) receives how many went
+ *  since the previous take. False when nothing is pending. */
+bool vterm_note_take(vterm_note_t *out, uint32_t *lost);
+
+/** Notifications received since boot. One lock-free read: poll it each
+ *  tick and call vterm_note_take() only on a change. */
+uint32_t vterm_note_seq(void);
+
+/**
+ * Start a new session: vterm_reset(), and forget the title and the
+ * pending notifications of the previous host. vterm_reset() alone keeps
+ * them, as xterm does on a terminal reset.
+ */
+void vterm_session_begin(void);
+
 /* ?2026 watchdog incidents since boot (holds force-closed after the
  * timeout). Nonzero means a frame would have frozen without it. */
 uint32_t vterm_sync_timeouts(void);

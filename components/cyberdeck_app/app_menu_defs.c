@@ -505,6 +505,27 @@ static void saver_set(intptr_t a, int i, uint64_t now)
     app_settings_saver_set(i);
 }
 
+static int notify_n(intptr_t t)
+{
+    return app_settings_notify_count((app_notify_tunable_t)t);
+}
+
+static int notify_ix(intptr_t t)
+{
+    return app_settings_notify_index((app_notify_tunable_t)t);
+}
+
+static const char *notify_opt(intptr_t t, int i)
+{
+    return app_settings_notify_label((app_notify_tunable_t)t, i);
+}
+
+static void notify_set(intptr_t t, int i, uint64_t now)
+{
+    (void)now;
+    app_settings_notify_set((app_notify_tunable_t)t, i);
+}
+
 #if CONFIG_INPUT_TOUCH_SCROLL
 static bool touch_on(intptr_t a)
 {
@@ -548,6 +569,12 @@ static const menu_item_t system_items[] = {
     { .kind = MENU_SWITCH, .label = "Edge scroll", .action = act_touch,
       .on = touch_on },
 #endif
+    { .kind = MENU_PICK, .label = "Notifications", .arg = APP_NOTIFY_MODE,
+      .count = notify_n, .index = notify_ix, .option = notify_opt,
+      .set = notify_set },
+    { .kind = MENU_PICK, .label = "Popup time", .arg = APP_NOTIFY_TIME,
+      .count = notify_n, .index = notify_ix, .option = notify_opt,
+      .set = notify_set },
     { .label = "Clear host keys", .accent = OVERLAY_COL_RED, .danger = true,
       .action = act_clearhosts, .ask = "Clear every pinned host key?" },
     { .label = "Factory reset", .accent = OVERLAY_COL_RED, .danger = true,

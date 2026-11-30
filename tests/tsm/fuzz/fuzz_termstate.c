@@ -6,6 +6,26 @@ static void response(const char *data, size_t len, void *user)
     for (size_t i = 0; i < len; ++i) record((trace_t *)user, (uint8_t)data[i]);
 }
 
+/* Messages join the response trace, so a split feed must report the same
+ * ones. The text contract: no control bytes reach the callback. */
+static void message(const tsm_msg_t *m, void *user)
+{
+    trace_t *t = (trace_t *)user;
+    CHECK(m->kind == TSM_MSG_TITLE || m->kind == TSM_MSG_NOTIFY);
+    CHECK(m->title_len <= VTP_OSC_MAX && m->body_len <= VTP_OSC_MAX);
+    record(t, 0x100u + (uint32_t)m->kind);
+    record(t, (uint32_t)m->title_len);
+    for (size_t i = 0; i < m->title_len; ++i) {
+        CHECK((uint8_t)m->title[i] >= 0x20u && m->title[i] != 0x7F);
+        record(t, (uint8_t)m->title[i]);
+    }
+    record(t, (uint32_t)m->body_len);
+    for (size_t i = 0; i < m->body_len; ++i) {
+        CHECK((uint8_t)m->body[i] >= 0x20u && m->body[i] != 0x7F);
+        record(t, (uint8_t)m->body[i]);
+    }
+}
+
 static void check_terminal(const tsm_t *t)
 {
     check_parser(&t->vtp);
@@ -51,7 +71,6 @@ static void compare_terminal(const tsm_t *a, const tsm_t *b)
     compare_saved(&a->saved, &b->saved);
     compare_saved(&a->alt_saved, &b->alt_saved);
     compare_parser(&a->vtp, &b->vtp);
-    CHECK(strcmp(a->title, b->title) == 0);
     size_t bytes = (size_t)a->cols * (size_t)a->rows * sizeof(tsm_cell_t);
     CHECK(memcmp(a->cells, b->cells, bytes) == 0);
     CHECK(memcmp(a->alt_cells, b->alt_cells, bytes) == 0);
@@ -75,6 +94,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     CHECK(a != NULL);
     trace_t expected = {0};
     tsm_set_response_cb(a, response, &expected);
+    tsm_set_msg_cb(a, message, &expected);
     tsm_feed(a, data, size);
     check_terminal(a);
     for (int mode = 1; mode <= 2; ++mode) {
@@ -82,6 +102,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         CHECK(b != NULL);
         trace_t actual = {0};
         tsm_set_response_cb(b, response, &actual);
+        tsm_set_msg_cb(b, message, &actual);
         for (size_t at = 0; at < size;) {
             size_t n = chunk_size(data, at, size, mode);
             tsm_feed(b, data + at, n);

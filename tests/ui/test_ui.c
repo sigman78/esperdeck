@@ -774,6 +774,218 @@ static void test_wrap2_never_writes_past_the_buffers(void)
     TEST_ASSERT_EQUAL_STRING("", a);
 }
 
+/* E_ is one two-byte character, K_ one three-byte character. */
+#define E_ "\xc3\xa9"
+#define K_ "\xe2\x9c\x93"
+
+static void test_wrap2_counts_characters_not_bytes(void)
+{
+    char a[64], b[64];
+    /* 14 cells in 26 bytes: it wraps by cells. */
+    const char *t = E_ E_ E_ E_ " " E_ E_ E_ E_ " " E_ E_ E_ E_;
+    TEST_ASSERT_EQUAL(1, ui_wrap2(t, 14, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(t, a);
+    TEST_ASSERT_EQUAL(2, ui_wrap2(t, 9, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_ " " E_ E_ E_ E_, a);
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_, b);
+    TEST_ASSERT_EQUAL(2, ui_wrap2(t, 6, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_, a);
+    TEST_ASSERT_EQUAL_STRING(E_ E_ E_ E_ " " E_ E_ E_ E_, b);
+    /* A hard cut falls between characters. */
+    TEST_ASSERT_EQUAL(2, ui_wrap2(K_ K_ K_ K_ K_ K_, 4, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_ K_, a);
+    TEST_ASSERT_EQUAL_STRING(K_ K_, b);
+}
+
+static void test_wrap2_cuts_a_full_buffer_between_characters(void)
+{
+    char a[6], b[6];
+    /* Five bytes fit: two whole characters, not two and a half. */
+    TEST_ASSERT_EQUAL(1, ui_wrap2(E_ E_ E_ E_ E_, 10, a, b, sizeof a));
+    TEST_ASSERT_EQUAL_STRING(E_ E_, a);
+    char c[5], d[5];
+    TEST_ASSERT_EQUAL(1, ui_wrap2("a" K_ K_, 10, c, d, sizeof c));
+    TEST_ASSERT_EQUAL_STRING("a" K_, c);
+}
+
+static void span_is(const char *want, ui_span_t sp)
+{
+    char got[200];
+    ui_span_put(got, sizeof got, sp);
+    TEST_ASSERT_EQUAL_STRING(want, got);
+}
+
+static void test_wrap_spans_gives_the_first_line_its_own_width(void)
+{
+    ui_span_t sp[4];
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans("aa bb cc dd ee ff", 5, 8, sp, 3));
+    span_is("aa bb", sp[0]);
+    span_is("cc dd ee", sp[1]);
+    span_is("ff", sp[2]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("short", 10, 4, sp, 3));
+    span_is("short", sp[0]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("", 10, 10, sp, 3));
+    span_is("", sp[0]);
+    TEST_ASSERT_EQUAL(0, ui_wrap_spans("abc", 10, 10, sp, 0));
+}
+
+static void test_wrap_spans_leaves_the_rest_on_the_last_line(void)
+{
+    ui_span_t sp[4];
+    /* The last line holds what did not fit: the caller draws an ellipsis. */
+    TEST_ASSERT_EQUAL(2, ui_wrap_spans("aa bb cc dd ee ff", 5, 5, sp, 2));
+    span_is("aa bb", sp[0]);
+    span_is("cc dd ee ff", sp[1]);
+    TEST_ASSERT_EQUAL(1, ui_wrap_spans("aa bb cc", 5, 5, sp, 1));
+    span_is("aa bb cc", sp[0]);
+    /* A width under one cell counts as one. */
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans("abc", 0, -2, sp, 3));
+    span_is("a", sp[0]);
+    span_is("c", sp[2]);
+}
+
+static void test_wrap_spans_keeps_a_text_longer_than_a_step_line(void)
+{
+    /* 159 bytes, as a notification body: the spans keep all of it. */
+    char t[160];
+    for (int i = 0; i < 159; i++) t[i] = (i % 8 == 7) ? ' ' : (char)('a' + i % 8);
+    t[159] = '\0';
+    ui_span_t sp[3];
+    TEST_ASSERT_EQUAL(3, ui_wrap_spans(t, 60, 60, sp, 3));
+    TEST_ASSERT_EQUAL_PTR(t, sp[0].s);
+    TEST_ASSERT_EQUAL(55, sp[0].len);
+    TEST_ASSERT_EQUAL_PTR(t + 159, sp[2].s + sp[2].len);
+}
+
+static void test_wrap_n_counts_characters_not_bytes(void)
+{
+    char l[3][UI_STEP_TEXT];
+    TEST_ASSERT_EQUAL(2, ui_wrap_n(K_ K_ K_ " " K_ K_ K_, 3, l, 3));
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[0]);
+    TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[1]);
+}
+
+#define CARD_LONG_BODY \
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
+    "rate 0.02 % over 15 min; the previous release stays for rollback " \
+    "until 09:00 UTC tomorrow"
+
+static void test_card_is_as_wide_as_its_text_needs(void)
+{
+    ui_card_plan_t p;
+    /* The floor is the least width: 21 cells of text. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "Build",
+                                  "finished, 3 warnings", &p));
+    TEST_ASSERT_EQUAL(24, p.w);
+    TEST_ASSERT_EQUAL(3, p.h);
+    TEST_ASSERT_EQUAL(21, p.tw);
+    TEST_ASSERT_TRUE(p.has_title);
+    TEST_ASSERT_EQUAL(1, p.nlines);
+    /* A body of 36 cells and no title: two rows. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "",
+                                  "backup done: 14.2 GB to nas in 6 min", &p));
+    TEST_ASSERT_EQUAL(36 + 3, p.w);
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_FALSE(p.has_title);
+    /* A title and no body. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "homelab", 0, "Build", "", &p));
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_EQUAL(0, p.nlines);
+}
+
+static void test_card_stops_at_its_limits(void)
+{
+    ui_card_plan_t p;
+    TEST_ASSERT_TRUE(ui_card_plan(99, "vps-fra",
+        0, "Deploy to staging: api-gateway 2.14.1 and friends",
+        CARD_LONG_BODY, &p));
+    TEST_ASSERT_EQUAL(UI_CARD_MAX_W, p.w);
+    TEST_ASSERT_EQUAL(4, p.h);
+    TEST_ASSERT_EQUAL(2, p.nlines);
+    span_is("rollout of api-gateway 2.14.1 reached", p.line[0]);
+    /* The last line holds the rest: ui_text ends it in an ellipsis. */
+    TEST_ASSERT_EQUAL_PTR(CARD_LONG_BODY + strlen(CARD_LONG_BODY),
+                          p.line[1].s + p.line[1].len);
+    /* A narrow room narrows the card. Under the least width it has none. */
+    TEST_ASSERT_TRUE(ui_card_plan(30, "vps-fra", 0, "", CARD_LONG_BODY, &p));
+    TEST_ASSERT_EQUAL(30, p.w);
+    TEST_ASSERT_FALSE(ui_card_plan(UI_CARD_MIN_W - 1, "h", 0, "t", "b", &p));
+}
+
+static void test_card_head_row_makes_room_for_host_and_count(void)
+{
+    ui_card_plan_t p;
+    /* 34 cells of host, "+3" and its gap, the stripe, a pad and the mark. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "edge-gateway-03.eu-west-2.internal",
+                                  2, "", "done", &p));
+    TEST_ASSERT_EQUAL(UI_CARD_MAX_W, p.w);
+    TEST_ASSERT_EQUAL(2, p.h);
+    TEST_ASSERT_TRUE(ui_card_plan(65, "build-box-long-name", 3, "", "ok", &p));
+    TEST_ASSERT_EQUAL(19 + 5 + 3 + 3, p.w);
+}
+
+static void test_card_counts_characters_not_bytes(void)
+{
+    ui_card_plan_t p;
+    /* 27 cells in 51 bytes. */
+    TEST_ASSERT_TRUE(ui_card_plan(65, "pi-garage", 0, "\xd0" "\xa1" "\xd0" "\xb1" "\xd0" "\xbe" "\xd1" "\x80" "\xd0" "\xba" "\xd0" "\xb0",
+                                  "\xd0" "\xb7" "\xd0" "\xb0" "\xd0" "\xb2" "\xd0" "\xb5" "\xd1" "\x80" "\xd1" "\x88" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb0" ", 3 \xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb4" "\xd1" "\x83" "\xd0" "\xbf" "\xd1" "\x80" "\xd0" "\xb5" "\xd0" "\xb6" "\xd0" "\xb4" "\xd0" "\xb5" "\xd0" "\xbd" "\xd0" "\xb8" "\xd1" "\x8f", &p));
+    TEST_ASSERT_EQUAL(27 + 3, p.w);
+    TEST_ASSERT_EQUAL(3, p.h);
+    TEST_ASSERT_EQUAL(1, p.nlines);
+}
+
+static void test_slide_runs_each_way_in_its_own_time(void)
+{
+    ui_slide_t s = { 0 };
+    /* At rest and away: staying away moves nothing. */
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 5000, 240, 160));
+    /* The way in starts at the first step that asks for it. */
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, true, 5000, 240, 160));
+    TEST_ASSERT_EQUAL(500, ui_slide_step(&s, true, 5120, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 5240, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 99000, 240, 160));
+    /* The way out has its own time. */
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, false, 99000, 240, 160));
+    TEST_ASSERT_EQUAL(750, ui_slide_step(&s, false, 99040, 240, 160));
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 99160, 240, 160));
+    TEST_ASSERT_EQUAL(0, ui_slide_step(&s, false, 99999, 240, 160));
+}
+
+static void test_slide_turns_round_from_where_it_is(void)
+{
+    ui_slide_t s = { 0 };
+    ui_slide_step(&s, true, 1000, 240, 160);
+    TEST_ASSERT_EQUAL(250, ui_slide_step(&s, true, 1060, 240, 160));
+    /* Out from a quarter in: a quarter of the way out remains. */
+    TEST_ASSERT_EQUAL(250, ui_slide_step(&s, false, 1060, 240, 160));
+    TEST_ASSERT_EQUAL(125, ui_slide_step(&s, false, 1080, 240, 160));
+    /* And back in from there. */
+    TEST_ASSERT_EQUAL(125, ui_slide_step(&s, true, 1080, 240, 160));
+    TEST_ASSERT_EQUAL(625, ui_slide_step(&s, true, 1200, 240, 160));
+    TEST_ASSERT_EQUAL(UI_SLIDE_FULL, ui_slide_step(&s, true, 1290, 240, 160));
+}
+
+static void test_slide_shift_slows_as_the_part_lands(void)
+{
+    TEST_ASSERT_EQUAL(41, ui_slide_shift(41, 0));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(41, UI_SLIDE_FULL));
+    TEST_ASSERT_EQUAL(10, ui_slide_shift(41, 500));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(0, 0));
+    TEST_ASSERT_EQUAL(41, ui_slide_shift(41, -5));
+    TEST_ASSERT_EQUAL(0, ui_slide_shift(41, UI_SLIDE_FULL + 5));
+    /* Never back the way it came, and each step is no longer than the
+     * one before. */
+    int prev = 41, step = 41;
+    for (int p = 100; p <= UI_SLIDE_FULL; p += 100) {
+        const int at = ui_slide_shift(41, p);
+        TEST_ASSERT_TRUE(at <= prev);
+        TEST_ASSERT_TRUE(prev - at <= step);
+        step = prev - at;
+        prev = at;
+    }
+}
+
 static void test_group4_spaces_every_fourth_character(void)
 {
     char o[32];
@@ -1249,6 +1461,19 @@ int main(void)
     RUN_TEST(test_wrap2_breaks_at_the_last_space_that_fits);
     RUN_TEST(test_wrap2_hard_cuts_a_word_and_keeps_the_rest);
     RUN_TEST(test_wrap2_never_writes_past_the_buffers);
+    RUN_TEST(test_wrap2_counts_characters_not_bytes);
+    RUN_TEST(test_wrap2_cuts_a_full_buffer_between_characters);
+    RUN_TEST(test_wrap_spans_gives_the_first_line_its_own_width);
+    RUN_TEST(test_wrap_spans_leaves_the_rest_on_the_last_line);
+    RUN_TEST(test_wrap_spans_keeps_a_text_longer_than_a_step_line);
+    RUN_TEST(test_wrap_n_counts_characters_not_bytes);
+    RUN_TEST(test_card_is_as_wide_as_its_text_needs);
+    RUN_TEST(test_card_stops_at_its_limits);
+    RUN_TEST(test_card_head_row_makes_room_for_host_and_count);
+    RUN_TEST(test_card_counts_characters_not_bytes);
+    RUN_TEST(test_slide_runs_each_way_in_its_own_time);
+    RUN_TEST(test_slide_turns_round_from_where_it_is);
+    RUN_TEST(test_slide_shift_slows_as_the_part_lands);
     RUN_TEST(test_group4_spaces_every_fourth_character);
     RUN_TEST(test_qr_glyph_holds_two_modules);
     RUN_TEST(test_qr_panel_adds_zone_and_caption);

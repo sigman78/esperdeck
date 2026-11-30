@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "notif.h"
+#include "app_settings.h"
 #include "app_internal.h"
 #include "ssh_import.h"     /* ssh_import_mode_t */
 
@@ -19,7 +21,7 @@ typedef enum {
     SCR_BOOT, SCR_HOME, SCR_POWEROFF, SCR_PAIRING, SCR_HOSTKEY,
     SCR_CONNECTING, SCR_SESSION, SCR_MENU, SCR_WIFIPROV,
     SCR_PROFILE, SCR_SSHIMPORT, SCR_UNLOCK, SCR_SAVER, SCR_HOST, SCR_ASK,
-    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV,
+    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES,
     SCR_COUNT
 } scr_id_t;
 
@@ -33,6 +35,39 @@ void enter_home_after_collapse(uint64_t now);
 /** Connect to profile @p idx, or toast when wifi is down. HOME and the
  *  host page share it. */
 void connect_checked(int idx, uint64_t now);
+
+/* ---- notifications from the remote (app_notify.c) ---- */
+
+/** Allocate the history. Without memory the feature stays off. */
+void notify_init(uint64_t now);
+/** Take what the terminal holds, on every shell tick. */
+void notify_tick(uint64_t now);
+/** The [notify] settings. A set applies at once; app_settings saves. */
+void notify_cfg_get(app_notify_cfg_t *c);
+void notify_cfg_set(const app_notify_cfg_t *c);
+/** The entry on the card and the arrivals it stands in for, or NULL
+ *  when no card is up. */
+const notif_entry_t *notify_card(int *extra);
+/** The text and count notify_card last returned: a card on its way out
+ *  draws from it. NULL when the feature is off. */
+const notif_entry_t *notify_card_last(int *extra);
+/** Take the card down. @p seen marks its entry as read. */
+void notify_dismiss(bool seen);
+/** Entries that arrived with the terminal hidden, since the last call. */
+int notify_take_away(void);
+/** History facts; a NULL pointer skips one. False when the mode is Off. */
+bool notify_stats(int *count, int *unread, uint32_t *missed);
+/** Entry @p i, 0 = newest. NULL when out of range. */
+const notif_entry_t *notify_at(int i);
+/** The person saw the list: mark all read and drop the return note. */
+void notify_mark_read(void);
+/** The Clear action: forget every entry and the missed count. */
+void notify_clear(void);
+
+/* ---- notification history page (app_notes.c) ---- */
+
+extern const nav_screen_t notes_screen;
+void notes_open(uint64_t now);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;

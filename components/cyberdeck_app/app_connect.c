@@ -56,7 +56,7 @@ static ssh_session_policy_t conn_policy(void)
     return pol;
 }
 
-enum { ID_CANCEL = 1, ID_BACK, ID_AGAIN, ID_EDIT };
+enum { ID_CANCEL = 1, ID_BACK, ID_AGAIN, ID_EDIT, ID_NOTE };
 
 static const char *TAG = "app_connect";
 
@@ -190,16 +190,41 @@ void session_scroll_seen(uint64_t now)
     s_scrollbar_until = now + SCROLLBAR_LINGER_MS;
 }
 
-/* Toast and scrollback indicator share the overlay, so one clear/present
- * pass draws both. */
+/* The card's touch target as the last pass drew it; empty with no card. */
+static ui_rect_t s_card_hit;
+
+/* The card slides in from past the right edge and back out
+ * (docs/host-messages.md, "Motion"). */
+#define CARD_IN_MS   240
+#define CARD_OUT_MS  160
+
+static ui_slide_t s_card_slide;
+
+/* Another screen covered the terminal. A card that went down under it
+ * shows no way out. */
+static void card_slide_reset(void)
+{
+    s_card_slide = (ui_slide_t){ 0 };
+}
+
+/* Toast, notification card and scrollback indicator share the overlay,
+ * so one clear/present pass draws them all. The toast keeps the top row
+ * and the card starts under it. */
 static void render_session_chrome(uint64_t now)
 {
     const bool toast_on = now < app.toast_until && app.toast[0];
+    int extra = 0;
+    const notif_entry_t *card = notify_card(&extra);
+    const bool card_up = card != NULL;
+    const int slide = ui_slide_step(&s_card_slide, card_up, now, CARD_IN_MS,
+                                    CARD_OUT_MS);
+    if (!card_up && slide > 0) card = notify_card_last(&extra);
+    s_card_hit = ui_rect(0, 0, 0, 0);
     const bool bar_on   = s_scrollbar_until && now < s_scrollbar_until &&
                           vterm_scroll_len() > 0;
     if (!s_scrollbar_until || now >= s_scrollbar_until) s_scrollbar_until = 0;
 
-    if (!toast_on && !bar_on) {
+    if (!toast_on && !bar_on && !card) {
         if (nav_current() == SCR_SESSION) ui_hide();
         return;
     }
@@ -210,14 +235,24 @@ static void render_session_chrome(uint64_t now)
     if (bar_on)
         draw_scrollbar(vterm_scroll_offset(), vterm_scroll_len());
 
-    if (!toast_on) {
-        ui_present();
-        return;
-    }
-
     /* The status row's note look: a plain panel-tone box. */
-    ui_toast(ui_rect(0, 0, ui_cols() - 1, 1), app.toast,
-             app.toast_ok ? UI_NOTE_GOOD : UI_NOTE_PLAIN);
+    if (toast_on)
+        ui_toast(ui_rect(0, 0, ui_cols() - 1, 1), app.toast,
+                 app.toast_ok ? UI_NOTE_GOOD : UI_NOTE_PLAIN);
+    if (card) {
+        const conn_profile_t *cp = conn_active();
+        const char *host = cp && cp->name[0] ? cp->name : "Connected";
+        const int top = toast_on ? 1 : 0;
+        const ui_card_t c = { .host = host, .title = card->title,
+                              .body = card->body, .extra = extra,
+                              .accent = prof_accent(host) };
+        ui_rect_t area = ui_rect(0, top, ui_cols() - 1, ui_rows() - top);
+        /* One cell more than the card: it also clears the scrollbar column. */
+        area.x += ui_slide_shift(ui_card_w(area.w, &c) + 1, slide);
+        const ui_rect_t hit = ui_card(area, ID_NOTE, &c);
+        /* A card on its way out takes no tap. */
+        if (card_up) s_card_hit = hit;
+    }
     ui_present();
 }
 
@@ -294,10 +329,21 @@ void session_dropped(uint64_t now)
 /* Hand the screen back to a live session (nav resume: menu/pairing pop).
  * The cursor kept its live position under the closed gate. nav opens the
  * gate, so it shows in place. */
+/* Back on the terminal: one note says how many notifications arrived
+ * while another screen was on top. */
+static void away_note(uint64_t now)
+{
+    const int n = notify_take_away();
+    if (n > 0)
+        toast(now, "%d notification%s - F12 to read", n, n == 1 ? "" : "s");
+}
+
 static void session_resume(intptr_t arg, uint64_t now)
 {
-    (void)arg; (void)now;
+    (void)arg;
     ui_hide();
+    card_slide_reset();
+    away_note(now);
 }
 
 static void session_enter(intptr_t arg, uint64_t now)
@@ -313,7 +359,8 @@ static void session_enter(intptr_t arg, uint64_t now)
     display_render_bench_reset();
 #endif
     display_fx_wipe();     /* raster-reveal the fresh session */
-    session_resume(0, now);
+    ui_hide();
+    card_slide_reset();
     /* ssh_client_connect() clears the terminal before the read task
      * spawns. Clearing it here would race that task inside vterm. */
     static const char *const HELLO[] = {
@@ -323,6 +370,7 @@ static void session_enter(intptr_t arg, uint64_t now)
     toast(now, "%s - F12 or long-press for menu",
           HELLO[app.anim_frame % (sizeof(HELLO) / sizeof(HELLO[0]))]);
     app.toast_ok = true;       /* the toast shows a check mark */
+    away_note(now);            /* what a reconnect hid comes first */
     render_session_chrome(now);
 }
 
@@ -520,6 +568,17 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
         menu_open(now);
         return;
     }
+    /* A tap on the card takes it down and marks it read. Keys never
+     * reach the card: they belong to the remote. */
+    if (ev->type == CYBERDECK_INPUT_TAP && !ui_rect_empty(s_card_hit)) {
+        const int col = ev->x / font_width(), row = ev->y / font_height();
+        if (col >= s_card_hit.x && col < s_card_hit.x + s_card_hit.w &&
+            row >= s_card_hit.y && row < s_card_hit.y + s_card_hit.h) {
+            notify_dismiss(true);
+            render_session_chrome(now);
+        }
+        return;
+    }
     /* Right-edge drag, content-follows-finger: down pulls older lines in. */
     if (ev->type == CYBERDECK_INPUT_SCROLL) {
         int rows = ui_drag_rows(&s_scroll_drag, ev->dy, font_height());
@@ -559,6 +618,22 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
 
     ssh_client_send(ev->buf, ev->len);
 }
+
+#ifdef BUILD_SIMULATOR
+/* Simulator test hook: a session to the first host with no transport, or
+ * the drop of that session. A drop takes the real path: with
+ * auto-reconnect it goes back to CONNECTING. */
+void cyberdeck_app_debug_session(bool up, uint64_t now)
+{
+    if (!up) {
+        ssh_client_debug_fake(false);
+        return;
+    }
+    ssh_session_policy_t pol = conn_policy();
+    ssh_session_debug_fake_up(&app.profiles[0], &pol);
+    nav_reset(SCR_SESSION, 0, now);
+}
+#endif
 
 const nav_screen_t connecting_screen = {
     .name = "connecting", .enter = connecting_enter, .tick = connecting_tick,

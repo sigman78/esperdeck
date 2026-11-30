@@ -346,6 +346,15 @@ diagram traces both pipes; the bullets below it restate each one in words.
   which *buffers* the reply instead of writing mid-parse. The reason:
   the sink parse runs inside `ssh_read_task`, which is inside libssh2,
   so a direct write would re-enter the library.
+- **Host messages.** The remote can also name the session (the window
+  title) and raise a notification. `tsm` reports both through a message
+  callback, which runs inside the parse on `ssh_read_task`. `vterm` only
+  stores them: the title, and a ring of four pending notifications. The
+  shell polls from `main_task` — one lock-free counter read per tick,
+  then a copy under the terminal lock when the counter moved. No shell
+  state is touched from the SSH task. A new session clears both
+  (`vterm_session_begin()`); "Reset terminal" keeps them. The accepted
+  sequences and the reasons are in [`host-messages.md`](host-messages.md).
 - **Keyboard → remote.** The BLE HID, touch, and UART backends translate
   input into terminal byte sequences and post them to the `input_hal`
   queue. `main_task` drains the queue into the shell. In `STATE_SESSION`
@@ -526,7 +535,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 
 | Edge | What crosses it | Verdict |
 |------|-----------------|---------|
-| `vterm → tsm`, `vterm → display` | the render data plane: cells, cursor, bell, two fx nudges | fused by design |
+| `vterm → tsm`, `vterm → display` | the render data plane: cells, cursor, bell, two fx nudges; host messages from `tsm` (title, notifications) stop in `vterm` | fused by design |
 | `display → font` | glyph decode, active cell size | sound |
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
