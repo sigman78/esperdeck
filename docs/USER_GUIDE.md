@@ -217,10 +217,12 @@ Once connected you are in a normal terminal — vim, htop, mc, tmux all
 work, in color, at your chosen font size.
 
 - **Menu:** press **F12** or long-press the screen. The menu is a sheet in the
-  middle of the screen: reset the terminal, open Setup, or disconnect
-  (set apart so a stray touch misses it). It also shows the deck's uptime
-  and the session's age. The title bar, **Esc**, **F12** or a tap outside
-  the sheet resume the session.
+  middle of the screen. Its first line is the **Title** the remote set
+  for the session ("not set" until it sets one). Under it are four
+  actions: **Notifications**, **Setup**, **Reset terminal** and a red
+  **Disconnect**. The last line shows the deck's uptime and the
+  session's age. The title bar, **Esc**, **F12** or a tap outside the
+  sheet resume the session.
 - **Reset terminal:** menu → Reset terminal. The link stays up; the
   terminal state (colors, modes, scrollback) goes back to power-on and
   the remote program is asked to repaint, like `reset` in a shell. Use it
@@ -232,6 +234,59 @@ work, in color, at your chosen font size.
 - **Disconnect:** menu → Disconnect (the screen does a CRT power-off
   collapse, then HOME). If the remote side ends the session, you land back
   on HOME too.
+
+### Title and notifications from the remote
+
+A program on the remote can tell you two things that are not part of
+the terminal picture.
+
+**The title.** Most shells set a window title at each prompt, such as
+`user@host: ~/src`. The deck shows it on the **Title** line of the menu
+(**F12**). A long title ends in "…".
+
+**A notification.** A program can raise a short alert, such as "build
+finished". The deck shows it as a card at the top right of the terminal:
+the host's name on the first row, then the title and up to two lines of
+text. The first row is the deck's own, so text from the remote cannot
+pass for a message from the deck.
+
+- The card leaves after the popup time, when you tap it, or when
+  **F12** opens the menu. No key takes it down: in a session every key
+  but F12 goes to the remote.
+- A newer notification replaces the card, and "+N" on its first row
+  counts the ones that came with it.
+- A card shows only over the live terminal. If a notification arrives
+  while the menu, Setup, the screensaver or the code pad is up, it goes
+  to the history. Back on the terminal a note says how many arrived.
+- **F12 → Notifications** opens the history: one row for each of the
+  last 16 notifications, newest first, with its age. A blue mark means
+  unread, and "×3" means the same text arrived three times. The part on
+  the menu shows how many are unread. Leaving the page marks all read.
+- **Clear** in the page's bar empties the history. With a keyboard,
+  **Enter** goes back; press **→** first to reach Clear.
+- A row shows one line. Long text is cut with "…", and the deck shows
+  the rest nowhere.
+- The history lives in memory only. It ends with the session and when
+  the deck locks.
+
+To send one from the remote shell:
+
+```sh
+printf '\033]777;notify;Build;finished, 3 warnings\a'
+printf '\033]9;backup done\a'
+```
+
+The first form has a title and a text, the second a text only. For
+example, `make; printf '\033]9;make is done\a'` tells you when a long
+build ends while you look at something else. Text only: an emoji is
+dropped.
+
+**Setup → System** has the two settings. **Notifications**: *popup*
+(card and history), *quiet* (history only, no card and no note) or
+*off* (nothing is kept). **Popup time**: 4 s, 8 s, 15 s or *stay*,
+which keeps the card up until you tap it or press F12. You can change
+both during a session through **F12 → Setup**; *quiet* is the way out
+when a program sends too many.
 
 ## 8. Setup and the session menu
 
@@ -257,13 +312,12 @@ apart at the bottom of the section, on its last page.
 | **Keyboard** | Link facts; Pair keyboard; your paired keyboards as tiles (a page each, with Forget); Forget all, which asks first ([section 4](#4-pairing-a-keyboard)) |
 | **CRT FX** | Scanlines and Bold pop (switches); Phosphor (color / green / amber) |
 | **Motion FX** | Wobble, Wipe in, Collapse, Static |
-| **System** | Font size (8×16 / 10×20 / 12×24; another size asks, then the deck restarts and an open session ends); Saver + lock timeout in minutes; Edge scroll switch; Clear host keys and Factory reset, both ask first ([section 11](#11-resetting-things)) |
+| **System** | Font size (8×16 / 10×20 / 12×24; another size asks, then the deck restarts and an open session ends); Saver + lock timeout in minutes; Edge scroll switch; Notifications (off / quiet / popup) and Popup time (4 s / 8 s / 15 s / stay) ([section 7](#7-using-the-terminal)); Clear host keys and Factory reset, both ask first ([section 11](#11-resetting-things)) |
 | **Keystore** | Create keystore / Change code / Remove code / Lock deck ([section 9](#9-securing-the-deck-with-an-access-code)) |
 
-In a session, **F12** or a long press opens the **session menu**: a panel at
-the right over the dimmed terminal. It shows the deck uptime and the link
-time with the signal, and has **Reset terminal**, **Setup** and a red
-**Disconnect** button.
+In a session, **F12** or a long press opens the **session menu**: a sheet in
+the middle of the screen, over the dimmed terminal
+([section 7](#7-using-the-terminal)).
 
 ## 9. Securing the deck with an access code
 
@@ -354,6 +408,27 @@ own. **Cancel** is the default answer, so treat the red button as final.
   "Sign in refused" (check the password or key), a transport error such
   as "Connection refused" (check the address and port), or a key file
   that cannot be read. **Edit host** fixes the entry, then **Try again**.
+
+- **A notification does not appear.** Check these in order:
+  - **Setup → System → Notifications** is *popup*. *quiet* keeps the
+    history and shows no card; *off* keeps nothing.
+  - The program runs inside tmux or screen. They keep notifications to
+    themselves, so none reaches the deck. The title does arrive when
+    tmux forwards it (`set -g set-titles on`).
+  - The tool picks its method from the terminal's name. The deck
+    reports `xterm-256color`, so a tool that looks for iTerm2 or kitty
+    sends nothing. Point it at "OSC 9" or "OSC 777" (the names tools
+    use for the two `printf` forms in
+    [section 7](#7-using-the-terminal)), or add a `printf` line to your
+    script.
+  - The same text arrived less than 10 s ago. A repeat raises no new
+    card; it raises the "×N" count in the history.
+  - It is a progress report (`OSC 9;4`), which some tools send in
+    place of an alert. The deck ignores those.
+- **Notifications are gone after a drop.** The deck retries a dropped
+  session only while the terminal is on screen. A drop while the menu,
+  Setup or the history is open ends the session, and the history with
+  it.
 
 ## 13. Trying it on a PC first
 

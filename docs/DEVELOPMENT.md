@@ -222,7 +222,9 @@ cmake --build build-sim
   entries unread, and notifications missed in a burst.
   `session:up` opens a session to the first host with no transport, so
   a script reaches the session screen without a server; `session:drop`
-  drops it. A step holds 63 characters at most.
+  drops it. A step holds 63 characters at most. `FIXTURE_FILES` in
+  `tools/sim_regress.py` seeds a scenario's storage, and `FIXTURE_WROTE`
+  names a line the run must leave in `settings.ini`.
   `wifi:up`, `wifi:down` and `wifi:fail` set the mocked Wi-Fi link
   (connected, lost, failed). `settle` waits until no chip announcement
   is live or waiting. The boot announcement runs for about 5 s after

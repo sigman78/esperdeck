@@ -1,13 +1,14 @@
 # Host messages: terminal title and notifications
 
-> **Status: stages 1 (parser), 2 (bridge), 3 (policy) and 4 (UI) are
-> done.** The shell draws the card, the session sheet with the title,
-> the history page and the settings. The simulator runs all of it; no
-> one has run it on the hardware or over a real SSH (Secure Shell)
-> session yet. Stage 5 (more simulator scenarios and the user guide) is
-> next. The UI section holds the decisions of 2026-11-29. This file is
-> the design record: what the deck accepts from the remote, what it
-> refuses, and why.
+> **Status: stages 1 (parser), 2 (bridge), 3 (policy), 4 (UI) and 5
+> (simulator scenarios and the user guide) are done.** The shell draws
+> the card, the session sheet with the title, the history page and the
+> settings. The simulator runs all of it; no one has run it on the
+> hardware or over a real SSH (Secure Shell) session yet. The items of
+> stage 6 each wait for their own go. The UI section holds the
+> decisions of 2026-11-29. This file is the design record: what the
+> deck accepts from the remote, what it refuses, and why. The user's
+> view is in [`USER_GUIDE.md`](USER_GUIDE.md), section 7.
 
 **Purpose:** a remote program can tell the person two things that do not
 belong in the cell grid. It can name the session (the window title), and
@@ -169,8 +170,9 @@ set as constants in `notif.h`; none has been through a play-test.
   all of it.
 - **Known gap: a long flood keeps a card up.** Each new card restarts
   the timer, and distinct texts arrive at one card per 2 s. The way out
-  today is the Quiet or Off setting. The UI stage must decide whether a
-  dismissed card stays down for a while.
+  today is the Quiet or Off setting, which the person can reach from
+  the session (F12, Setup, System). The verdict of 2026-11-29 is that a
+  dismissed card has no hold time.
 - **Known gap: a repeat is silent.** The 10 s window slides with each
   repeat. The same text from commands run less than 10 s apart raises
   one card, the first.
@@ -250,8 +252,13 @@ The user gave a verdict on the sketches of the display model
    and the two settings. Ten regress scenarios (`notes-*`) cover them
    in the simulator. The simulator fakes a live session for these
    (`session:up`): no bytes go through a transport.
-5. **Simulator and docs.** The user guide, and scenarios for what stage
-   4 left out: the "stay" popup time and Quiet mode on a live session.
+5. **Simulator and docs** (done). The user guide has the title and the
+   notifications in section 7, the settings in section 8 and two
+   entries in section 12. Three scenarios close what stage 4 left out:
+   `notes-stay` (a card with no timer), `notes-quiet` (Quiet set from
+   inside the session) and `notes-load` (the popup time read from
+   `settings.ini` at start). `notes-stay`, `notes-quiet` and `notes-off`
+   also check the line the setting leaves in `settings.ini`.
    The drive steps that
    inject remote bytes (`feed:`) and check the title (`expect-title:`)
    arrived with stage 2. The steps that check the history

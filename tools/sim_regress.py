@@ -281,6 +281,42 @@ SCENARIOS = {
         "|expect-text:No notifications in this session."
         "|key:esc|wait:300|expect-stack:session,menu|expect-text:none"
         "|expect-no-text:Cleared|quit",
+    # Popup time "stay": the card has no timer. It is up after the longest
+    # timed setting would have taken it down. F12 takes it down, and so
+    # does a tap. The setting reaches settings.ini.
+    "notes-stay":
+        HUB + "|key:down|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / System|expect-text:Popup time"
+        "|key:down|key:down|key:down|key:down|key:right|key:right"
+        "|key:right|key:enter|wait:300|key:esc|wait:300|key:esc|wait:500"
+        "|expect:home|session:up|wait:3500|feed:\\e]9;stayhere\\a"
+        "|wait:16500|expect-text:stayhere|key:f12|wait:300"
+        "|expect-stack:session,menu|key:esc|wait:300"
+        "|expect-stack:session|expect-no-text:stayhere"
+        "|feed:\\e]9;tapme\\a|wait:16500|expect-text:tapme"
+        "|tap:780,10|wait:200|expect-no-text:tapme|quit",
+    # Quiet, set from inside the session: no card and no return note.
+    # The history and the sheet count the entry. The setting reaches
+    # settings.ini.
+    "notes-quiet":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;cardup\\a|wait:200|expect-text:cardup|key:f12"
+        "|wait:300|key:right|key:enter|wait:500|key:down|key:right"
+        "|key:right|key:enter|wait:300|expect-text:Setup / System"
+        "|key:down|key:down|key:down|key:right|key:enter|wait:300"
+        "|key:esc|wait:300|key:esc|wait:300|key:esc|wait:300"
+        "|expect-stack:session|feed:\\e]9;quietone\\a|wait:300"
+        "|expect-no-text:quietone|expect-notes:2,2,0|key:f12|wait:300"
+        "|expect-text:2 new|feed:\\e]9;covered\\a|wait:300"
+        "|expect-text:3 new|key:esc|wait:300|expect-stack:session"
+        "|expect-no-text:F12 to read|expect-no-text:covered"
+        "|expect-notes:3,3,0|quit",
+    # The deck reads the popup time from settings.ini at start. A 4 s
+    # card is gone when the default 8 s card would still be up.
+    "notes-load":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;shortcard\\a|wait:300|expect-text:shortcard"
+        "|wait:5200|expect-no-text:shortcard|expect-notes:1,1,0|quit",
     # A dropped session reconnects: the history stays, and the new session
     # says what arrived in between. HOME ends the history.
     "notes-reconnect":
@@ -304,7 +340,7 @@ SCENARIOS = {
     "notes-off":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
         "|expect-text:Setup / System|expect-text:Notifications"
-        "|key:down|key:down|key:down|key:left|key:left|key:enter|wait:300"
+        "|key:down|key:down|key:down|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:500|expect:home|session:up|wait:300"
         "|feed:\\e]9;one\\a|wait:200|expect-notes:0,0,0|key:f12|wait:300"
         "|expect-text:off|key:enter|wait:300|expect-stack:session,menu,notes"
@@ -781,6 +817,28 @@ FIXTURE_FILES["setup-wifi-add"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-esc"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
+FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
+
+# Lines a scenario must leave in a section of settings.ini.
+FIXTURE_WROTE = {
+    "notes-stay": ("notify", "popup_s=0"),
+    "notes-quiet": ("notify", "mode=1"),
+    "notes-off": ("notify", "mode=0"),
+}
+
+
+def ini_has(path, section, line):
+    """True when @p line is in @p section of the INI file at @p path."""
+    here = None
+    if not path.exists():
+        return False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        text = raw.strip()
+        if text.startswith("["):
+            here = text.strip("[]")
+        elif here == section and text.replace(" ", "") == line:
+            return True
+    return False
 
 
 def run(sim, name, script, window):
@@ -813,6 +871,11 @@ def run(sim, name, script, window):
                     if not (fixture / k).exists()]
             if gone:
                 return False, out + f"\ndrive: files gone after the run: {gone}"
+            if r.returncode == 0 and name in FIXTURE_WROTE:
+                section, line = FIXTURE_WROTE[name]
+                if not ini_has(fixture / "settings.ini", section, line):
+                    return False, out + (
+                        f"\ndrive: settings.ini lacks {line} in [{section}]")
             return r.returncode == 0, out
     except subprocess.TimeoutExpired:
         return False, "timed out"
