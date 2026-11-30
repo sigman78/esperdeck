@@ -1654,24 +1654,17 @@ const MO_CARDS = {
 };
 
 // A live session with a card. st.card is a name in MO_CARDS or a card;
-// null takes it down. st.toast adds the deck's toast: it moves under the
-// card. st.scroll shows the scrollback column, at that many lines back.
+// null takes it down. st.toast adds the deck's toast: it keeps the top
+// row and the card starts under it. st.scroll shows the scrollback
+// column, at that many lines back.
 function moCardScreen(ui, app) {
   const st = app.state;
   const n = st.card === undefined ? MO_CARDS.build : typeof st.card === 'string' ? MO_CARDS[st.card] : st.card;
   ui.term(TERM_LINES, MO_TERM_FG, 0);
   if (st.scroll) moScrollbar(ui, st.scroll, 400);
-  const h = n ? moCard(ui, rect(0, 0, ui.cols - 1, ui.rows), n, { tap: () => { st.card = null; } }) : 0;
-  if (st.toast) toast(ui, rect(0, h, ui.cols - 1, 1), st.toast.text, st.toast.tone || NOTE.PLAIN);
-}
-
-// Which sheet a grid can hold. 'wide' has its parts in two columns and the
-// clocks on one line. 'tall' is one column. A short grid drops the info
-// lines, then the gaps.
-const MO_SHEET_COL = 27;
-function moSheetTier(area, gutter) {
-  if (area.w >= 2 * MO_SHEET_COL + gutter + 6 && area.h >= 14) return 'wide';
-  return area.h >= 23 ? 'tall' : area.h >= 18 ? 'gaps' : 'bare';
+  const top = st.toast ? 1 : 0;
+  if (st.toast) toast(ui, rect(0, 0, ui.cols - 1, 1), st.toast.text, st.toast.tone || NOTE.PLAIN);
+  if (n) moCard(ui, rect(0, top, ui.cols - 1, ui.rows - top), n, { tap: () => { st.card = null; } });
 }
 
 // The Notifications part of the sheet: the unread count, else how many
@@ -1683,154 +1676,91 @@ function moNotesRight(st) {
   return { right: `${count || 'none'} ›` };
 }
 
-// Session sheet with the terminal title and the way to the history.
-// st.sheet forces a tier. st.title is the title the remote set.
+// Session sheet: a slate sheet centred over the dimmed terminal, above the
+// status row. The title the remote set is the first line under the header.
+// The actions are in two columns and the clocks share a line. st.title is
+// the title; '' is a remote that set none.
+const MO_SHEET_COL = 27;
 function moSheet(ui, app) {
   const st = app.state, p = moHostOf(st), m = ui.metrics();
   ui.term(TERM_LINES, MO_TERM_FG, 0);
   ui.dim();
   const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
-  const tier = st.sheet || moSheetTier(area, m.gutter), wide = tier === 'wide';
   const title = st.title === undefined ? MO_HOST_TITLE : st.title;
-  const clocks = [['Uptime', '2 h 14 min'], ['Session', '14 min']], lw = 9;
-  const acts = {
-    notes: [{ title: 'Notifications', ...moNotesRight(st) }, { tap: () => app.go('mo-notes') }],
-    setup: [{ title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') }],
-    reset: [{ title: 'Reset terminal' }, { tap: () => app.back() }],
-  };
-  const label = (x, y, text) => { ui.pen(MO_LABEL); ui.text(rect(x, y, lw, 1), text, S.TEXT, LEFT); };
-  const value = (x, y, w, text) => {
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(x, y, w, 1), text, S.TEXT, S.MUTED);
-  };
-  const titleText = (x, y, w) => {
-    ui.pen(C.DEFAULT);
-    if (title) ui.text(rect(x, y, w, 1), moWrapCut(title, w, 1)[0], S.TEXT, LEFT);
-    else ui.text(rect(x, y, w, 1), 'not set', S.MUTED, LEFT);
-  };
-  moFirst(ui, MO_ID.BTN);
-  if (wide) {
-    const cw = MO_SHEET_COL, g = m.gutter;
-    const sheet = center(area, 2 * cw + g + 2, 14);
-    ui.fill(sheet, ' ', S.TEXT);
-    const inn = inset(sheet, 1, 1), x2 = inn.x + cw + g;
-    moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
-    let y = cutTop(inn, 3).y;
-    moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN, ...acts.notes);
-    moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 1, ...acts.setup);
-    y = cutTop(inn, 3).y;
-    moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 2, ...acts.reset);
-    moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 3, { title: 'Disconnect', tone: 'tint', accent: C.RED },
-      { tap: () => app.home() });
-    cutTop(inn, 1);
-    label(inn.x + 1, inn.y, 'Title');
-    titleText(inn.x + 1 + lw, inn.y, inn.w - 2 - lw);
-    clocks.forEach(([l, v], i) => {
-      const x = (i ? x2 : inn.x) + 1;
-      label(x, inn.y + 1, l);
-      value(x + lw, inn.y + 1, cw - 2 - lw, v);
-    });
-    return;
-  }
-  const info = tier === 'tall', g = tier === 'bare' ? 0 : 1;
-  const sheet = center(area, ui.cols >= 32 ? 30 : ui.cols, info ? 23 : 17 + g);
+  const cw = MO_SHEET_COL, g = m.gutter, lw = 9;
+  const sheet = center(area, 2 * cw + g + 2, 15);
   ui.fill(sheet, ' ', S.TEXT);
-  const inn = inset(sheet, 1, 1);
+  const inn = inset(sheet, 1, 1), x2 = inn.x + cw + g;
+  const label = (x, y, text) => { ui.pen(MO_LABEL); ui.text(rect(x, y, lw, 1), text, S.TEXT, LEFT); };
+  moFirst(ui, MO_ID.BTN);
   moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN, ...acts.notes);
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN + 1, ...acts.setup);
-  moPart(ui, cutTop(inn, 3), MO_ID.BTN + 2, ...acts.reset);
-  cutTop(inn, g);
-  moBtn(ui, cutTop(inn, 3), MO_ID.BTN + 3, 'Disconnect', { tone: 'tint', accent: C.RED },
-    { tap: () => app.home() });
-  if (!info) return;
-  cutTop(inn, g);
-  const txt = inset(inn, 1, 0);
-  label(txt.x, inn.y, 'Title');
-  titleText(txt.x, inn.y + 1, txt.w);
-  clocks.forEach(([l, v], i) => {
-    label(txt.x, inn.y + 2 + i, l);
-    value(txt.x + lw, inn.y + 2 + i, txt.w - lw, v);
-  });
-}
-
-// The text lines of a history entry in a panel `pw` cells wide. Line 0 is
-// the title, or the body's first line; it shares its row with the age.
-function moNoteLines(e, pw) {
-  const w = pw - 4, right = `${e.reps > 1 ? `×${e.reps}  ` : ''}${moSpan(e.age)}`;
-  const w1 = w - moLen(right) - 2;
-  const lines = e.title ? [moWrapCut(e.title, w1, 1)[0], ...moWrapCut(e.body, w, 2)]
-    : moWrapCut(e.body, w, 3, w1);
-  return { lines, right, w, w1, bold: !!e.title };
-}
-
-// One entry of the history: a text panel, not a touch target. It takes
-// the rows its text needs, three to five. The first line has the title in
-// bold, or the body's first line, and at the right the repeat count and
-// the age. An unread entry has a blue stripe.
-function moNoteEntry(ui, r, e, t) {
-  moSlab(ui, r, moLook(ui, 0, {}));
-  if (e.unread) moStripe(ui, r, C.BLUE);
-  const x = r.x + 2, rn = moLen(t.right);
+  let y = cutTop(inn, 2).y;
+  label(inn.x + 1, y, 'Title');
   ui.pen(C.DEFAULT);
-  moUnits(ui, rect(x + t.w - rn, r.y + 1, rn, 1), t.right, S.PANEL, S.PANEL_MUTED, RIGHT);
-  t.lines.forEach((l, i) => ui.text(rect(x, r.y + 1 + i, i ? t.w : t.w1, 1), l,
-    S.PANEL | (t.bold && !i ? BOLD : 0), LEFT));
-}
-
-// Pages of a history `h` rows high: the index of the first entry of each.
-// An entry goes to the next page when it does not fit whole.
-function moNotePages(heights, h) {
-  const starts = [0];
-  let used = 0;
-  heights.forEach((eh, i) => {
-    if (used && used + eh > h) { starts.push(i); used = 0; }
-    used += eh;
+  ui.text(rect(inn.x + 1 + lw, y, inn.w - 2 - lw, 1), title || 'not set', title ? S.TEXT : S.MUTED, LEFT);
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN, { title: 'Notifications', ...moNotesRight(st) },
+    { tap: () => app.go('mo-notes') });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 1, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 2, { title: 'Reset terminal' }, { tap: () => app.back() });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 3, { title: 'Disconnect', tone: 'tint', accent: C.RED },
+    { tap: () => app.home() });
+  y = cutTop(inn, 1).y + 1;
+  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([l, v], i) => {
+    const x = (i ? x2 : inn.x) + 1;
+    label(x, y, l);
+    ui.pen(C.DEFAULT);
+    moUnits(ui, rect(x + lw, y, cw - 2 - lw, 1), v, S.TEXT, S.MUTED);
   });
-  return starts;
 }
 
-// The history page: newest first, a page of entries at a time. st.notes
-// is a count of entries, default all. st.missed is the flood count.
-// A page holds the entries that fit whole, so pages differ in count.
+// The right end of a history row: the repeat count, then the age.
+function moNoteRight(e) {
+  return `${e.reps > 1 ? `×${e.reps}  ` : ''}${moSpan(e.age)}`;
+}
+
+// One row of the history: a blue mark while unread, the title in bold, the
+// body after it, and at the right the repeat count and the age. Text that
+// does not fit ends in an ellipsis. The row is text, not a touch target.
+// rw is the width of the right column, the same for every row of the page.
+function moNoteRow(ui, r, e, rw) {
+  ui.pen(C.BLUE);
+  if (e.unread) ui.putch(r.x, r.y, ' ', S.BAR);
+  ui.pen(C.DEFAULT);
+  moUnits(ui, rect(r.x + r.w - 1 - rw, r.y, rw, 1), moNoteRight(e), S.TEXT, S.MUTED, RIGHT);
+  let x = r.x + 2, room = r.w - 2 - rw - 3;
+  if (e.title) {
+    const tl = Math.min(moLen(e.title), room);
+    ui.text(rect(x, r.y, tl, 1), e.title, S.TEXT | BOLD, LEFT);
+    x += tl + 2;
+    room -= tl + 2;
+  }
+  if (room > 0) ui.text(rect(x, r.y, room, 1), e.body, S.TEXT, LEFT);
+}
+
+// The history page: newest first, one row for each. The history holds 16
+// and the shortest grid has 16 rows of body, so the page has no pager.
+// st.notes is a count of entries, default all. st.missed is the flood
+// count.
 function moNotes(ui, app) {
   const st = app.state, pg = moPage(ui), body = pg.body;
-  const list = MO_NOTE_LIST.slice(0, st.notes === undefined ? MO_NOTE_LIST.length : st.notes);
-  // A paged list gives two columns to the rail, so it lays out again.
-  const lay = (w) => {
-    const texts = list.map((e) => moNoteLines(e, w));
-    return { texts, starts: moNotePages(texts.map((t) => t.lines.length + 2), body.h) };
-  };
-  let L = lay(body.w);
-  if (L.starts.length > 1) L = lay(body.w - 2);
-  const pages = L.starts.length;
-  st.npage = Math.min(Math.max(st.npage | 0, 0), pages - 1);
-  let head = moPager(ui, pg.header, st.npage, pages,
-    { prev: { tap: () => st.npage-- }, next: { tap: () => st.npage++ } });
+  const list = MO_NOTE_LIST.slice(0, st.notes === undefined ? MO_NOTE_LIST.length : st.notes)
+    .slice(0, body.h);
+  let head = pg.header;
   if (list.length) head = moPills(ui, head, [{ id: MO_ID.BTN, label: 'Clear',
     act: { tap: () => { st.notes = 0; st.missed = 0; app.note = 'Cleared'; } } }]);
   moHeader(ui, head, { path: 'Session', title: 'Notifications', back: { tap: () => app.back() } });
-  if (pages > 1) {
-    moRail(ui, cutRight(body, 1), st.npage, pages);
-    cutRight(body, 1);
-    ui.key('PageUp', () => { if (st.npage > 0) st.npage--; });
-    ui.key('PageDown', () => { if (st.npage < pages - 1) st.npage++; });
-  }
   if (!list.length) {
     ui.pen(C.DEFAULT);
     ui.text(rect(body.x + 1, body.y, body.w - 2, 1), 'No notifications in this session.', S.MUTED, LEFT);
   }
-  const end = st.npage + 1 < pages ? L.starts[st.npage + 1] : list.length;
-  let y = body.y;
-  for (let i = L.starts[st.npage]; i < end; i++) {
-    const eh = L.texts[i].lines.length + 2;
-    moNoteEntry(ui, rect(body.x, y, body.w, eh), list[i], L.texts[i]);
-    y += eh;
-  }
+  const rw = Math.max(0, ...list.map((e) => moLen(moNoteRight(e))));
+  list.forEach((e, i) => moNoteRow(ui, rect(body.x, body.y + i, body.w, 1), e, rw));
   // The flood count is the deck's own text, so it goes on the status row.
   const hint = st.mode === 'off' ? 'Notifications are off: Setup, System.'
     : st.missed ? `${st.missed} more came too fast to keep.` : 'The bar at the top goes back.';
-  moBarRow(ui, pg.status, app.note || hint, 'PgUp PgDn page  Esc back');
+  moBarRow(ui, pg.status, app.note || hint, 'Esc back');
 }
 
 // The two settings, shown in the System section when st.notify is set.
