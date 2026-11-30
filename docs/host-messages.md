@@ -1,8 +1,11 @@
 # Host messages: terminal title and notifications
 
-> **Status: stage 1 shipped (parser).** Stages 2 to 5 are planned in the
-> order below. This file is the design record: what the deck accepts
-> from the remote, what it refuses, and why.
+> **Status: stage 1 (parser) is committed and host-tested.** It has not
+> been through a device or simulator build yet; stage 2 starts with
+> both. Stages 2 to 5 are planned in the order below. The UI section is
+> a proposal until the model round settles it. This file is the design
+> record: what the deck accepts from the remote, what it refuses, and
+> why.
 
 **Purpose:** a remote program can tell the person two things that do not
 belong in the cell grid. It can name the session (the window title), and
@@ -11,7 +14,10 @@ in the session sheet (F12) and shows an alert as a popup over the
 terminal, with a short history in the same sheet.
 
 Both arrive as OSC strings (Operating System Command: `ESC ]`, a number,
-`;`, text, then BEL or `ESC \`).
+`;`, text, then the bell character BEL or `ESC \`). Two more acronyms
+appear below: CSI (Control Sequence Introducer, `ESC [`) starts most
+other terminal commands, and DCS (Device Control String, `ESC P`) starts
+a data string for the terminal itself.
 
 ---
 
@@ -36,8 +42,9 @@ printf '\033]9;backup done\a'
   uses the same number for sub-commands. `OSC 9 ; 4 ; state ; percent` is
   a progress report that many tools now emit. A leading sub-command
   number closed by `;` or by the end of the string is never a
-  notification. This matches the rule kitty documents. A progress chip
-  is a later idea, not part of this work.
+  notification. This is stricter than the rule kitty documents, which
+  covers `1;` to `12;` only: the deck also drops a bare number such as
+  `OSC 9 ; 12`. A progress chip is a later idea, not part of this work.
 - **`OSC 1`** (icon name), **`OSC 777`** commands other than `notify`
   (`precmd`, `preexec`), and every other OSC number.
 - **A string with no number.** Before this work `ESC ] foo BEL` set the
@@ -57,8 +64,8 @@ printf '\033]9;backup done\a'
   leave it stale. Most shells set the title again at each prompt, so the
   gap is small. Stage 6.
 - **tmux and screen.** A multiplexer keeps these strings to itself
-  unless the program wraps them in a passthrough sequence (DCS, Device
-  Control String). The parser drops DCS data today, so a notification
+  unless the program wraps them in a DCS passthrough sequence. The
+  parser drops DCS data today, so a notification
   from inside tmux does not arrive. The title does, when tmux is set to
   forward titles (`set -g set-titles on`).
 
@@ -115,10 +122,11 @@ printf '\033]9;backup done\a'
 
 No new component edge is needed: the shell already consumes `vterm`.
 
-## Behaviour the UI stage must meet
+## Proposed behaviour for the UI stage
 
-These are contracts. The look is settled on the display model first
-(`tools/uimock`), then ported to C behind the parity gate.
+These are proposed defaults, not decisions. The display model
+(`tools/uimock`) settles them first; the C port follows behind the
+parity gate. Each default below names the choice it makes.
 
 - **Popup.** A card at the top right, at most 40 cells wide and 4 rows
   high: the deck's marker and the host name, then the title, then up to
@@ -131,8 +139,12 @@ These are contracts. The look is settled on the display model first
   terminal, one deck-worded note says how many arrived.
 - **Session sheet.** A "Title" line carries the terminal title, cut
   with an ellipsis. A "Notifications" row shows the unread count and
-  opens the history page. On the shortest grid (66x20) the sheet keeps
-  the Title line and drops Uptime and Session.
+  opens the history page.
+- **Open: the sheet at 66x20.** The sheet uses 18 of the 19 rows there
+  today and shows Uptime and Session. A fourth action and a Title line
+  do not fit in one column. The model round compares two layouts: one
+  column that drops Uptime and Session at that size, and a wider sheet
+  with the actions in two columns that keeps all three lines.
 - **History page.** Newest first, each with its age, title and body.
   Paged like every list. One action clears it. Opening it marks all as
   read.
