@@ -20,7 +20,7 @@ const STATES = {
       { cat: 0, live: true }, { cat: 1, wifi: WIFI_DOWN }, { cat: 1, wifi: WIFI_FULL },
       { cat: 1, wifi: WIFI_FULL, spage: 1 }, { cat: 1, wifi: WIFI_FULL, spage: 3 },
       { cat: 2, kbd: KBD_NONE }, { cat: 2, kbd: KBD_FULL }, { cat: 2, kbd: KBD_FULL, spage: 1 },
-      { cat: 2, kbd: KBD_FULL, spage: 3 }]),
+      { cat: 2, kbd: KBD_FULL, spage: 3 }, { cat: 5, notify: true }, { cat: 5, notify: true, spage: 1 }]),
   'mo-kbd': [{ kbdi: 0 }, { kbdi: 1 }, { kbdi: 3, kbd: KBD_FULL }],
   'mo-net': [{ net: 0 }, { net: 1 }, { net: 2 }, { net: 0, wifi: { ...WIFI_UP, nets: WIFI_UP.nets.slice(0, 1) } }],
   'mo-list': [{ lpage: 0 }, { lpage: 1 }],
@@ -29,6 +29,9 @@ const STATES = {
   'mo-wifiadd': [{}, { wa: { ssid: 'Workshop', pass: 'short', show: false } },
     { wa: { ssid: 'Workshop', pass: 'longenough', show: true } }],
   'mo-edit': [{}, { host: -1 }, { host: 3 }, { host: 3, keys: [] }],
+  'mo-card': [{}, { card: 'plain' }, { card: 'long' }],
+  'mo-sheet': [{}, { unread: 0, count: 0, title: '' }],
+  'mo-notes': [{}, { npage: 1 }, { npage: 9 }, { notes: 0 }, { notes: 2 }],
 };
 const prefix = process.argv[2] || 'mo-';
 
