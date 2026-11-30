@@ -19,13 +19,33 @@ static const char *TAG = "app_notify";
 
 static struct {
     notif_t *n;          /* in external RAM; NULL turns the feature off */
+    app_notify_cfg_t cfg;
     uint32_t seq;        /* vterm_note_seq() at the last poll           */
     bool     home;       /* HOME was on the stack at the last tick      */
     bool     locked;     /* the keystore had a lock at the last tick    */
 } s_nt;
 
+static void cfg_apply(void)
+{
+    if (s_nt.n)
+        notif_config(s_nt.n, (notif_mode_t)s_nt.cfg.mode,
+                     s_nt.cfg.popup_s * 1000u);
+}
+
+void notify_cfg_get(app_notify_cfg_t *c) { *c = s_nt.cfg; }
+
+void notify_cfg_set(const app_notify_cfg_t *c)
+{
+    s_nt.cfg = *c;
+    cfg_apply();
+}
+
 void notify_init(uint64_t now)
 {
+    s_nt.cfg = (app_notify_cfg_t){ .mode = APP_NOTIFY_DEFAULT_MODE,
+                                   .popup_s = APP_NOTIFY_DEFAULT_POPUP_S };
+    storage_kv_load(cyberdeck_settings_ini, app_notify_section,
+                    app_notify_fields, &s_nt.cfg);
     s_nt.n = heap_caps_malloc(sizeof *s_nt.n,
                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_nt.n) {
@@ -33,6 +53,7 @@ void notify_init(uint64_t now)
         return;
     }
     notif_init(s_nt.n, now);
+    cfg_apply();
 }
 
 /* Runs on every shell tick, whatever screen is on top: the terminal holds

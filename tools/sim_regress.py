@@ -161,12 +161,12 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:right|key:right|key:enter"
         "|wait:300|expect-text:Setup / System|key:down|key:down|key:down"
-        "|key:left|key:enter|wait:300|expect:ask"
+        "|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
         "|expect-text:Clear every pinned host key?|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System"
         "|key:enter|wait:300|expect:ask|key:right|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System|expect-text:host keys"
-        "|key:up|key:up|key:up|key:enter|wait:300|expect:menu"
+        "|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300|expect:menu"
         "|key:right|key:enter|wait:300|expect:ask"
         "|expect-text:Restart with the 10x20 font?|key:esc|wait:300"
         "|expect:menu|expect-text:Font size"
@@ -214,6 +214,14 @@ SCENARIOS = {
         "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
         "|wait:200|expect-notes:6,6,2"
         "|key:esc|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
+    # Setup > System turns notifications off: the history keeps nothing.
+    "notes-off":
+        HUB + "|key:down|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / System|expect-text:Notifications"
+        "|key:down|key:down|key:down|key:left|key:left|key:enter|wait:300"
+        "|key:esc|wait:300|key:esc|wait:500|expect:home|tap:130,64|wait:150"
+        "|expect-stack:connecting|feed:\\e]9;one\\a|wait:200"
+        "|expect-notes:0,0,0|quit",
     # The history stays through the retries of a connect. A lock ends it.
     "notes-lock":
         PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
@@ -632,6 +640,7 @@ FIXTURE_EDITS = {
     "editor-key-back": KEY_MISSING,
     "idle-locks-retry-loop": LOOPBACK_CLOSED,
     "notes-lock": LOOPBACK_CLOSED,
+    "notes-off": LOOPBACK_CLOSED,
     "host-delete-shared-key": [
         ("auth=password\npassword=changeme", "auth=key\nkey_id=id_deck"),
         ("#[server]\n#host=server.local\n#port=22\n#user=me\n"

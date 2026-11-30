@@ -5,6 +5,7 @@
 
 #include "app_internal.h"    /* app.touch_scroll + the fx snapshot   */
 #include "app_settings.h"
+#include "app_screens.h"     /* notify_cfg_get/set                   */
 #include "session_guard.h"   /* the [saver] idle knob lives there    */
 
 #include <stddef.h>
@@ -41,6 +42,13 @@ const storage_kv_field_t app_saver_fields[] = {
     { NULL, 0, 0, 0, 0, 0 },
 };
 
+const char app_notify_section[] = "notify";
+const storage_kv_field_t app_notify_fields[] = {
+    { "mode",    offsetof(app_notify_cfg_t, mode),    STORAGE_KV_U8, 0, 0, 2 },
+    { "popup_s", offsetof(app_notify_cfg_t, popup_s), STORAGE_KV_U8, 0, 0, 60 },
+    { NULL, 0, 0, 0, 0, 0 },
+};
+
 const storage_kv_field_t app_touch_fields[] = {
     { "scroll", offsetof(app_touch_cfg_t, scroll), STORAGE_KV_BOOL, 0, 0, 0 },
     { NULL, 0, 0, 0, 0, 0 },
@@ -62,7 +70,8 @@ void app_settings_register_reset(void)
     storage_reset_register(cyberdeck_settings_ini);
 }
 
-enum { DIRTY_FX = 1 << 0, DIRTY_SAVER = 1 << 1, DIRTY_TOUCH = 1 << 2 };
+enum { DIRTY_FX = 1 << 0, DIRTY_SAVER = 1 << 1, DIRTY_TOUCH = 1 << 2,
+       DIRTY_NOTIFY = 1 << 3 };
 static uint8_t s_dirty, s_hold;
 
 /* fx presets use one ordered table per tunable. The table carries UI
@@ -235,6 +244,42 @@ void app_settings_saver_set(int idx)
     s_dirty |= DIRTY_SAVER;
 }
 
+static const char *const NOTIFY_L[] = { "off", "quiet", "popup" };
+static const uint8_t     POPUP_S[]  = { 4, 8, 15, 0 };
+static const char *const POPUP_L[]  = { "4 s", "8 s", "15 s", "stay" };
+
+int app_settings_notify_count(app_notify_tunable_t t)
+{
+    return t == APP_NOTIFY_MODE ? NELEM(NOTIFY_L) : NELEM(POPUP_L);
+}
+
+int app_settings_notify_index(app_notify_tunable_t t)
+{
+    app_notify_cfg_t c;
+    notify_cfg_get(&c);
+    if (t == APP_NOTIFY_MODE) return c.mode < NELEM(NOTIFY_L) ? c.mode : -1;
+    for (int k = 0; k < NELEM(POPUP_S); k++)
+        if (POPUP_S[k] == c.popup_s) return k;
+    return -1;
+}
+
+const char *app_settings_notify_label(app_notify_tunable_t t, int idx)
+{
+    if (idx < 0 || idx >= app_settings_notify_count(t)) return "";
+    return t == APP_NOTIFY_MODE ? NOTIFY_L[idx] : POPUP_L[idx];
+}
+
+void app_settings_notify_set(app_notify_tunable_t t, int idx)
+{
+    if (idx < 0 || idx >= app_settings_notify_count(t)) return;
+    app_notify_cfg_t c;
+    notify_cfg_get(&c);
+    if (t == APP_NOTIFY_MODE) c.mode = (uint8_t)idx;
+    else c.popup_s = POPUP_S[idx];
+    notify_cfg_set(&c);
+    s_dirty |= DIRTY_NOTIFY;
+}
+
 #if CONFIG_INPUT_TOUCH_SCROLL
 void app_settings_touch_toggle(void)
 {
@@ -268,6 +313,13 @@ void app_settings_idle_flush(void)
         app_saver_cfg_t sv = { .idle_min = session_guard_idle_min() };
         storage_kv_save(cyberdeck_settings_ini, app_saver_section,
                         app_saver_fields, &sv);
+    }
+    if ((s_dirty & DIRTY_NOTIFY) && !(s_hold & APP_SETTINGS_HOLD_SYS)) {
+        s_dirty &= (uint8_t)~DIRTY_NOTIFY;
+        app_notify_cfg_t nc;
+        notify_cfg_get(&nc);
+        storage_kv_save(cyberdeck_settings_ini, app_notify_section,
+                        app_notify_fields, &nc);
     }
     if ((s_dirty & DIRTY_TOUCH) && !(s_hold & APP_SETTINGS_HOLD_SYS)) {
         s_dirty &= (uint8_t)~DIRTY_TOUCH;

@@ -785,7 +785,7 @@ typedef struct {
 typedef struct {
     const char *name, *note;
     int         n;
-    item_t      it[5];
+    item_t      it[7];
     bool        list;                 /* host tiles under the items    */
     bool        stack;                /* actions one per row, one width */
 } cat_t;
@@ -818,12 +818,16 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "0.2 s", "0.5 s" } },
         { IT_PICK, "Static", .init = 1, .nset = 3,
           .set = { "off", "light", "heavy" } } } },
-    { "System", "saver, reset", 5, {
+    { "System", "saver, reset", 7, {
         { IT_PICK, "Font size", .init = 2, .nset = 3,
           .set = { "8x16", "10x20", "12x24" } },
         { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
           .set = { "1", "3", "5", "10", "30" } },
         { IT_TOGGLE, "Edge scroll", .init = 0 },
+        { IT_PICK, "Notifications", .init = 2, .nset = 3,
+          .set = { "off", "quiet", "popup" } },
+        { IT_PICK, "Popup time", .init = 1, .nset = 4,
+          .set = { "4 s", "8 s", "15 s", "stay" } },
         { IT_ACT, "Clear host keys", .accent = OVERLAY_COL_RED,
           .danger = true },
         { IT_ACT, "Factory reset", .accent = OVERLAY_COL_RED,
@@ -852,6 +856,8 @@ static void scr_setup(void)
 }
 
 typedef struct { int n; struct { int it, w; } c[5]; } sec_row_t;
+
+#define LAB_SEC_ROWS 7
 
 #define LAB_STACK_MIN_W 24   /* MENU_STACK_MIN_W in app_menu_defs.h */
 
@@ -930,13 +936,14 @@ static void value_row(const item_t *it, ui_rect_t r, ui_id_t id, int cap_w)
                         ui_len(it->unit), 1), it->unit, UI_MUTED, UI_LEFT);
 }
 
-/* One section. A switch or a choice takes a row on the caption grid.
- * Actions keep their own width and pack from the left. */
-static void draw_section(int cat)
+/* One section, at page @p page of its rows. A switch or a choice takes a
+ * row on the caption grid. Actions keep their own width and pack from the
+ * left. Plain rows fill pages from the top. Danger rows take the last. */
+static void draw_section(int cat, int page)
 {
     ui_slate_t pg = ui_slate_page();
     const cat_t *c = &MO_SETUP[cat];
-    sec_row_t rows[5];
+    sec_row_t rows[LAB_SEC_ROWS];
     const int gx0 = pg.m.gutter;
 
     ui_focus_default(MO_OPT);
@@ -958,20 +965,20 @@ static void draw_section(int cat)
             const int w = ui_caption_w(c->it[n].label);
             if (w > cap_w) cap_w = w;
         }
-    const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, 0, pages);
+    if (page > pages - 1) page = pages - 1;
+    const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, page, pages);
     ui_title(head, "Setup", c->name, NULL, true);
     if (pages > 1) {
-        ui_rail(ui_cut_right(&pg.body, 1), 0, pages);
+        ui_rail(ui_cut_right(&pg.body, 1), page, pages);
         ui_cut_right(&pg.body, 1);
     }
     const ui_rect_t body = pg.body;
     const int gx = pg.m.gutter;
     for (int ri = 0; ri < nrows; ri++) {
-        const bool last = pages == 1;
-        if (ri < plain ? ri >= per : !last) continue;
-        int y = body.y + ri * 3;
+        if ((ri < plain ? ri / per : pages - 1) != page) continue;
+        int y = body.y + (ri % per) * 3;
         if (ri >= plain && c->stack) {
-            y += 1;
+            y = body.y + (plain % per + ri - plain) * 3 + 1;
         } else if (ri >= plain) {
             y = body.y + body.h - (nrows - ri) * 3;
             if (y < body.y) y = body.y;
@@ -1402,11 +1409,11 @@ static void scr_confirm_forget_kbd(void)
                            OVERLAY_COL_RED });
 }
 
-static void scr_section_fx(void)     { draw_section(3); }
-static void scr_section_motion(void) { draw_section(4); }
-static void scr_section_system(void) { draw_section(5); }
-static void scr_section_danger(void) { draw_section(5); }
-static void scr_section_keystore(void) { draw_section(6); }
+static void scr_section_fx(void)     { draw_section(3, 0); }
+static void scr_section_motion(void) { draw_section(4, 0); }
+static void scr_section_system(void) { draw_section(5, 0); }
+static void scr_section_danger(void) { draw_section(5, 9); }
+static void scr_section_keystore(void) { draw_section(6, 0); }
 
 /* A long list in pages. The header carries the page and its controls,
  * the rail at the side shows where the page sits. */
@@ -2099,7 +2106,7 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-section-system", scr_section_system, .slate = true,
       .focus = MO_OPT + 16 },
     { "mo-section-danger", scr_section_danger, .slate = true,
-      .focus = MO_OPT + 32 },
+      .focus = MO_OPT + 48 },
     { "mo-section-keystore", scr_section_keystore, .slate = true,
       .focus = MO_OPT + 16 },
     { "mo-section-hosts", scr_section_hosts, .slate = true },

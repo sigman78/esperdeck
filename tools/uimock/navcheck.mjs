@@ -20,7 +20,7 @@ const STATES = {
       { cat: 0, live: true }, { cat: 1, wifi: WIFI_DOWN }, { cat: 1, wifi: WIFI_FULL },
       { cat: 1, wifi: WIFI_FULL, spage: 1 }, { cat: 1, wifi: WIFI_FULL, spage: 3 },
       { cat: 2, kbd: KBD_NONE }, { cat: 2, kbd: KBD_FULL }, { cat: 2, kbd: KBD_FULL, spage: 1 },
-      { cat: 2, kbd: KBD_FULL, spage: 3 }, { cat: 5, notify: true }, { cat: 5, notify: true, spage: 1 }]),
+      { cat: 2, kbd: KBD_FULL, spage: 3 }, { cat: 5, spage: 1 }]),
   'mo-kbd': [{ kbdi: 0 }, { kbdi: 1 }, { kbdi: 3, kbd: KBD_FULL }],
   'mo-net': [{ net: 0 }, { net: 1 }, { net: 2 }, { net: 0, wifi: { ...WIFI_UP, nets: WIFI_UP.nets.slice(0, 1) } }],
   'mo-list': [{ lpage: 0 }, { lpage: 1 }],

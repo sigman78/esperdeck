@@ -902,6 +902,8 @@ const MO_SETUP = [
         lines: ['The deck restarts to change the font.', 'An open session ends.'] }) },
     { t: 'pick', key: 'saver', label: 'Saver + lock', unit: 'min', set: ['1', '3', '5', '10', '30'], init: 2 },
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
+    { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
+    { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
     { t: 'act', label: 'Clear host keys', accent: C.RED, danger: true, ask: 'Clear every pinned host key?' },
     { t: 'act', label: 'Factory reset', accent: C.RED, danger: true, ask: 'Erase every host and setting?' }] },
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
@@ -945,9 +947,7 @@ function moSectionList(ui, app, list, rows, area, gx, L) {
 // caption column, then the control. A choice shows every option, so no value
 // hides behind a cycle. Actions keep their own width and pack from the left.
 function moSection(ui, app) {
-  const st = app.state, pg = moPage(ui), c0 = MO_SETUP[st.cat | 0], body = pg.body;
-  // Appended, so the ids of the items before them do not move.
-  const c = st.notify && c0.name === 'System' ? { ...c0, items: c0.items.concat(MO_NOTIFY_ITEMS) } : c0;
+  const st = app.state, pg = moPage(ui), c = MO_SETUP[st.cat | 0], body = pg.body;
   const gx = pg.m.gutter;
   st.opt = st.opt || {};
   // The panel takes the top of the body; the rows and tiles lay out below.
@@ -1720,9 +1720,10 @@ function moNoteRight(e) {
   return `${e.reps > 1 ? `×${e.reps}  ` : ''}${moSpan(e.age)}`;
 }
 
-// One row of the history: a blue mark while unread, the title in bold, the
-// body after it, and at the right the repeat count and the age. Text that
-// does not fit ends in an ellipsis. The row is text, not a touch target.
+// One row of the history. An unread entry has a blue mark. The title is
+// bold and the body follows it. The repeat count and the age are at the
+// right. Text that does not fit ends in an ellipsis. The row is text, not
+// a touch target.
 // rw is the width of the right column, the same for every row of the page.
 function moNoteRow(ui, r, e, rw) {
   ui.pen(C.BLUE);
@@ -1762,12 +1763,6 @@ function moNotes(ui, app) {
     : st.missed ? `${st.missed} more came too fast to keep.` : 'The bar at the top goes back.';
   moBarRow(ui, pg.status, app.note || hint, 'Esc back');
 }
-
-// The two settings, shown in the System section when st.notify is set.
-const MO_NOTIFY_ITEMS = [
-  { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
-  { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
-];
 
 // Block, box and mark glyphs the look draws with, at this font. Each
 // shows on the slate and on a panel. It checks the font, not a screen.
@@ -1877,7 +1872,8 @@ export const MO_GATE = [
   { name: 'mo-section-fx', sketch: 'mo-section', state: () => ({ cat: 3 }), pose: { focus: MO_ID.OPT + 16 } },
   { name: 'mo-section-motion', sketch: 'mo-section', state: () => ({ cat: 4 }), pose: { down: MO_ID.OPT + 9 } },
   { name: 'mo-section-system', sketch: 'mo-section', state: () => ({ cat: 5 }), pose: { focus: MO_ID.OPT + 16 } },
-  { name: 'mo-section-danger', sketch: 'mo-section', state: () => ({ cat: 5 }), pose: { focus: MO_ID.OPT + 32 } },
+  { name: 'mo-section-danger', sketch: 'mo-section', state: () => ({ cat: 5, spage: 9 }),
+    pose: { focus: MO_ID.OPT + 48 } },
   { name: 'mo-section-keystore', sketch: 'mo-section', state: () => ({ cat: 6 }), pose: { focus: MO_ID.OPT + 16 } },
   { name: 'mo-section-hosts', sketch: 'mo-section', state: () => ({ cat: 0 }) },
   { name: 'mo-section-hosts-few', sketch: 'mo-section',

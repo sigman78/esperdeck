@@ -3,9 +3,9 @@
 > **Status: stages 1 (parser), 2 (bridge) and 3 (policy) are done. Stage
 > 4 (UI) is in progress:** the shell feeds the policy and keeps the
 > history, and the display model has sketches of the card, the sheet, the
-> history page and the settings. Nothing draws them on the deck yet. The
-> UI section is a proposal until the sketches get a verdict; the
-> decisions already taken are marked. This
+> history page and the settings. The settings are in Setup. Nothing draws
+> the card, the sheet or the history on the deck yet. The UI section
+> holds the decisions of 2026-11-29. This
 > file is the design record: what the deck accepts from the remote, what
 > it refuses, and why.
 
@@ -136,9 +136,7 @@ it to the policy with one fact: whether the terminal is on top.
 The history is one `notif_t` in external RAM. If the allocation fails,
 the feature is off and the deck works as before.
 
-The history belongs to one session. These rules carry out the
-proposed default for its lifetime (see the UI proposals below). They
-change if the verdict on that proposal does:
+The history belongs to one session:
 
 - A connect takes the whole nav stack, so HOME on the stack means the
   session ended. That edge clears the history.
@@ -186,40 +184,47 @@ set as constants in `notif.h`; none has been through a play-test.
   covered are counted for the note shown on return. A repeat of an
   unread entry adds nothing. Quiet mode counts nothing.
 
-## Proposed behaviour for the UI stage
+## Behaviour of the UI (decided 2026-11-29)
 
-These are proposed defaults, not decisions. The display model
-(`tools/uimock`) settles them first; the C port follows behind the
-parity gate. Each default below names the choice it makes.
+The user gave a verdict on the sketches of the display model
+(`tools/uimock`). The C port follows them behind the parity gate.
 
 - **Popup.** A card at the top right, at most 40 cells wide and 4 rows
-  high: the deck's marker and the host name, then the title, then up to
+  high: the deck's row with the host name, then the title, then up to
   two lines of body with an ellipsis. One card at a time. A newer
   notification replaces it and a counter shows how many came with it.
+- **Card and toast.** The deck's toast keeps the top row. While a toast
+  is up, the card starts on the row under it.
 - **Leaving.** After the set time, on a tap on the card, or when F12
-  opens the sheet. The "stay" setting removes the timer.
+  opens the sheet. No key takes it down: every key goes to the remote.
+  The "stay" setting removes the timer. A dismissed card has no hold
+  time: the next notification can raise a card at once, within the rate
+  limits of the policy.
 - **Elsewhere.** With the sheet, Setup, the saver or the lock pad on
   top, no card is drawn. The notification goes to history. Back on the
   terminal, one deck-worded note says how many arrived.
-- **Session sheet.** A "Title" line carries the terminal title, cut
-  with an ellipsis. A "Notifications" row shows the unread count and
-  opens the history page.
-- **Decided 2026-11-29: the sheet at 66x20.** The sheet uses 18 of the
-  19 rows there today. A fourth action and a Title line do not fit in
-  one column. At that size the sheet goes wide with the actions in two
-  columns, and Uptime and Session share one line. Larger grids keep the
-  one-column sheet unless the model round shows the wide one reads
-  better there too.
-- **History page.** Newest first, each with its age, title and body.
-  Paged like every list. One action clears it. Opening it marks all as
-  read.
+- **Session sheet.** One layout on every grid: the "Title" line is the
+  first line under the header and carries the terminal title, cut with
+  an ellipsis. The actions are in two columns: Notifications and Setup,
+  then Reset terminal and Disconnect. Uptime and Session share the last
+  line. The Notifications part shows the unread count and opens the
+  history page.
+- **History page.** A list with one row for each entry, newest first:
+  the title in bold, the body after it, the repeat count and the age at
+  the right. An unread entry has a blue mark. One action clears the
+  list. Leaving the page marks all as read. The history holds 16 and the
+  shortest grid has 16 rows of body, so the page has no pager.
+  **Known cost:** a row cuts a long body with an ellipsis, and the card
+  shows two lines of it. The deck shows the rest of a long body nowhere.
+  A detail view for one entry is a possible later item.
 - **Lifetime.** History is RAM only. It survives an automatic
   reconnect. It is cleared when the session ends and when the deck
   locks.
 - **Settings** (Setup, System; `[notify]` in `settings.ini`):
-  `Notifications` = Off / Quiet / Popup, default Popup. Quiet keeps
-  history and draws no card. `Popup time` = 4 s / 8 s / 15 s / Stay,
-  default 8 s. The title has no setting.
+  `Notifications` = Off / Quiet / Popup, default Popup (`mode` = 0, 1,
+  2). Quiet keeps history and draws no card. `Popup time` = 4 s / 8 s /
+  15 s / Stay, default 8 s (`popup_s`; 0 is Stay). The title has no
+  setting.
 
 ## Stages
 

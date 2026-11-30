@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "app_settings.h"
 #include "app_internal.h"
 #include "ssh_import.h"     /* ssh_import_mode_t */
 
@@ -40,6 +41,9 @@ void connect_checked(int idx, uint64_t now);
 void notify_init(uint64_t now);
 /** Take what the terminal holds, on every shell tick. */
 void notify_tick(uint64_t now);
+/** The [notify] settings. A set applies at once; app_settings saves. */
+void notify_cfg_get(app_notify_cfg_t *c);
+void notify_cfg_set(const app_notify_cfg_t *c);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;
