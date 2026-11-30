@@ -128,6 +128,8 @@ Host-compiled Unity suites (no ESP-IDF required) live under
 - **`vthost`** — the store for host messages: the window title and the
   pending notification ring (cuts between characters, burst overflow,
   session clear)
+- **`notif`** — the shell's policy for notifications from the remote
+  (text cleanup, repeat merging, rate limits, history ring, card state)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight
   from the BLE peer: truncated, oversized and malformed input)
 - **`ssh_txbuf`** — the SSH TX FIFO (append, partial consume, EAGAIN keeps

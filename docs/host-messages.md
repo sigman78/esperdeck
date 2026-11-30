@@ -1,7 +1,8 @@
 # Host messages: terminal title and notifications
 
-> **Status: stages 1 (parser) and 2 (bridge) are done.** Stages 3 to 5
-> are planned in the order below. The UI section is a proposal until the
+> **Status: stages 1 (parser), 2 (bridge) and 3 (policy) are done.** The
+> shell does not call the policy yet: stage 4 (UI) connects it. Stages 4
+> and 5 are planned in the order below. The UI section is a proposal until the
 > model round settles it; the decisions already taken are marked. This
 > file is the design record: what the deck accepts from the remote, what
 > it refuses, and why.
@@ -116,10 +117,39 @@ printf '\033]9;backup done\a'
 |---|---|---|
 | `tsm` (parser and terminal model) | Recognising the sequences, UTF-8 validation, the ConEmu filter. Reports through `tsm_set_msg_cb`; the text is valid during the call only. | Storage, policy, any reply. |
 | `vterm` (bridge) | The current title (95 bytes), a pending ring of 4 notifications, a drop counter, and two counters the shell reads without the lock. A burst drops the oldest pending entry, because the newest is the one that says how the work ended. `vterm_session_begin()` clears title and ring. "Reset terminal" keeps them, as xterm does. | Time, history, settings. |
-| shell policy (pure code, host-tested) | Text cleanup, merge of repeats, rate limit, wrapping, the history ring of 16, unread count. | Drawing. |
-| shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. | Protocol knowledge. |
+| shell policy (`notif`, pure code, host-tested) | Text cleanup, merge of repeats, rate limits, the history ring of 16, unread count, which entry the card shows and when it leaves. | Drawing, wrapping. |
+| shell UI | The popup slot in the session chrome, the sheet's title line and Notifications row, the history page, the settings. Wrapping the text: the kit's wrap counts bytes today and must count characters first. | Protocol knowledge. |
 
 No new component edge is needed: the shell already consumes `vterm`.
+
+## Policy rules (stage 3)
+
+These are fixed in `notif` and its tests. The numbers are constants in
+`notif.h`.
+
+- **Cleanup.** Every kind of space becomes one plain space, and the ends
+  are trimmed. Control characters, zero-width characters, direction
+  overrides and variation selectors are dropped. The replacement
+  character is dropped too: it stands for an emoji, and the deck shows
+  text only. A notification whose text cleans to nothing is ignored.
+- **Repeats.** The same title and body within 10 s of the newest entry
+  join it and raise its count. A repeat never raises a card and never
+  extends one, so a loop that prints one line cannot pin a card up.
+- **Card rate.** Three cards at once, then one every 2 s. An arrival
+  over the limit goes to history, and the counter on a card that is up
+  still moves.
+- **History rate.** A flood may replace 8 of the 16 entries at once,
+  then one entry per second. The rest are counted as missed, together
+  with what the terminal's pending ring dropped. Half the history
+  survives a flood.
+- **The card.** It goes up only with the live terminal on top. It comes
+  down when its time is up, when the terminal is covered, on a tap, or
+  when its entry leaves the history. A tap marks the entry read; time
+  and F12 do not.
+- **Unread.** Every arrival is unread until the history page opens or
+  its card is tapped. A repeat makes its entry unread again.
+- **Away count.** In Popup mode, arrivals with the terminal covered are
+  counted for the note shown on return. Quiet mode counts nothing.
 
 ## Proposed behaviour for the UI stage
 
@@ -163,7 +193,8 @@ parity gate. Each default below names the choice it makes.
 2. **Bridge** (done). `vterm` stores the title and the pending ring;
    session start clears them. The store is a pure module (`vthost`) with
    its own host suite.
-3. **Policy.** Pure module with its own host test suite.
+3. **Policy** (done). The pure module `notif` with its own host suite.
+   Nothing calls it yet.
 4. **UI.** Model sketches and gate frames, then the popup, the sheet,
    the history page and the settings.
 5. **Simulator and docs.** Regress scenarios for the popup, the sheet and
