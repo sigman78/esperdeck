@@ -69,7 +69,7 @@ static void render_notes(uint64_t now)
         return;
     }
 
-    char right[NOTIF_HISTORY][24];
+    char right[NOTIF_HISTORY][32];
     int rw = 0;
     for (int i = 0; i < count; i++) {
         const notif_entry_t *e = notify_at(i);

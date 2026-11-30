@@ -1,13 +1,13 @@
 # Host messages: terminal title and notifications
 
-> **Status: stages 1 (parser), 2 (bridge) and 3 (policy) are done. Stage
-> 4 (UI) is in progress:** the shell feeds the policy and keeps the
-> history, and the display model has sketches of the card, the sheet, the
-> history page and the settings. The settings are in Setup. Nothing draws
-> the card, the sheet or the history on the deck yet. The UI section
-> holds the decisions of 2026-11-29. This
-> file is the design record: what the deck accepts from the remote, what
-> it refuses, and why.
+> **Status: stages 1 (parser), 2 (bridge), 3 (policy) and 4 (UI) are
+> done.** The shell draws the card, the session sheet with the title,
+> the history page and the settings. The simulator runs all of it; no
+> one has run it on the hardware or over a real SSH (Secure Shell)
+> session yet. Stage 5 (more simulator scenarios and the user guide) is
+> next. The UI section holds the decisions of 2026-11-29. This file is
+> the design record: what the deck accepts from the remote, what it
+> refuses, and why.
 
 **Purpose:** a remote program can tell the person two things that do not
 belong in the cell grid. It can name the session (the window title), and
@@ -217,9 +217,14 @@ The user gave a verdict on the sketches of the display model
   **Known cost:** a row cuts a long body with an ellipsis, and the card
   shows two lines of it. The deck shows the rest of a long body nowhere.
   A detail view for one entry is a possible later item.
+  The page tells two facts in a timed note on the status row when it
+  opens: that notifications are off, or how many a burst lost.
 - **Lifetime.** History is RAM only. It survives an automatic
   reconnect. It is cleared when the session ends and when the deck
-  locks.
+  locks. One limit is older than this feature: the shell retries a
+  dropped session only while the terminal is on top. A drop under the
+  sheet, Setup or the history page ends the session, and the history
+  goes with it.
 - **Settings** (Setup, System; `[notify]` in `settings.ini`):
   `Notifications` = Off / Quiet / Popup, default Popup (`mode` = 0, 1,
   2). Quiet keeps history and draws no card. `Popup time` = 4 s / 8 s /
@@ -234,17 +239,21 @@ The user gave a verdict on the sketches of the display model
    session start clears them. The store is a pure module (`vthost`) with
    its own host suite.
 3. **Policy** (done). The pure module `notif` with its own host suite.
-4. **UI** (in progress). Done: the model sketches (`mo-card`,
-   `mo-sheet`, `mo-notes`, and the settings rows in `mo-section`), the
-   wrap that counts characters, and the feed path. One regress scenario
-   (`notes-feed`) covers the path from remote bytes to the history. To
-   do after the verdict on the sketches: gate frames, lab frames, then
-   the popup, the sheet, the history page and the settings in the shell.
-5. **Simulator and docs.** Regress scenarios for the popup, the sheet and
-   the history page, then the user guide. The drive steps that inject
-   remote bytes (`feed:`) and check the title (`expect-title:`) arrived
-   with stage 2, and one scenario covers the title path. The step that
-   checks the history (`expect-notes:`) arrived with stage 4.
+4. **UI** (done). The kit parts `ui_card`, `ui_sheet` and
+   `ui_note_row` match the display model cell for cell (gate frames
+   `mo-card*`, `mo-menu*`, `mo-notes*`, and the settings rows in
+   `mo-section`). The shell has the feed path (`app_notify.c`), the card
+   in the session chrome, the sheet, the history page (`app_notes.c`)
+   and the two settings. Ten regress scenarios (`notes-*`) cover them
+   in the simulator. The simulator fakes a live session for these
+   (`session:up`): no bytes go through a transport.
+5. **Simulator and docs.** The user guide, and scenarios for what stage
+   4 left out: the "stay" popup time and Quiet mode on a live session.
+   The drive steps that
+   inject remote bytes (`feed:`) and check the title (`expect-title:`)
+   arrived with stage 2. The steps that check the history
+   (`expect-notes:`) and fake a session (`session:up`, `session:drop`)
+   arrived with stage 4.
 6. **Later, each on its own:** OSC 99, the title stack, tmux
    passthrough, a progress chip from `OSC 9 ; 4`.
 

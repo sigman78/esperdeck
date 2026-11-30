@@ -120,6 +120,9 @@ the C parts port those sketches line by line.
 | `ui_slate_page` | Paints the background and returns header, body, status and the whole area. |
 | `ui_status` | The status row: a panel-tone bar, the chips (`ui_sb_chip_t`, one state per cell), the clock, then a note (plain, good or alert) or a hint pair in the gap. `ui_note_span` places the text. One chip may stretch with a detail text (`xchip`, `xtext`, `xw`); `ui_sb_room` clips it. `ui_ann_*` is the queue and clock of those announcements. |
 | `ui_toast` | The in-session toast: a panel-tone box as wide as its text. The good tone adds a check mark. |
+| `ui_card` | A notification card over the live terminal: the deck's row (host, count, close mark), then the remote's title and up to two body lines. `ui_card_plan` in `ui_pure` sizes and wraps it. |
+| `ui_sheet` | The session sheet: a slate sheet over the dimmed terminal with the title line, four actions in two columns and the clocks. |
+| `ui_note_row` | One row of the notification history: unread mark, bold title, body, repeat count and age. |
 | `ui_qr` | A QR code on a white panel: half blocks, a quiet zone and a caption row. `ui_qr_w` and `ui_qr_h` give its size. |
 | `ui_onboard` | The page of a phone or PC flow: numbered steps on a text panel (`ui_steps_wrap` wraps them), a `ui_qr` beside them when it fits, a state line (`ui_state`) or a striped state panel under them. With no steps it is a centered result card. |
 
@@ -341,6 +344,8 @@ the 800x480 panel shows eighteen.
 | Keyboard pairing | `app_pairing.c` | `mo-pair*` |
 | Wi-Fi onboarding, host import | `app_wifiprov.c`, `app_sshimport.c` | `mo-wifiprov*`, `mo-import*` |
 | Status row, toast | `app_statusbar.c` | `mo-status-*` |
+| Notification card (session chrome) | `app_connect.c`, `app_notify.c` | `mo-card*` |
+| Notification history | `app_notes.c` | `mo-notes*` |
 
 Notes that cost time to learn:
 
