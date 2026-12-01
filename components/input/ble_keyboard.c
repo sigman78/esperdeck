@@ -283,6 +283,7 @@ void ble_keyboard_enter_pairing(void)
 void ble_keyboard_reconnect_start(void)
 {
     if (s_state == BLE_CONNECTED) return;
+    if (s_state == BLE_CONNECTING) return;   /* on_sync's scan already found it */
     if (s_registry_count == 0)   return;
     if (!s_nimble_synced)        return;   /* on_sync will start scan */
     ESP_LOGI(TAG, "Reconnect scan for %d known device(s)", s_registry_count);
