@@ -518,6 +518,53 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|wait:185000|expect:saver|key:esc"
         "|wait:400|expect:home|key: |wait:400|expect:host"
         "|expect-text:password, stored|quit",
+    # Each saver comes up by name and runs. A key after the grace wakes
+    # the deck onto HOME.
+    "saver-styles":
+        "key:esc|wait:400|expect:home|saver:fire|wait:2500"
+        "|expect-saver:fire|saver:life|wait:2500|expect-saver:life"
+        "|saver:sparks|wait:2500|expect-saver:sparks|saver:snow|wait:2500"
+        "|expect-saver:snow|saver:rain|wait:2500"
+        "|expect-saver:rain|key:esc|wait:400|expect:home|quit",
+    # A deck with no time yet: every saver runs with no clock to draw.
+    "saver-no-clock":
+        "key:esc|wait:400|expect:home|clock:off|saver:fire|wait:4000"
+        "|saver:life|wait:12000|saver:sparks|wait:4000|saver:snow"
+        "|wait:32000|expect-saver:snow|saver:rain"
+        "|wait:4000|expect-saver:rain|key:esc|wait:400|expect:home|quit",
+    # Setup > Saver ticks the savers. Fire goes on, then the rain goes
+    # off. The file keeps the list, and the idle deck shows the fire.
+    "saver-tick":
+        "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
+        "|wait:500|expect:menu|key:down|key:down|key:right|key:enter"
+        "|wait:300|expect-text:Setup / Saver|expect-text:paints the clock"
+        "|key:right|key:enter|wait:300|key:left|key:enter|wait:300"
+        "|key:esc|wait:300|expect-text:fire|key:esc|wait:500|expect:home"
+        "|wait:185000|expect:saver|expect-saver:fire|quit",
+    # An untick of the only ticked saver changes nothing.
+    "saver-last-stays":
+        "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
+        "|wait:500|expect:menu|key:down|key:down|key:right|key:enter"
+        "|wait:300|expect-text:Setup / Saver|key:enter|wait:300"
+        "|expect-text:one saver stays on|key:esc|wait:300|key:esc"
+        "|wait:500|expect:home|wait:185000|expect:saver"
+        "|expect-saver:rain|quit",
+    # The deck reads the list from settings.ini at start.
+    "saver-on-load":
+        "key:esc|wait:400|expect:home|wait:185000|expect:saver"
+        "|expect-saver:life|quit",
+    # A list with no name a saver has gives the rain.
+    "saver-on-unknown":
+        "key:esc|wait:400|expect:home|wait:185000|expect:saver"
+        "|expect-saver:rain|quit",
+    # Two savers on take turns of two minutes. The savers that are off
+    # get no turn. The second the deck goes idle picks the first one.
+    # The virtual clock makes that second the same in every run.
+    "saver-turns":
+        "key:esc|wait:400|expect:home|wait:185000|expect:saver"
+        "|expect-saver:fire|wait:121000|expect-saver:snow"
+        "|wait:120000|expect-saver:fire|wait:120000"
+        "|expect-saver:snow|key:esc|wait:400|expect:home|quit",
     "idle-no-store-stays":
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|wait:185000|expect:host|quit",
@@ -848,12 +895,16 @@ FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
 FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
 FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
+FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
+FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
+FIXTURE_FILES["saver-turns"] = {"settings.ini": "[saver]\non=fire, snow\n"}
 
 # Lines a scenario must leave in a section of settings.ini.
 FIXTURE_WROTE = {
     "notes-stay": ("notify", "popup_s=0"),
     "notes-quiet": ("notify", "mode=1"),
     "notes-off": ("notify", "mode=0"),
+    "saver-tick": ("saver", "on=fire"),
 }
 
 

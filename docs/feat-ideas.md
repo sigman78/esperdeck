@@ -138,16 +138,56 @@ items make poor touch targets.
 
 ## 5. Screensaver zoo
 
-**Status: partially done** — the rain + clock saver shipped
-(`app_saver.c`); the saver *registry* (multiple savers, pick/rotate) is
-still open.
+**Status: partially done (2026-11-30)** — the saver table is in
+(`app_saver.c`), with five savers: rain, fire, life, sparks and snow.
+Setup > Saver has a tile for each. The ticked ones take turns of two
+minutes, and `[saver] on=` in `settings.ini` keeps their names.
 
-Rain and clock savers already exist. Build a saver *registry* (name, tick
-fn, palette) behind the EFFECTS/SAVER menu; each new saver then takes about
-an afternoon. The best fits for a cell grid: classic **fire** (block
-glyphs ▁▂▄▆█ plus a color ramp — spectacular under scanlines/wobble),
-cell-plasma (per-cell bg cycled through a palette), Game of Life, starfield,
-DVD-logo bounce, and aquarium (sprite fish).
+How a saver is built:
+
+- One file `saver_NAME.c` with a `saver_def_t` (`app_saver.h`): a name, a
+  one-line blurb for its tile, a state size, `start` and `render`. One
+  line in the table of `app_saver.c`, and one tile in the model
+  (`MO_SAVERS` in `tools/uimock`, `SV` in `sim/uilab_mo.c`).
+- A new saver starts unticked on a deck that has a list.
+- The state is one block in external RAM that all savers share. A saver
+  keeps nothing in internal RAM.
+- `render` draws one frame into the cleared overlay, ten times a second,
+  on the main task. The render interrupt has no part in it.
+- Shared helpers: the clock as a 34 by 7 pixel mask (`saver_clk_px`), a
+  spot for a block (`saver_spot`), a small random generator, and
+  `saver_quad` for a field of quarter-cell pixels.
+
+Rules each saver keeps:
+
+- It does something to the clock. The clock is not a label on top.
+- No cell stays lit in one place longer than 30 s.
+- It plays with no clock: a deck locked at boot has no Wi-Fi and no time.
+- It reads at all three fonts. The big clock (68 by 14 cells) does not
+  fit 66 columns, so a saver has a small form too.
+- No braille dots for fine detail: a dot is one pixel wide in this font.
+  Quarter cells and half blocks carry 16 times the light.
+- No sprite slots: the HOME strip under the saver owns them.
+
+Limits: the Saver page pages its tiles, so it takes any number of
+savers. The Setup hub is full at 66 columns: eight tiles, and a ninth
+section needs a hub that pages. Snow lights the bottom rows again in
+every cycle (about 27 s lit, 3 s dark), which no other saver does.
+
+Ideas not built, in the order they look worth a try:
+
+- **Pipes**: heavy box-drawing pipes grow across the screen in colours
+  and turn at random; they route around the clock block. A wipe every
+  cycle.
+- **Bricks**: the digits arrive as falling bricks that stack into the
+  time, then crumble on the hop.
+- **Radar**: a green sweep turns around the screen. It paints the clock
+  and a few blips, and the phosphor fades behind it.
+- **Aquarium**: ASCII fish and bubbles; a fish school parts around the
+  clock.
+- **Bounce**: the clock bounces off the edges and changes colour at each
+  hit, with a burst on a corner hit.
+- **Starfield** and **plasma**: cheap, but they do nothing to the clock.
 
 ## 6. Info saver (weather / Home Assistant / homelab)
 
@@ -395,7 +435,7 @@ the GPIO2 hand-wire).
 | 2 | Palette/LUT filters | ★★★★ | ★★★ | **S** | low | table swap ≈ free; hook exists |
 | 3 | CRT fx pack (Tier 1 + vignette/bloom) | ★★★★★ | ★★ | S–M | low | bench every effect; Tier 3 stays dead |
 | 4 | Menu + status/hints rework | ★★ | ★★★★★ | M | low | the real debt; sliders want sprites |
-| 5 | Screensaver zoo | ★★★★★ | ★★ | S each | low | needs registry first |
+| 5 | Screensaver zoo | ★★★★★ | ★★ | S each | low | table in, five savers; more ideas in the section |
 | 6 | Info saver | ★★★★ | ★★★★ | M–L | med | TLS heap, tokens → keystore; post-unlock |
 | 7 | Animations pass | ★★★ | ★★★ | S | low | fold into #4 |
 | 8 | NFC token unlock | ★★★★ | ★★★★ | S (tier 1) / M (tier 2) | low | hardware-gated: PN532 on the touch I2C bus |

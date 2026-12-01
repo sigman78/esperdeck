@@ -84,6 +84,8 @@ time_t           wifi_manager_time(void);
 void             wifi_manager_sim_set(wifi_mgr_state_t state);
 /** Simulator hook: the signal a connected link reports (wifi:rssi:N). */
 void             wifi_manager_sim_set_rssi(int dbm);
+/** Simulator hook: off makes the deck a deck with no time yet (clock:off). */
+void             wifi_manager_sim_set_clock(bool on);
 #endif
 
 #endif // WIFI_MANAGER_H

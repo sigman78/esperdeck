@@ -867,6 +867,25 @@ const moHostRows = (st) => (st.hosts || PROFILES).map((p) => {
            stripe: profAccent(p.name) };
 });
 
+// The savers and which of them a frame shows ticked (st.savers).
+const MO_SAVERS = [['rain', 'paints the clock'], ['fire', 'burns the clock'], ['life', 'eats the clock'],
+  ['sparks', 'lights the clock'], ['snow', 'caps the clock']];
+const moSaversOn = (st) => st.savers || [true, true, false, false, true];
+
+// One tile per saver. A ticked saver takes its turn on the idle screen.
+const moSaverRows = (st) => MO_SAVERS.map(([title, detail], i) => {
+  const on = moSaversOn(st)[i];
+  return { title, detail, right: on ? '✓ on' : 'off', stripe: on ? C.GREEN : 0, plain: !on };
+});
+
+// A tap ticks a saver or unticks it. The last ticked saver stays.
+function moSaverTap(st, n, app) {
+  const on = moSaversOn(st).slice();
+  if (on[n] && on.filter(Boolean).length === 1) { app.note = 'one saver stays on'; return; }
+  on[n] = !on[n];
+  st.savers = on;
+}
+
 const MO_SETUP = [
   // `panel`: a text panel above the items. `list`: rows as tiles under the
   // items, on every page of tiles; `rows` makes the tile parts, `open` runs
@@ -909,6 +928,8 @@ const MO_SETUP = [
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
     { t: 'act', label: 'Lock deck', go: 'mo-unlock' }, { t: 'act', label: 'Change code', nav: true },
     { t: 'act', label: 'Remove code', accent: C.RED, danger: true, nav: true, go: 'mo-unlock' }] },
+  { name: 'Saver', note: '3 of 5 in turn', items: [],
+    list: { minW: 24, empty: '', rows: moSaverRows, open: moSaverTap } },
 ];
 
 // Setup hub: a section per tile, with its present state as the detail.
@@ -1854,6 +1875,7 @@ export const MO_GATE = [
   { name: 'mo-section-danger', sketch: 'mo-section', state: () => ({ cat: 5, spage: 9 }),
     pose: { focus: MO_ID.OPT + 48 } },
   { name: 'mo-section-keystore', sketch: 'mo-section', state: () => ({ cat: 6 }), pose: { focus: MO_ID.OPT + 16 } },
+  { name: 'mo-section-saver', sketch: 'mo-section', state: () => ({ cat: 7, tileFocus: true }) },
   { name: 'mo-section-hosts', sketch: 'mo-section', state: () => ({ cat: 0 }) },
   { name: 'mo-section-hosts-few', sketch: 'mo-section',
     state: () => ({ cat: 0, hosts: PROFILES.slice(0, 5) }) },

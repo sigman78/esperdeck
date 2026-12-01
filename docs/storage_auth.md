@@ -431,8 +431,8 @@ the littlefs image never needs plaintext:
   out. One invariant: *deck unlocked ⇔ store unlocked*.
   - The non-skippable **DEVICE pad** (`// DEVICE` tag) stands at boot,
     at saver wake, and behind the menu's "Lock deck" panic button. No
-    Esc, no idle-cancel — either would be a bypass. Instead, the rain
-    saver falls over an idle pad for burn safety, and wake lands right
+    Esc, no idle-cancel — either would be a bypass. Instead, the
+    saver covers an idle pad for burn safety, and wake lands right
     back on the pad. Entering the code opens deck and store together.
     Both re-arm the moment the saver engages (a lifted deck is already
     cold) and at power-off.
@@ -479,7 +479,7 @@ the littlefs image never needs plaintext:
   1 / 3 / 5 / 10 / 30 min (`settings.ini` `[saver]`, default
   3). One knob
   on purpose: the saver engaging IS the auto-lock (it wipes the MK),
-  so the rain delay and the lock delay cannot drift apart.
+  so the saver delay and the lock delay cannot drift apart.
 - An empty or absent keystore turns the feature off, with zero
   behavior change.
 

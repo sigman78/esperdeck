@@ -80,4 +80,6 @@ const char *wifi_manager_get_gateway(void)
 }
 const char *wifi_manager_get_ssid(void) { return s_ssid; }
 int wifi_manager_get_rssi(void) { return s_state == WIFI_MGR_CONNECTED ? s_rssi : 0; }
-time_t wifi_manager_time(void) { return time(NULL); }   /* host clock */
+static bool s_clock = true;
+void wifi_manager_sim_set_clock(bool on) { s_clock = on; }
+time_t wifi_manager_time(void) { return s_clock ? time(NULL) : 0; }

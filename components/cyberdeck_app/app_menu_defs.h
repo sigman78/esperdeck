@@ -25,6 +25,7 @@ typedef enum {
     MS_FX_MOTION,  /* motion: wobble, wipe, collapse, static              */
     MS_SYSTEM,     /* font size, saver, edge scroll, clear host keys, factory reset */
     MS_KEYSTORE,   /* contextual: lock, set or change code, remove code   */
+    MS_SAVER,      /* one tile per saver: a tap ticks it                  */
     MS_COUNT
 } menu_screen_t;
 

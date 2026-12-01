@@ -485,6 +485,20 @@ static void drive_tick(uint64_t now)
                     bad, cyberdeck_app_debug_screen());
             exit(4);
         }
+    } else if (!strncmp(step, "saver:", 6)) {
+        if (!cyberdeck_app_debug_saver(step + 6, now)) {
+            fprintf(stderr, "drive: unknown saver '%s'\n", step + 6);
+            exit(6);
+        }
+    } else if (!strncmp(step, "expect-saver:", 13)) {
+        const char *got = cyberdeck_app_debug_saver_name();
+        if (strcmp(got, step + 13) != 0) {
+            fprintf(stderr, "drive: expected saver '%s', got '%s'\n",
+                    step + 13, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "clock:", 6)) {
+        wifi_manager_sim_set_clock(!strcmp(step + 6, "on"));
     } else if (!strncmp(step, "wifi:", 5)) {
         const char *to = step + 5;
         if      (!strcmp(to, "up"))   wifi_manager_sim_set(WIFI_MGR_CONNECTED);
