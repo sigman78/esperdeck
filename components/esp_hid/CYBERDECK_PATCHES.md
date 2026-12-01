@@ -2,7 +2,7 @@
 
 This is a copy of IDF v6.0.1's `components/esp_hid` (test_apps removed),
 with patches to `src/nimble_hidh.c`, `src/esp_hid_common.c` and `src/esp_hidh.c`. All
-patches are marked `CYBERDECK PATCH A..K` in the source.
+patches are marked `CYBERDECK PATCH A..L` in the source.
 
 Re-derived 2026-10-31 for the IDF 6.0.1 migration (docs/idf6-migration.md):
 the 5.5.2 to 6.0.1 upstream delta was tiny. `nimble_hidd.c` (unpatched by
@@ -37,6 +37,7 @@ or aborted the firmware.
 | I | **Open-failure path hardening** (2026-10-11, after a boot-loop on a late keyboard). `esp_hidh_dev_resources_free` indexed a NULL `report_maps` when discovery timed out after the service count was taken (the panic). Discovery callbacks wrote through `arg` into the opener's stack arrays with no bounds check, even after a timeout had unwound that frame; they now carry a generation token (`disc_begin`/`disc_end`) and the arrays are bounded (`HIDH_SVC_MAX`/`CHR_MAX`/`DSC_MAX`). `read_char`/`read_descr` left `*out` stale on failure, so the unconditional `free(rdata)` after a failed PnP read freed the device name a second time. `protocol_mode` and several empty read results leaked per open. A connect that completes after the opener gave up is now terminated instead of orphaned. `conn_id` starts at -1 (calloc's 0 is a live handle). |
 | J | **Report-map parser hardening** (`src/esp_hid_common.c`, host-tested in `tests/esp_hid`). The parser keeps file-static state; a failed parse left the step, collection depth and temp map behind, so the next descriptor started mid-collection, and a descriptor that completed no report (empty or truncated) dereferenced a NULL temp map. State now resets on entry and every exit, and bit counts saturate instead of overflowing `int`. Also: `esp_hidh_dev_version_get` had its existence check inverted, and `esp_ble_hidh_dev_report_read` leaked the read buffer. |
 | K | **Read-chunk allocation failure wakes the opener** (`nimble_on_read`). When `realloc()` failed mid-read the callback freed the buffer and returned `-1` without setting a status or calling `SEND_CB()`, so `read_char`/`read_descr` waited out the full GATT timeout and then returned the stale `0` status with a NULL buffer. It now sets `s_read_status = BLE_HS_ENOMEM`, releases the waiter, and still returns `-1` to abort the long read. Not host-tested: `nimble_on_read` needs NimBLE types (`ble_gatt_error`, `os_mbuf`) and `tests/esp_hid` has no stub layer for them. |
+| L | **Fast link for the whole open.** Upstream connects with NimBLE's default 30-50 ms interval and ignores the peer's connection-parameter requests, so NimBLE accepts them. Measured on a ProtoArc XK04: about 0.3 s in, the keyboard asks for 30 ms with slave latency 12, and the open (about 45 GATT round trips at roughly two connection events each) then takes 2.7-3.7 s. The open now connects at 7.5 ms and refuses any peer request until it is done (`BLE_ERR_CONN_PARMS`). It then applies the held request, so the idle link and the keyboard's battery use stay as the keyboard asked. A peer that asked nothing settles at 15 ms, the old steady state. The held request lives under a spinlock shared with the opener, so a request that lands as the open ends is applied, not lost. Not host-testable: it needs a live NimBLE link. |
 
 E–K have no upstream equivalent. They must be re-applied on top of
 whatever upstream ships, unless it has already fixed the same paths. The
@@ -96,7 +97,7 @@ above:
 
 - **Upstream already in 6.0.1:** A only. B, C and D are not; they first
   ship in v6.0.2. Our copies stay until then.
-- **Always ours:** E through K have no upstream equivalent recorded here
+- **Always ours:** E through L have no upstream equivalent recorded here
   and must be re-applied on top of whatever upstream ships, unless it has
   already fixed the same paths.
 
@@ -106,13 +107,13 @@ On the next SDK bump:
    version pin.
 2. On v6.0.2 or later, drop B and C. For D, upstream's variant is
    equivalent: drop ours (see the table footnote).
-3. Re-apply E through K, and check whether the waits in `nimble_hidh.c`
+3. Re-apply E through L, and check whether the waits in `nimble_hidh.c`
    are still `portMAX_DELAY` before trusting any upstream change there.
 
 **Retirement trigger:** delete this component on an IDF 6.x release that
 contains A through D (v6.0.2 and later, per the table) and has also fixed
-the paths E through K cover. This file records no upstream fixes for
-E through K, so they keep the copy alive until that is checked.
+the paths E through L cover. This file records no upstream fixes for
+E through L, so they keep the copy alive until that is checked.
 
 ## Is there a more "correct" way to fork/patch an IDF component?
 

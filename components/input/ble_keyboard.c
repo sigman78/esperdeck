@@ -283,6 +283,7 @@ void ble_keyboard_enter_pairing(void)
 void ble_keyboard_reconnect_start(void)
 {
     if (s_state == BLE_CONNECTED) return;
+    if (s_state == BLE_CONNECTING) return;   /* on_sync's scan already found it */
     if (s_registry_count == 0)   return;
     if (!s_nimble_synced)        return;   /* on_sync will start scan */
     ESP_LOGI(TAG, "Reconnect scan for %d known device(s)", s_registry_count);
@@ -767,18 +768,19 @@ static int sec_gap_event(struct ble_gap_event *event, void *arg)
                          d.role == BLE_GAP_ROLE_MASTER ? "master" : "slave",
                          event->connect.conn_handle);
 
-            /* Ask for a fast connection interval so the flurry of GATT
-             * discovery finishes well inside the supervision timeout. */
-            struct ble_gap_upd_params up = {
-                .itvl_min = 6, .itvl_max = 12, .latency = 0,
-                .supervision_timeout = 100,
-            };
-            ble_gap_update_params(event->connect.conn_handle, &up);
-
+            /* Connection parameters during setup belong to esp_hid PATCH L. */
             int rc = ble_gap_security_initiate(event->connect.conn_handle);
             ESP_LOGI(TAG, "initiating pairing (rc=%d)", rc);
         }
         break;
+
+    case BLE_GAP_EVENT_CONN_UPDATE: {
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0)
+            ESP_LOGI(TAG, "link params (status=%d): itvl=%u x1.25 ms lat=%u",
+                     event->conn_update.status, d.conn_itvl, d.conn_latency);
+        break;
+    }
 
     case BLE_GAP_EVENT_ENC_CHANGE:
         ESP_LOGI(TAG, "encryption change: status=%d", event->enc_change.status);
