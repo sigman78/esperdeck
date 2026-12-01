@@ -48,6 +48,19 @@ static int services_discovered;
  * conn_handle to look the dev up by, and the stock code dereferenced a
  * NULL `dev` there — a panic on any 30 s connect timeout. */
 static esp_hidh_dev_t * volatile s_opening_dev;   /* opener task <-> host task */
+
+/* CYBERDECK PATCH L: the link stays at 7.5 ms for the whole open; a peer's
+ * parameter request is refused then and applied once the open is done.
+ * See CYBERDECK_PATCHES.md. */
+static const struct ble_gap_conn_params s_open_conn_params = {
+    .scan_itvl = 0x0010, .scan_window = 0x0010,
+    .itvl_min = 6, .itvl_max = 6,          /* 7.5 ms */
+    .latency = 0, .supervision_timeout = 0x0100,
+    .min_ce_len = 0, .max_ce_len = 0,
+};
+static portMUX_TYPE s_peer_wish_mux = portMUX_INITIALIZER_UNLOCKED;
+static struct ble_gap_upd_params s_peer_wish;
+static bool s_peer_wish_set;
 static int chrs_discovered;
 static int dscs_discovered;
 static int status = 0;
@@ -1016,6 +1029,26 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
         break;
         return 0;
 
+    case BLE_GAP_EVENT_CONN_UPDATE_REQ:
+    case BLE_GAP_EVENT_L2CAP_UPDATE_REQ: {
+        /* PATCH L: refuse while the open runs; the opener applies it after. */
+        bool held = false;
+        taskENTER_CRITICAL(&s_peer_wish_mux);
+        esp_hidh_dev_t *od = s_opening_dev;
+        if (od && od->ble.conn_id == event->conn_update_req.conn_handle) {
+            s_peer_wish = *event->conn_update_req.peer_params;
+            s_peer_wish_set = true;
+            held = true;
+        }
+        taskEXIT_CRITICAL(&s_peer_wish_mux);
+        if (held) {
+            const struct ble_gap_upd_params *pp = event->conn_update_req.peer_params;
+            ESP_LOGI(TAG, "peer asks itvl %u..%u lat %u; held until the open completes",
+                     pp->itvl_min, pp->itvl_max, pp->latency);
+            return BLE_ERR_CONN_PARMS;
+        }
+        return 0;
+    }
     case BLE_GAP_EVENT_MTU:
         MODLOG_DFLT(INFO, "mtu update event; conn_handle=%d cid=%d mtu=%d\n",
                     event->mtu.conn_handle,
@@ -1171,8 +1204,12 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     /* PATCH F: start from a known semaphore state — see DRAIN_CB(). */
     DRAIN_CB();
 
+    taskENTER_CRITICAL(&s_peer_wish_mux);
+    s_peer_wish_set = false;
     s_opening_dev = dev;   /* CYBERDECK PATCH D/G — stays set for the whole open */
-    ret = ble_gap_connect(own_addr_type, &addr, 30000, NULL, esp_hidh_gattc_event_handler, NULL);
+    taskEXIT_CRITICAL(&s_peer_wish_mux);
+    ret = ble_gap_connect(own_addr_type, &addr, 30000, &s_open_conn_params,
+                          esp_hidh_gattc_event_handler, NULL);
     if (ret) {
         s_opening_dev = NULL;
         esp_hidh_dev_free_inner(dev);
@@ -1224,7 +1261,25 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
         goto abort_open;
     }
 
+    struct ble_gap_upd_params wish;
+    bool have_wish;
+    taskENTER_CRITICAL(&s_peer_wish_mux);
     s_opening_dev = NULL;
+    wish = s_peer_wish;
+    have_wish = s_peer_wish_set;
+    s_peer_wish_set = false;
+    taskEXIT_CRITICAL(&s_peer_wish_mux);
+    if (!have_wish) {
+        /* No request from the peer: settle at 15 ms, the pre-patch steady state. */
+        wish = (struct ble_gap_upd_params){
+            .itvl_min = 12, .itvl_max = 12, .latency = 0,
+            .supervision_timeout = 0x0100, .min_ce_len = 0, .max_ce_len = 0,
+        };
+    }
+    int urc = ble_gap_update_params((uint16_t)dev->ble.conn_id, &wish);
+    ESP_LOGI(TAG, "open done; %s params itvl %u..%u lat %u: rc=%d",
+             have_wish ? "applying the peer's held" : "settling at default",
+             wish.itvl_min, wish.itvl_max, wish.latency, urc);
     if (event_loop_handle) {
         esp_hidh_event_data_t p = {0};
         p.open.status = ESP_OK;
