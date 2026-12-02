@@ -80,6 +80,8 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
 - [`docs/crypto-stack.md`](docs/crypto-stack.md) — what the SSH client and
   the keystore need from crypto, and what is vendored, fetched and patched
   to deliver it.
+- [`docs/post-quantum.md`](docs/post-quantum.md) — note, not built: where
+  the deck stands on post-quantum crypto and the ML-KEM key-exchange port.
 - [`docs/host-messages.md`](docs/host-messages.md) — the terminal title
   and notifications a remote program can send: what is accepted, what is
   refused, and the staged plan.
