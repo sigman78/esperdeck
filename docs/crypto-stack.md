@@ -55,4 +55,5 @@ both Mbed TLS lines.
 
 Related: [idf6-migration.md](idf6-migration.md) for the move itself,
 [ssh-stack-options.md](ssh-stack-options.md) for the alternatives that were
-weighed, [storage_auth.md](storage_auth.md) for the keystore format.
+weighed, [storage_auth.md](storage_auth.md) for the keystore format,
+[post-quantum.md](post-quantum.md) for the post-quantum gap and plan.
