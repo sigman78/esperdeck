@@ -854,20 +854,6 @@ static const struct {
 };
 
 /* A percent as 8 cells in eighths of a cell. */
-static void mini_bar(int x, int y, int pct, uint8_t style)
-{
-    static const uint16_t EIGHTHS[7] = {
-        0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589,
-    };
-    const int fill = (pct * 64 * 2 + 100) / 200;
-    ui_pen(OVERLAY_COL_CYAN);
-    for (int i = 0; i < 8; i++) {
-        const int n = fill - i * 8;
-        const uint16_t cp = n >= 8 ? 0x2588 : n > 0 ? EIGHTHS[n - 1] : 0x2591;
-        ui_putch(x + i, y, cp, n > 0 ? style : UI_MUTED);
-    }
-}
-
 void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
 {
     const int mark = e->mark < (int)(sizeof MARKS / sizeof MARKS[0]) ? e->mark : UI_MARK_IDLE;
@@ -898,13 +884,109 @@ void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
     if (runs && e->progress >= 0) {
         char pct[8];
         snprintf(pct, sizeof pct, "%d %%", e->progress);
-        mini_bar(rx, r.y, e->progress, mark == UI_MARK_HOLD ? UI_MUTED : UI_TEXT);
         ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(rx + 9, r.y, 5, 1), pct, UI_TEXT, UI_MUTED, UI_RIGHT);
+        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), pct, UI_TEXT, UI_MUTED,
+                 UI_RIGHT);
+        const int n = (e->progress * r.w * 2 + 100) / 200;
+        ui_pen(mark == UI_MARK_HOLD ? OVERLAY_COL_DEFAULT : OVERLAY_COL_CYAN);
+        if (n > 0) ui_tint(r.x, r.y, n, 1, UI_WELL);
     } else {
         ui_pen(OVERLAY_COL_DEFAULT);
         ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), str(e->right), UI_TEXT,
                  UI_MUTED, UI_RIGHT);
+    }
+    ui_pen(OVERLAY_COL_DEFAULT);
+}
+
+/* The island's strings: the percent, "app: text", and "+N". */
+typedef struct {
+    char pct[8], text[256], tail[12];
+} island_strs_t;
+
+static int island_mark(const ui_island_t *s)
+{
+    return s->mark < (int)(sizeof MARKS / sizeof MARKS[0]) ? s->mark
+                                                            : UI_MARK_IDLE;
+}
+
+static void island_strs(const ui_island_t *s, island_strs_t *o)
+{
+    const int mark = island_mark(s);
+    o->pct[0] = o->tail[0] = '\0';
+    if ((mark == UI_MARK_RUN || mark == UI_MARK_HOLD) && s->progress >= 0)
+        snprintf(o->pct, sizeof o->pct, "%d%%", s->progress);
+    if (has(s->app) && has(s->text))
+        snprintf(o->text, sizeof o->text, "%s: %s", s->app, s->text);
+    else
+        snprintf(o->text, sizeof o->text, "%s", has(s->app) ? s->app : str(s->text));
+    if (s->more) snprintf(o->tail, sizeof o->tail, "+%d", s->more);
+}
+
+int ui_island_w(const ui_island_t *s)
+{
+    island_strs_t o;
+    island_strs(s, &o);
+    const int prefix = 3 + ui_len(MARKS[island_mark(s)].label)
+                     + (o.pct[0] ? 1 + ui_len(o.pct) : 0);
+    const int tail = (o.tail[0] ? 2 + ui_len(o.tail) : 0) + 1;
+    return prefix + (o.text[0] ? 3 + ui_len(o.text) : 0) + tail;
+}
+
+/* Text at *cx, cut at @p end; *cx moves past it. */
+static void island_put(int *cx, int end, int y, const char *s, uint8_t pen,
+                       uint8_t style)
+{
+    const int len = ui_len(s), room = end - *cx, n = len < room ? len : room;
+    if (n <= 0) return;
+    ui_pen(pen);
+    ui_text(ui_rect(*cx, y, n, 1), s, style, UI_LEFT);
+    *cx += n;
+}
+
+void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame)
+{
+    const int mark = island_mark(s);
+    island_strs_t o;
+    island_strs(s, &o);
+    const uint8_t pen = MARKS[mark].pen;
+    const int end = x + w - 1;
+    ui_pen(OVERLAY_COL_DEFAULT);
+    ui_fill(x, y, w, 1, UI_PANEL);
+    int cx = x + 1;
+    ui_pen(pen);
+    if (cx < end)
+        ui_putch(cx, y, mark == UI_MARK_SPIN ? spinner_glyph(frame) : MARKS[mark].cp,
+                 UI_PANEL | UI_BOLD);
+    cx += 2;
+    island_put(&cx, end, y, MARKS[mark].label, pen, UI_PANEL | UI_BOLD);
+    if (o.pct[0]) {
+        cx++;
+        island_put(&cx, end, y, o.pct, pen, UI_PANEL | UI_BOLD);
+    }
+    const int tl = ui_len(o.tail);
+    const int room = end - cx - 3 - (o.tail[0] ? 2 + tl : 0);
+    if (o.text[0] && room > 0) {
+        cx++;
+        ui_pen(OVERLAY_COL_DEFAULT);
+        ui_putch(cx++, y, 0x2502, UI_PANEL_MUTED);
+        cx++;
+        const int len = ui_len(o.text), n = len < room ? len : room;
+        const int al = has(s->app) ? ui_len(s->app) : 0;
+        if (al && n > al) {
+            island_put(&cx, end, y, s->app, OVERLAY_COL_CYAN, UI_PANEL);
+            ui_pen(OVERLAY_COL_DEFAULT);
+            ui_text(ui_rect(cx, y, n - al, 1), o.text + strlen(s->app), UI_PANEL,
+                    UI_LEFT);
+            cx += n - al;
+        } else {
+            ui_pen(al ? OVERLAY_COL_CYAN : OVERLAY_COL_DEFAULT);
+            ui_text(ui_rect(cx, y, n, 1), o.text, UI_PANEL, UI_LEFT);
+            cx += n;
+        }
+    }
+    if (o.tail[0] && end - cx >= 2 + tl) {
+        cx = end - tl;
+        island_put(&cx, end, y, o.tail, OVERLAY_COL_DEFAULT, UI_PANEL_MUTED);
     }
     ui_pen(OVERLAY_COL_DEFAULT);
 }

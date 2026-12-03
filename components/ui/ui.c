@@ -210,6 +210,18 @@ void ui_fill(int col, int row, int w, int h, uint8_t attrs)
             ui_putch(col + c, row + r, ' ', attrs);
 }
 
+void ui_tint(int col, int row, int w, int h, uint8_t style)
+{
+    if (!s_draw) return;
+    for (int r = row; r < row + h; r++)
+        for (int c = col; c < col + w; c++) {
+            if (c < 0 || c >= s_cols || r < 0 || r >= s_rows) continue;
+            const display_overlay_cell_t *d = &s_draw[r * s_cols + c];
+            const uint8_t bold = (d->attrs & OVERLAY_ATTR_BOLD) ? UI_BOLD : 0;
+            ui_putch(c, r, d->cp ? d->cp : ' ', (uint8_t)(style | bold));
+        }
+}
+
 int ui_chip(int col, int row, uint16_t left_cp, const char *text,
             uint16_t right_cp, uint8_t style)
 {

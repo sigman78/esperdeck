@@ -533,6 +533,14 @@ static void drive_tick(uint64_t now)
                     "percent,more), got '%s'\n", step + 14, got);
             exit(3);
         }
+    } else if (!strncmp(step, "expect-island:", 14)) {
+        char got[48];
+        cyberdeck_app_debug_island(got, sizeof got);
+        if (strcmp(got, step + 14) != 0) {
+            fprintf(stderr, "drive: expected island '%s', got '%s'\n",
+                    step + 14, got);
+            exit(3);
+        }
     } else if (!strncmp(step, "expect-bar:", 11)) {
         char got[48];
         cyberdeck_app_debug_bar(got, sizeof got);

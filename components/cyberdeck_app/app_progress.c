@@ -1,14 +1,16 @@
 /*
- * app_progress.c - the progress bar along the top edge: program status
- * from the terminal, through the pbar policy, to the display. Design:
- * docs/program-status.md.
+ * app_progress.c - program status over the terminal: the progress bar
+ * along the top edge (pbar policy) and the island (island policy).
+ * Design: docs/program-status.md.
  */
 
 #include "app_internal.h"
 #include "app_screens.h"
 #include "cyberdeck_ui.h"
 #include "display.h"
+#include "island.h"
 #include "pbar.h"
+#include "ui_part.h"
 #include "vterm.h"
 
 #include <stdio.h>
@@ -27,6 +29,8 @@ static struct {
     pstatus_record_t top;        /* most urgent record worth showing */
     pbar_view_t      view;       /* what the bar shows now */
     display_bar_t    shown;      /* what the display was last given */
+    island_t         isl;
+    uint32_t         isl_frame;  /* anim frame of the last island step */
 } s_pg;
 
 void progress_cfg_get(app_status_cfg_t *c) { *c = s_pg.cfg; }
@@ -40,7 +44,9 @@ void progress_cfg_set(const app_status_cfg_t *c)
 void progress_init(void)
 {
     s_pg.cfg = (app_status_cfg_t){ .bar = true, .wait = APP_SHOW_STAY,
-                                   .result = APP_SHOW_BRIEF };
+                                   .result = APP_SHOW_BRIEF,
+                                   .line = ISLAND_WORKING };
+    island_init(&s_pg.isl);
     storage_kv_load(cyberdeck_settings_ini, app_status_section,
                     app_status_fields, &s_pg.cfg);
 }
@@ -89,6 +95,80 @@ static display_bar_t bar_of(const pbar_view_t *v)
     return b;
 }
 
+static ui_island_t island_of(const pstatus_record_t *r, int more)
+{
+    return (ui_island_t){ .mark = (uint8_t)pbar_mark(r),
+                          .progress = r->progress, .app = r->app,
+                          .text = r->title[0] ? r->title : r->msg,
+                          .more = more };
+}
+
+/* One step per animation frame: the width eases a cell or more a frame. */
+static void island_tick(uint64_t now, bool front)
+{
+    if (app.anim_frame == s_pg.isl_frame && s_pg.isl.show == front) return;
+    s_pg.isl_frame = app.anim_frame;
+    const ui_island_t u = island_of(&s_pg.top, s_pg.count - 1);
+    int cx = 0, cy = 0;
+    const bool cur = display_cursor_at(&cx, &cy);
+    const island_in_t in = {
+        .top = front && s_pg.have ? &s_pg.top : NULL,
+        .full_w = ui_island_w(&u), .mode = s_pg.cfg.line,
+        .toast = now < app.toast_until && app.toast[0],
+        .cols = ui_cols(), .cursor = cur, .cur_x = cx, .cur_y = cy, .now = now,
+    };
+    island_step(&s_pg.isl, &in);
+}
+
+bool progress_island_on(void) { return s_pg.isl.show; }
+
+static uint32_t fnv_str(uint32_t h, const char *s)
+{
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return (h ^ 0xFFu) * 16777619u;
+}
+
+/* A hash of what the island draws: an identical report redraws nothing. */
+uint32_t progress_island_sig(void)
+{
+    if (!s_pg.isl.show) return 0;
+    const pstatus_record_t *r = &s_pg.top;
+    uint32_t h = 2166136261u;
+    const uint32_t v[] = { (uint32_t)s_pg.isl.x, (uint32_t)s_pg.isl.w,
+                           pbar_mark(r), (uint32_t)r->progress,
+                           (uint32_t)s_pg.count,
+                           pbar_mark(r) == PBAR_MARK_SPIN ? app.anim_frame : 0 };
+    for (size_t i = 0; i < sizeof v / sizeof v[0]; i++)
+        h = (h ^ v[i]) * 16777619u;
+    h = fnv_str(h, r->app);
+    h = fnv_str(h, r->title[0] ? r->title : r->msg);
+    return h | 1u;
+}
+
+void progress_island_draw(void)
+{
+    if (!s_pg.isl.show) return;
+    const ui_island_t u = island_of(&s_pg.top, s_pg.count - 1);
+    ui_island(s_pg.isl.x, 0, s_pg.isl.w, &u, app.anim_frame);
+}
+
+bool progress_island_hit(int col, int row)
+{
+    return s_pg.isl.show && row == 0 && col >= s_pg.isl.x &&
+           col < s_pg.isl.x + s_pg.isl.w;
+}
+
+void progress_island_tap(void)
+{
+    if (!s_pg.isl.show) return;
+    const pstatus_record_t *r = &s_pg.top;
+    if (r->state == PSTATUS_DONE || r->state == PSTATUS_ERROR)
+        vterm_status_drop(r->id);
+    else
+        island_dismiss(&s_pg.isl, r);
+    s_pg.isl.show = false;
+}
+
 void progress_tick(uint64_t now)
 {
     const uint32_t gen = vterm_status_gen();
@@ -110,6 +190,7 @@ void progress_tick(uint64_t now)
         s_pg.shown = b;
         display_bar_set(&b);
     }
+    island_tick(now, nav_current() == SCR_SESSION);
 }
 
 void progress_key(uint64_t now)
@@ -118,6 +199,12 @@ void progress_key(uint64_t now)
 }
 
 #ifdef BUILD_SIMULATOR
+void cyberdeck_app_debug_island(char *buf, size_t sz)
+{
+    if (!s_pg.isl.show) snprintf(buf, sz, "off");
+    else snprintf(buf, sz, "%s,%d", island_slot_name(s_pg.isl.slot), s_pg.isl.w);
+}
+
 void cyberdeck_app_debug_bar(char *buf, size_t sz)
 {
     const pbar_view_t *v = &s_pg.view;

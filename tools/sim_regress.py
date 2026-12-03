@@ -961,6 +961,62 @@ SCENARIOS = {
         "|drag:700,10,700,140|wait:300|expect-stack:session,status"
         "|key:esc|wait:300|expect-stack:session|expect-no-text:cardup"
         "|quit",
+    # The island: top centre. A tap on live work hides it until the
+    # record changes; the percent is no change.
+    "island-tap":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=working:id=j:progress=40:app=rsync\\a"
+        "|wait:300|expect-island:centre,19"
+        "|expect-text:RUN 40%|expect-text:rsync|tap:400,10|wait:300"
+        "|expect-island:off|expect-status:working,40,0"
+        "|feed:\\e]7501;state=working:id=j:progress=50:app=rsync\\a"
+        "|wait:300|expect-island:off"
+        "|feed:\\e]7501;state=working:id=j:app=rsync:msg=bW9yZQ==\\a"
+        "|wait:300|expect-island:centre,21|quit",
+    # A tap on a result sees it: the record goes.
+    "island-done":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=done:app=make\\a|wait:300"
+        "|expect-text:DONE|expect-text:make|tap:400,10|wait:300"
+        "|expect-island:off|expect-status:none|quit",
+    # A long press on the island opens the status page, not the menu.
+    "island-long":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=blocked:kind=permission:app=agent\\a|wait:300"
+        "|expect-text:ALLOW|hold:400,10|wait:300"
+        "|expect-stack:session,status|quit",
+    # The cursor on a covered cell moves the island aside. It tries the
+    # centre again 2 s later.
+    "island-dodge":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=working:app=rsync:msg=c3luYw==:progress=40\\a"
+        "|feed:\\e[5;1H|wait:300|expect-island:centre,25"
+        "|feed:\\e[1;40H|wait:300|expect-island:right,25"
+        "|feed:\\e[5;1H|wait:600|expect-island:right,25|wait:2000"
+        "|expect-island:centre,25|quit",
+    # A card goes under the island; a tap on the card still takes it.
+    "island-card":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=working:app=rsync:msg=c3luYw==:progress=40\\a"
+        "|feed:\\e]9;cardup\\a|wait:600|expect-text:RUN 40%"
+        "|expect-text:cardup|expect-island:centre,25|quit",
+    # Top line Off: nothing shows; Always shows an idle record too.
+    "island-off":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=working:app=rsync\\a|wait:300"
+        "|expect-island:off|quit",
+    # Top line Off picked on the page: saved, and the island stays down.
+    "island-line-pick":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|key:f12|wait:300"
+        "|key:enter|wait:300|expect-stack:session,menu,status"
+        "|key:down|key:down|key:enter|wait:300|key:esc|wait:300"
+        "|key:esc|wait:300|expect-stack:session"
+        "|feed:\\e]7501;state=working:app=rsync\\a|wait:300"
+        "|expect-island:off|expect-bar:run,moving|quit",
+    "island-always":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=idle:app=shell\\a|wait:300"
+        "|expect-text:IDLE|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).
@@ -1046,6 +1102,8 @@ FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
 FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
 FIXTURE_FILES["status-old-ini"] = {"settings.ini": "[status]\nbar=1\n"}
+FIXTURE_FILES["island-off"] = {"settings.ini": "[status]\nline=0\n"}
+FIXTURE_FILES["island-always"] = {"settings.ini": "[status]\nline=2\n"}
 FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
 FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
@@ -1060,6 +1118,7 @@ FIXTURE_WROTE = {
     "pbar-setting": ("status", "bar=0"),
     "status-setting": ("status", "result=2"),
     "status-wait-silent": ("status", "wait=2"),
+    "island-line-pick": ("status", "line=0"),
 }
 
 

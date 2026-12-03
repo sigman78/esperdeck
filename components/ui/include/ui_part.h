@@ -366,15 +366,36 @@ typedef struct {
     const char *app, *title, *msg, *right;
 } ui_prog_t;
 
-#define UI_PROG_RIGHT_W 14  /* cells of the right column */
+#define UI_PROG_RIGHT_W 6   /* cells of the right column */
 
 /** A row of the status page in the one-row rect @p r. Its indent
  *  shows the depth. The prefix comes first, in its state colour. Then the
- *  remote's app (label hue), title (bold) and msg. At the right: a bar
- *  and the percent while it runs with one, else @p e->right. @p frame
+ *  remote's app (label hue), title (bold) and msg. At the right: the
+ *  percent while it runs with one, else @p e->right.
+ *
+ *  The percent also fills the row's background from the left: the cyan
+ *  well, the neutral well while paused. @p frame
  *  turns the spinner. Text that does not fit ends in an ellipsis. Not
  *  a touch target. */
 void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame);
+
+/* The island: the most urgent record, one row at the top. text is the
+ * title, else the message. more counts the other records. */
+typedef struct {
+    uint8_t     mark;        /* ui_mark_t */
+    int8_t      progress;    /* -1 = none */
+    const char *app, *text;
+    int         more;
+} ui_island_t;
+
+/** Cells the island needs to show all of @p s. */
+int ui_island_w(const ui_island_t *s);
+
+/** The island at @p x, @p y, @p w cells wide: a one-row panel. The
+ *  deck's prefix comes first, in its state colour. A thin rule, then the
+ *  remote's app (label hue) and text, cut to fit. "+N" ends it. A
+ *  narrow island (still growing) cuts from the right. */
+void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame);
 
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */

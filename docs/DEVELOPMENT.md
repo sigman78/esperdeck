@@ -131,7 +131,11 @@ Host-compiled Unity suites (no ESP-IDF required) live under
 - **`pstatus`** — the program status store: the OSC (Operating System
   Command) 7501 grammar and
   base64 text, refusals, record ids and subtree clears, OSC 9;4 mapping,
-  lifetimes, the generation counter, hold times and tree order
+  lifetimes, the generation counter, hold times, tree order and the
+  drop of one record
+- **`island`** — when and where the status island shows: modes, the
+  toast, dismissal until the record changes, the width cap and easing,
+  and the cursor dodge with its 2 s return
 - **`pbar`** — what the progress bar shows for a status record: tone,
   fill, the moving segment; and the prefix the status page shows
 - **`notif`** — the shell's policy for notifications from the remote
@@ -235,6 +239,8 @@ cmake --build build-sim
   means no record.
   `expect-bar:off|TONE,PERMILLE|TONE,moving` checks the progress bar the
   shell last set (`run`, `pause`, `wait`, `fail`, `done`).
+  `expect-island:off|SLOT,WIDTH` checks the status island (`centre`,
+  `right`, `left`; width in cells).
   `session:up` opens a session to the first host with no transport, so
   a script reaches the session screen without a server; `session:drop`
   drops it. A step holds 63 characters at most. `FIXTURE_FILES` in

@@ -612,6 +612,19 @@ void test_tree_order_keeps_subtrees_together(void)
         TEST_ASSERT_EQUAL_STRING(want[i], pstatus_at(&S, order[i])->id);
 }
 
+void test_drop_removes_one_record(void)
+{
+    rep("state=done:id=a");
+    rep("state=done:id=a/b");
+    const uint32_t g = pstatus_gen(&S);
+    pstatus_drop(&S, "a");
+    TEST_ASSERT_EQUAL_INT(1, pstatus_count(&S));
+    TEST_ASSERT_EQUAL_STRING("a/b", pstatus_at(&S, 0)->id);
+    TEST_ASSERT_NOT_EQUAL(g, pstatus_gen(&S));
+    pstatus_drop(&S, "missing");
+    TEST_ASSERT_EQUAL_INT(1, pstatus_count(&S));
+}
+
 void test_depth_counts_segments(void)
 {
     TEST_ASSERT_EQUAL_INT(0, pstatus_depth(""));
@@ -668,6 +681,7 @@ int main(void)
     RUN_TEST(test_fresh_top_stay_never_ages);
     RUN_TEST(test_clear_results_keeps_live_records);
     RUN_TEST(test_tree_order_keeps_subtrees_together);
+    RUN_TEST(test_drop_removes_one_record);
     RUN_TEST(test_depth_counts_segments);
     return UNITY_END();
 }

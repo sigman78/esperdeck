@@ -1767,27 +1767,14 @@ function moStatusMark(r, frame) {
   return { cp: G.LED_OFF, label: 'IDLE', pen: C.DEFAULT };
 }
 
-// A percent as an 8-cell bar in eighths, then the number.
-const MO_EIGHTHS = [0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589];
-function moMiniBar(ui, x, y, pct, pen, style) {
-  const w = 8, fill = Math.round(pct * w * 8 / 100);
-  ui.pen(pen);
-  for (let i = 0; i < w; i++) {
-    const n = fill - i * 8;
-    const cp = n >= 8 ? G.BLOCK : n > 0 ? MO_EIGHTHS[n - 1] : G.SHADE1;
-    ui.putch(x + i, y, cp, n > 0 ? style : S.MUTED);
-  }
-}
-
-// The right end of a row: a bar and the percent while it runs, else the
-// age. rw is the right column's width, the same for every row.
-const MO_STATUS_RW = 14;
+// The right end of a row: the percent while it runs, else the age. rw
+// is the right column's width, the same for every row.
+const MO_STATUS_RW = 6;
 function moStatusRight(ui, r, e) {
   const x = r.x + r.w - 1 - MO_STATUS_RW;
   if (e.state === 'working' && e.progress >= 0) {
-    moMiniBar(ui, x, r.y, e.progress, C.CYAN, e.paused ? S.MUTED : S.TEXT);
     ui.pen(C.DEFAULT);
-    moUnits(ui, rect(x + 9, r.y, 5, 1), `${e.progress} %`, S.TEXT, S.MUTED, RIGHT);
+    moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), `${e.progress} %`, S.TEXT, S.MUTED, RIGHT);
   } else {
     ui.pen(C.DEFAULT);
     moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), moSpan(e.age), S.TEXT, S.MUTED, RIGHT);
@@ -1818,20 +1805,37 @@ function moStatusRow(ui, r, e, frame) {
   put(e.title, C.DEFAULT, S.TEXT | BOLD);
   put(e.msg, C.DEFAULT, S.TEXT);
   moStatusRight(ui, r, e);
+  moStatusFill(ui, r, e);
   ui.pen(C.DEFAULT);
 }
 
-// The presentation controls under the tree: a two-column form. Needs you
-// and Result take Stay / Brief / Silent; the bar is a switch.
+// Progress is the row's own background: from the left edge, the done
+// share of the row in the cyan well; a paused record in the neutral well.
+// Text over it takes the fill's ink.
+function moStatusFill(ui, r, e) {
+  if (e.state !== 'working' || !(e.progress >= 0)) return;
+  const n = Math.round(e.progress * r.w / 100);
+  if (n <= 0) return;
+  ui.pen(e.paused ? C.DEFAULT : C.CYAN);
+  ui.tint(rect(r.x, r.y, n, 1), S.WELL);
+}
+
+// The presentation controls under the tree: a form of three rows. Needs
+// you and Result take Stay / Brief / Silent; the bar is a switch beside
+// Needs you. Top line picks when the island shows.
 const MO_SHOW = ['Stay', 'Brief', 'Silent'];
+const MO_LINE = ['Off', 'Working', 'Always'];
 function moStatusControls(ui, st, body) {
   const g = moFormCols(body, moCapW('Needs you'), moCapW('Bar'));
-  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true });
+  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true, line: 1 });
+  const wide = body.x + body.w - g.x1;
   let y = moFormRow(ui, body, g, 0, 'Needs you', 'Bar');
   moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, MO_SHOW, opt.wait, (i) => { opt.wait = i; });
   moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 8, opt.bar, {}, { tap: () => { opt.bar = !opt.bar; } });
   y = moFormRow(ui, body, g, 1, 'Result');
-  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
+  moChips(ui, rect(g.x1, y, wide, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
+  y = moFormRow(ui, body, g, 2, 'Top line');
+  moChips(ui, rect(g.x1, y, wide, 3), MO_ID.OPT + 12, MO_LINE, opt.line, (i) => { opt.line = i; });
 }
 
 // The status page: the record tree, paged, with the controls below it.
@@ -1840,7 +1844,7 @@ function moStatusControls(ui, st, body) {
 function moStatus(ui, app) {
   const st = app.state, pg = moPage(ui), body = pg.body;
   const all = moStatusRecs(st);
-  const ctl = cutBottom(body, 6);
+  const ctl = cutBottom(body, 9);
   cutBottom(body, 1);
   const rail = cutRight(body, 1);
   cutRight(body, 1);
@@ -1917,6 +1921,102 @@ function moSheet(ui, app) {
     ui.pen(C.DEFAULT);
     moUnits(ui, rect(x + lw, y, cw - 2 - lw, 1), v, S.TEXT, S.MUTED);
   });
+}
+
+// ---- The island: the status line at the top (docs/program-status.md) ----
+
+// The island's text: the app, then the title, else the message.
+const moIslandText = (e) => {
+  const rest = e.title || e.msg || '';
+  return e.app && rest ? `${e.app}: ${rest}` : e.app || rest;
+};
+const moIslandPct = (e) => (e.state === 'working' && e.progress >= 0 ? `${e.progress}%` : '');
+
+// Cells the island needs to show all of record e, with `more` others.
+function moIslandW(e, more) {
+  const m = moStatusMark(e, 0), pct = moIslandPct(e), text = moIslandText(e);
+  const prefix = 3 + moLen(m.label) + (pct ? 1 + moLen(pct) : 0);
+  const tail = (more ? 2 + moLen(`+${more}`) : 0) + 1;
+  return prefix + (text ? 3 + moLen(text) : 0) + tail;
+}
+
+// The island at x, y, w cells wide: a one-row panel. The deck's prefix in
+// the state colour, a thin rule, then the remote's text, cut to fit. A
+// count of the other records ends it. A narrow island (still growing)
+// cuts from the right. Returns its rect, the touch target.
+function moIsland(ui, x, y, w, e, more, frame) {
+  const m = moStatusMark(e, frame), pct = moIslandPct(e), text = moIslandText(e);
+  const end = x + w - 1;
+  ui.pen(C.DEFAULT);
+  ui.fill(rect(x, y, w, 1), ' ', S.PANEL);
+  let cx = x + 1;
+  const put = (s, pen, style) => {
+    const n = Math.min(moLen(s), end - cx);
+    if (n <= 0) return;
+    ui.pen(pen);
+    ui.text(rect(cx, y, n, 1), s, style, LEFT);
+    cx += n;
+  };
+  ui.pen(m.pen);
+  if (cx < end) ui.putch(cx, y, m.cp, S.PANEL | BOLD);
+  cx += 2;
+  put(m.label, m.pen, S.PANEL | BOLD);
+  if (pct) { cx++; put(pct, m.pen, S.PANEL | BOLD); }
+  const tail = more ? `+${more}` : '';
+  const room = end - cx - 3 - (tail ? 2 + moLen(tail) : 0);
+  if (text && room > 0) {
+    cx++;
+    put(String.fromCodePoint(G.BOX_V), C.DEFAULT, S.PANEL_MUTED);
+    cx++;
+    const n = Math.min(moLen(text), room);
+    const app = e.app && text.startsWith(e.app) ? e.app : '';
+    if (app && n > moLen(app)) {
+      put(app, MO_LABEL, S.PANEL);
+      const rest = Array.from(text).slice(moLen(app)).join('');
+      ui.pen(C.DEFAULT);
+      ui.text(rect(cx, y, n - moLen(app), 1), rest, S.PANEL, LEFT);
+      cx += n - moLen(app);
+    } else {
+      ui.pen(app ? MO_LABEL : C.DEFAULT);
+      ui.text(rect(cx, y, n, 1), text, S.PANEL, LEFT);
+      cx += n;
+    }
+  }
+  if (tail && end - cx >= 2 + moLen(tail)) {
+    cx = end - moLen(tail);
+    put(tail, C.DEFAULT, S.PANEL_MUTED);
+  }
+  ui.pen(C.DEFAULT);
+  return rect(x, y, w, 1);
+}
+
+// Where the island sits: top centre, or aside, right or left.
+function moIslandX(slot, w, cols) {
+  if (slot === 'right') return cols - 1 - w;
+  if (slot === 'left') return 0;
+  return (cols - w) >> 1;
+}
+
+const MO_ISLANDS = {
+  run: { rec: { state: 'working', progress: 40, app: 'rsync', msg: 'photos/2026 → nas' }, more: 0 },
+  allow: { rec: { state: 'blocked', kind: 'permission', app: 'claude-code', msg: 'Run `make flash`?' }, more: 2 },
+  done: { rec: { state: 'done', app: 'terraform' }, more: 0 },
+  spin: { rec: { state: 'working', progress: -1, app: 'cargo',
+    title: 'build --release --target xtensa-esp32s3-espidf --features full' }, more: 1 },
+  fail: { rec: { state: 'error', app: 'make', msg: 'link failed: 3 undefined symbols' }, more: 0 },
+};
+
+// The session with the island. st.island names a record above; st.slot
+// is centre, right or left; st.w a width while it grows (default: the
+// whole island, capped at half the screen); st.card puts a notification
+// card under it.
+function moIslandScreen(ui, app) {
+  const st = app.state, d = MO_ISLANDS[st.island || 'run'];
+  ui.term(TERM_LINES, MO_TERM_FG, 0);
+  const cap = ui.cols >> 1;
+  const w = Math.min(st.w || moIslandW(d.rec, d.more), cap);
+  moIsland(ui, moIslandX(st.slot, w, ui.cols), 0, w, d.rec, d.more, ui.frameNo);
+  if (st.card) moCard(ui, rect(0, 1, ui.cols - 1, ui.rows - 1), MO_CARDS.build, {});
 }
 
 // Block, box and mark glyphs the look draws with, at this font. Each
@@ -2072,6 +2172,15 @@ export const MO_GATE = [
   { name: 'mo-menu', sketch: 'mo-menu', pose: { focus: MO_ID.BTN } },
   { name: 'mo-menu-empty', sketch: 'mo-menu', state: () => ({ title: '', unread: 0, count: 0, list: 'none' }) },
   { name: 'mo-menu-long', sketch: 'mo-menu', state: () => ({ title: MO_LONG_TITLE }) },
+  { name: 'mo-island', sketch: 'mo-island' },
+  { name: 'mo-island-allow', sketch: 'mo-island', state: () => ({ island: 'allow' }) },
+  { name: 'mo-island-done', sketch: 'mo-island', state: () => ({ island: 'done' }) },
+  { name: 'mo-island-spin', sketch: 'mo-island', state: () => ({ island: 'spin' }) },
+  { name: 'mo-island-fail', sketch: 'mo-island', state: () => ({ island: 'fail' }) },
+  { name: 'mo-island-right', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'right' }) },
+  { name: 'mo-island-left', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'left' }) },
+  { name: 'mo-island-grow', sketch: 'mo-island', state: () => ({ w: 9 }) },
+  { name: 'mo-island-card', sketch: 'mo-island', state: () => ({ island: 'allow', card: true }) },
   { name: 'mo-status', sketch: 'mo-status' },
   { name: 'mo-status-calm', sketch: 'mo-status', state: () => ({ cleared: true }) },
   { name: 'mo-status-long', sketch: 'mo-status', state: () => ({ list: 'long' }) },
@@ -2130,6 +2239,7 @@ export const MO_SKETCHES = [
   { name: 'mo-card', title: 'Notification card', theme: 'slate', draw: moCardScreen },
   { name: 'mo-notes', title: 'Notification history', theme: 'slate', draw: moNotes },
   { name: 'mo-status', title: 'Program status page', theme: 'slate', draw: moStatus },
+  { name: 'mo-island', title: 'Status island over the session', theme: 'slate', draw: moIslandScreen },
   { name: 'mo-glyphs', title: 'Block, box and mark glyphs', theme: 'slate', draw: moGlyphs },
   { name: 'mo-parts', title: 'Parts in every state', theme: 'slate', draw: moParts },
 ];

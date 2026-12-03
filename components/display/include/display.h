@@ -187,6 +187,9 @@ void display_cursor_gate(bool open);
  *  It ignores the blink phase and overlay cells. */
 bool display_cursor_shown(void);
 
+/** The cursor's cell into @p x, @p y. Returns display_cursor_shown(). */
+bool display_cursor_at(int *x, int *y);
+
 /**
  * Drain (read, do not reset) the render-ISR per-chunk cycle bench.
  * avg_cycles/max_cycles cover the samples since the last reset; chunks is
