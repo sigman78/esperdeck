@@ -158,7 +158,7 @@ The look, in the order the eye reads it:
   while paused.
 - **Trail.** Behind the head the brightness falls off as the square of
   the distance, and the colour slides from the full to the dim tone.
-  The trail is 56 px at rest and stretches with speed, up to 320 px, as
+  The trail is 96 px at rest and stretches with speed, up to 480 px, as
   a streak does.
 - **Floor.** Past the trail, the filled part stays at about a quarter
   of the dim tone, so the width still reads as the percent at 90%.
@@ -174,14 +174,14 @@ The motion eases in and out everywhere:
 
 - **A new percent.** The head follows it through two critically damped
   springs in a row. From rest it starts slow, zips through the middle
-  and lands softly: a jump across the panel peaks at about 3,500 px/s
-  after 0.1 s, is within a few pixels by 0.6 s and at rest by 0.85 s. A percent that moves while
+  and lands softly: a jump across the panel peaks at about 2,800 px/s
+  after 0.17 s, is within a few pixels by 0.75 s and at rest by 1.05 s. A percent that moves while
   the head is still on the way bends the motion instead of restarting
   it, so a job reporting every 100 ms does not stutter. It never passes
   the target, also when the percent goes down.
 - **No percent.** The comet starts off the left edge and runs, on a
-  smootherstep curve, until its tail has left the right edge: 1.1 s.
-  Then 0.3 s dark, and again.
+  smootherstep curve, until its tail has left the right edge: 1.5 s.
+  Then 0.35 s dark, and again.
 - **A percent arrives mid-sweep.** A head short of the new fill springs
   on with its speed. A head past it is dropped, and the fill grows from
   the left.

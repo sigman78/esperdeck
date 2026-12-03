@@ -54,7 +54,7 @@ void test_seek_jump_eases_in_and_out_without_overshoot(void)
     TEST_ASSERT_LESS_THAN_INT(peak / 2, first);
     TEST_ASSERT_GREATER_THAN_INT(0, peak_at);
     TEST_ASSERT_GREATER_THAN_INT(2500, peak);         /* px/s: it zips */
-    TEST_ASSERT_TRUE(settled >= 0 && settled * DT <= 600);
+    TEST_ASSERT_TRUE(settled >= 0 && settled * DT <= 800);
     TEST_ASSERT_EQUAL_INT32(W << 8, M.x);
     TEST_ASSERT_EQUAL_INT32(0, M.v);
 }
@@ -243,7 +243,7 @@ void test_seek_at_the_sims_frame(void)
         TEST_ASSERT_LESS_OR_EQUAL_INT32(W << 8, M.x);
         if (M.v == 0 && M.x == W << 8) rest = f;
     }
-    TEST_ASSERT_TRUE(rest > 0 && rest * 16 <= 900);
+    TEST_ASSERT_TRUE(rest > 0 && rest * 16 <= 1200);
 }
 
 int main(void)
