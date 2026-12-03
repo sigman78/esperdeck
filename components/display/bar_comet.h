@@ -13,17 +13,17 @@
 #define IRAM_ATTR
 #endif
 
-/* Each of two springs, in 1/s. A jump of the full width peaks at 0.1 s.
- * It is near the target by 0.6 s and at rest by 0.85 s. */
-#define BAR_SPRING_W    20
-#define BAR_SWEEP_MS    1100    /* one pass of the comet with no percent */
-#define BAR_REST_MS     300     /* dark between passes */
-#define BAR_GLINT_MS    700     /* a glint's run up a percent bar */
+/* Each of two springs, in 1/s. A jump of the full width peaks at 0.17 s.
+ * It is near the target by 0.75 s and at rest by 1.05 s. */
+#define BAR_SPRING_W    16
+#define BAR_SWEEP_MS    1500    /* one pass of the comet with no percent */
+#define BAR_REST_MS     350     /* dark between passes */
+#define BAR_GLINT_MS    850     /* a glint's run up a percent bar */
 #define BAR_GLINT_EVERY 2800    /* how often a glint starts */
-#define BAR_GLINT_TRAIL 72      /* px */
+#define BAR_GLINT_TRAIL 96      /* px */
 #define BAR_GLINT_INV   ((256 << 16) / BAR_GLINT_TRAIL)
-#define BAR_TRAIL_MIN   56      /* px of tail at rest */
-#define BAR_TRAIL_MAX   320
+#define BAR_TRAIL_MIN   96      /* px of tail at rest */
+#define BAR_TRAIL_MAX   480
 #define BAR_HEAD_PX     12      /* the white-hot core */
 #define BAR_FLOOR       72      /* Q8 brightness of the done part */
 #define BAR_DT_MAX      40      /* ms: a stalled frame does not jump */
@@ -63,7 +63,7 @@ static inline IRAM_ATTR int bar_abs(int v) { return v < 0 ? -v : v; }
 /* The tail lengthens with forward speed, as a streak does. */
 static inline IRAM_ATTR void bar_trail_for(bar_motion_t *m)
 {
-    const int t = BAR_TRAIL_MIN + (m->v > 0 ? (m->v >> 8) / 14 : 0);
+    const int t = BAR_TRAIL_MIN + (m->v > 0 ? (m->v >> 8) / 8 : 0);
     m->trail = t > BAR_TRAIL_MAX ? BAR_TRAIL_MAX : t;
 }
 
