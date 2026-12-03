@@ -29,6 +29,7 @@ typedef struct {
     uint16_t permille;    /* filled part, 0..1000 */
     uint8_t  hot;         /* white in the head, 0..255: 0 reads as still */
     bool     glint;       /* a glint runs up the bar now and then */
+    bool     finish;      /* done: rests at full, then fades out */
 } pbar_view_t;
 
 /** The bar for record @p r; NULL hides it. */

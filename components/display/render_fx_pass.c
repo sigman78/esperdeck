@@ -56,8 +56,10 @@ static DRAM_ATTR volatile uint8_t       s_bar_gen;
  * none. c0 and c1 are the tail and head colours, 5, 6, 5 bit. */
 static DRAM_ATTR struct {
     uint8_t      gen;            /* s_bar_gen of the copy in use */
-    bool         show, moving, glint;
+    bool         show, moving, glint, finish;
     int          hot, target;
+    uint32_t     done_ms;        /* since a finished bar came to rest */
+    int          fade, floor_lv; /* Q8 */
     bar_motion_t m, g;
     int          gx;
     int32_t      inv;            /* (256 << 16) / trail */
@@ -75,6 +77,7 @@ void display_bar_set(const display_bar_t *b)
     s_bar_in.to     = b->to;
     s_bar_in.hot    = b->hot;
     s_bar_in.glint  = b->glint;
+    s_bar_in.finish = b->finish;
     s_bar_gen++;                 /* even: consistent */
 }
 
@@ -93,11 +96,13 @@ static IRAM_ATTR void bar_latch(void)
         .show = s_bar_in.show, .moving = s_bar_in.moving,
         .width = s_bar_in.width, .from = s_bar_in.from, .to = s_bar_in.to,
         .hot = s_bar_in.hot, .glint = s_bar_in.glint,
+        .finish = s_bar_in.finish,
     };
     if (g1 != s_bar_gen) return;         /* torn: try next frame */
     s_bar.gen = g1;
-    if (in.show && !s_bar.show) {        /* a new bar starts at the left */
-        bar_reset(&s_bar.m);
+    const bool faded = s_bar.finish && s_bar.fade == 0;
+    if (in.show && (!s_bar.show || (faded && !in.finish))) {
+        bar_reset(&s_bar.m);             /* a new bar starts at the left */
         bar_reset(&s_bar.g);
     } else if (s_bar.moving && !in.moving) {
         bar_handoff(&s_bar.m, in.width);
@@ -108,6 +113,8 @@ static IRAM_ATTR void bar_latch(void)
     s_bar.show   = in.show;
     s_bar.moving = in.moving;
     s_bar.glint  = in.glint;
+    if (in.finish != s_bar.finish) s_bar.done_ms = 0;
+    s_bar.finish = in.finish;
     s_bar.hot    = in.hot;
     s_bar.target = in.width;
     bar_channels(in.from, s_bar.c0);
@@ -127,8 +134,15 @@ static IRAM_ATTR void bar_tick(void)
             s_bar.gx = bar_glint(&s_bar.g, s_bar.m.x >> 8, s_bar.m.v == 0,
                                  BAR_FRAME_MS);
     }
+    s_bar.fade = 256;
+    if (s_bar.finish && !s_bar.moving && s_bar.m.v == 0) {
+        if (s_bar.done_ms < BAR_DONE_HOLD + BAR_DONE_FADE)
+            s_bar.done_ms += BAR_FRAME_MS;
+        s_bar.fade = bar_fade(s_bar.done_ms);
+    }
     s_bar.inv = (256 << 16) / s_bar.m.trail;
-    s_bar.floor = bar_rgb(s_bar.c0, s_bar.c1, 0, BAR_FLOOR, 0);
+    s_bar.floor_lv = (BAR_FLOOR * s_bar.fade) >> 8;
+    s_bar.floor = bar_rgb(s_bar.c0, s_bar.c1, 0, s_bar.floor_lv, 0);
 }
 
 /* Tick per-frame counters — called once per frame (scanline 0). */
@@ -347,7 +361,7 @@ static IRAM_ATTR void bar_mix(color_t *dst, int rows, int a, int b,
 IRAM_ATTR void render_fx_progress_bar(color_t *dst, int start_scan,
                                       int num_scans)
 {
-    if (start_scan != 0 || !s_bar.show || !s_bar.m.lit) return;
+    if (start_scan != 0 || !s_bar.show || !s_bar.m.lit || !s_bar.fade) return;
     const int head = s_bar.m.x >> 8, trail = s_bar.m.trail;
     const int floor = s_bar.moving ? 0 : BAR_FLOOR;
     int x0 = s_bar.moving ? head - trail : 0;
@@ -360,11 +374,12 @@ IRAM_ATTR void render_fx_progress_bar(color_t *dst, int start_scan,
         const int dist = head - b;
         const int gd = s_bar.gx - b;
         if (floor && dist >= trail && (gd < 0 || gd >= BAR_GLINT_TRAIL)) {
-            bar_fill(dst, rows, x, b, s_bar.floor);   /* most of a fill */
+            if (s_bar.floor_lv >= BAR_DARK)
+                bar_fill(dst, rows, x, b, s_bar.floor);   /* most of a fill */
             continue;
         }
-        int level = bar_level(dist, trail, s_bar.inv, floor);
-        int white = bar_hot(dist, s_bar.hot);
+        int level = (bar_level(dist, trail, s_bar.inv, floor) * s_bar.fade) >> 8;
+        int white = (bar_hot(dist, s_bar.hot) * s_bar.fade) >> 8;
         if (s_bar.gx >= 0) {
             const int gl = bar_level(gd, BAR_GLINT_TRAIL, BAR_GLINT_INV, 0);
             if (gl > level) level = gl;

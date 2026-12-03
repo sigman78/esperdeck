@@ -142,13 +142,16 @@ without one.
 | paused (from 9;4) | Filled to the percent, dimmed, no head |
 | `blocked` | Filled to the percent, attention tone, warm head |
 | `error` | Filled to the percent, alert tone, warm head |
-| `done` | Zips to full, white-hot head |
+| `done` | Zips to full with a white-hot head, rests 0.3 s, then fades out over 0.7 s |
 
 A record with no percent fills the full width, except a working one,
 which moves. In OSC 7501 only `working` and `blocked` carry a percent;
 an `error` mapped from 9;4 keeps the last one. A result (`done`,
 `error`) keeps the bar for 4 s, then the bar shows the next record that
 still has something to show: an old error does not hide live work.
+A done bar has faded out by then. The island keeps its DONE for as long
+as Result says. A record that takes the bar after a faded one starts
+from the left.
 
 The look, in the order the eye reads it:
 
