@@ -75,9 +75,11 @@ void progress_key(uint64_t now);
 /** The [status] settings. A set applies at the next tick. */
 void progress_cfg_get(app_status_cfg_t *c);
 /* The island over the session (docs/program-status.md). sig changes
- * whenever what it draws changes; 0 while it is down. A tap on it sees
- * a result, or hides any other record until that record changes. */
+ * whenever what it draws changes; 0 while it is down. moving: its spring
+ * runs, so the shell wants fast ticks. A tap on it sees a result, or
+ * hides any other record until that record changes. */
 bool     progress_island_on(void);
+bool     progress_island_moving(void);
 uint32_t progress_island_sig(void);
 void     progress_island_draw(void);
 bool     progress_island_hit(int col, int row);

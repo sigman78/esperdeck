@@ -1942,9 +1942,9 @@ function moIslandW(e, more) {
 
 // The island at x, y, w cells wide: a one-row panel. The deck's prefix in
 // the state colour, a thin rule, then the remote's text, cut to fit. A
-// count of the other records ends it. A narrow island (still growing)
-// cuts from the right. Returns its rect, the touch target.
-function moIsland(ui, x, y, w, e, more, frame) {
+// count of the other records ends it. While the shape still moves
+// (content false) only the mark and the label draw, each when it fits.
+function moIsland(ui, x, y, w, e, more, frame, content = true) {
   const m = moStatusMark(e, frame), pct = moIslandPct(e), text = moIslandText(e);
   const end = x + w - 1;
   ui.pen(C.DEFAULT);
@@ -1960,6 +1960,11 @@ function moIsland(ui, x, y, w, e, more, frame) {
   ui.pen(m.pen);
   if (cx < end) ui.putch(cx, y, m.cp, S.PANEL | BOLD);
   cx += 2;
+  if (!content) {
+    if (cx + moLen(m.label) <= end) put(m.label, m.pen, S.PANEL | BOLD);
+    ui.pen(C.DEFAULT);
+    return;
+  }
   put(m.label, m.pen, S.PANEL | BOLD);
   if (pct) { cx++; put(pct, m.pen, S.PANEL | BOLD); }
   const tail = more ? `+${more}` : '';
@@ -1990,6 +1995,21 @@ function moIsland(ui, x, y, w, e, more, frame) {
   return rect(x, y, w, 1);
 }
 
+// The island over a span in eighths of a cell, x8 to x8 + w8, as the
+// spring draws it. Whole cells take the panel. The left edge cell is a
+// right half block when it is mostly covered; the right edge cell is a
+// left block in eighths. Both are panel ink on the screen.
+const MO_LEFT_EIGHTHS = [0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589];
+function moIslandAt(ui, x8, y, w8, e, more, frame, content) {
+  const lx = Math.floor(x8 / 8), fl = (8 - (x8 % 8)) % 8;
+  const bx = fl === 0 || fl >= 6 ? lx : lx + 1;
+  const rx = Math.floor((x8 + w8) / 8), fr = (x8 + w8) % 8;
+  ui.pen(C.DEFAULT);
+  if (fl >= 2 && fl < 6) ui.putch(lx, y, G.RHALF, S.PANEL_EDGE);
+  if (fr > 0) ui.putch(rx, y, MO_LEFT_EIGHTHS[fr - 1], S.PANEL_EDGE);
+  if (rx > bx) moIsland(ui, bx, y, rx - bx, e, more, frame, content);
+}
+
 // Where the island sits: top centre, or aside, right or left.
 function moIslandX(slot, w, cols) {
   if (slot === 'right') return cols - 1 - w;
@@ -2006,16 +2026,27 @@ const MO_ISLANDS = {
   fail: { rec: { state: 'error', app: 'make', msg: 'link failed: 3 undefined symbols' }, more: 0 },
 };
 
-// The session with the island. st.island names a record above; st.slot
-// is centre, right or left; st.w a width while it grows (default: the
-// whole island, capped at half the screen); st.card puts a notification
+// The session with the island. st.island names a record above. News
+// unfolds it to the full line; st.compact shows it folded, the state and
+// the app only, up to half the screen. st.slot is centre, right or left.
+// st.w8 is a width in eighths while the spring runs, about the resting
+// centre: opening holds the text back. st.fold draws that width folding
+// to compact, its text up, in whole cells. st.card puts a notification
 // card under it.
 function moIslandScreen(ui, app) {
   const st = app.state, d = MO_ISLANDS[st.island || 'run'];
   ui.term(TERM_LINES, MO_TERM_FG, 0);
-  const cap = ui.cols >> 1;
-  const w = Math.min(st.w || moIslandW(d.rec, d.more), cap);
-  moIsland(ui, moIslandX(st.slot, w, ui.cols), 0, w, d.rec, d.more, ui.frameNo);
+  const compact = st.compact || st.fold;
+  const rec = compact ? { ...d.rec, title: '', msg: '' } : d.rec;
+  const w = Math.min(moIslandW(rec, d.more), compact ? ui.cols >> 1 : ui.cols - 2);
+  const x = moIslandX(st.slot, w, ui.cols);
+  if (st.w8) {
+    const c8 = x * 8 + w * 4;
+    const x8 = st.fold ? (c8 - (st.w8 >> 1) + 4) & ~7 : c8 - (st.w8 >> 1);
+    moIslandAt(ui, x8, 0, st.w8, rec, d.more, ui.frameNo, !!st.fold);
+  } else {
+    moIsland(ui, x, 0, w, rec, d.more, ui.frameNo);
+  }
   if (st.card) moCard(ui, rect(0, 1, ui.cols - 1, ui.rows - 1), MO_CARDS.build, {});
 }
 
@@ -2177,9 +2208,12 @@ export const MO_GATE = [
   { name: 'mo-island-done', sketch: 'mo-island', state: () => ({ island: 'done' }) },
   { name: 'mo-island-spin', sketch: 'mo-island', state: () => ({ island: 'spin' }) },
   { name: 'mo-island-fail', sketch: 'mo-island', state: () => ({ island: 'fail' }) },
-  { name: 'mo-island-right', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'right' }) },
-  { name: 'mo-island-left', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'left' }) },
-  { name: 'mo-island-grow', sketch: 'mo-island', state: () => ({ w: 9 }) },
+  { name: 'mo-island-compact', sketch: 'mo-island', state: () => ({ compact: true }) },
+  { name: 'mo-island-fold', sketch: 'mo-island', state: () => ({ fold: true, w8: 230 }) },
+  { name: 'mo-island-right', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'right', compact: true }) },
+  { name: 'mo-island-left', sketch: 'mo-island', state: () => ({ island: 'allow', slot: 'left', compact: true }) },
+  { name: 'mo-island-grow', sketch: 'mo-island', state: () => ({ w8: 75 }) },
+  { name: 'mo-island-seed', sketch: 'mo-island', state: () => ({ island: 'allow', w8: 21 }) },
   { name: 'mo-island-card', sketch: 'mo-island', state: () => ({ island: 'allow', card: true }) },
   { name: 'mo-status', sketch: 'mo-status' },
   { name: 'mo-status-calm', sketch: 'mo-status', state: () => ({ cleared: true }) },

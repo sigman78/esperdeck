@@ -2324,10 +2324,13 @@ static void scr_status_calm(void)  { draw_status(LAB_ST_CALM); }
 static void scr_status_long(void)  { draw_status(LAB_ST_LONG); }
 static void scr_status_empty(void) { draw_status(LAB_ST_NONE); }
 
-/* The island over the session. A frame names a record and a slot.
- * w is a width while it grows; 0 means all of it, up to half the screen. */
+/* The island over the session, as sketches-mo.js moIslandScreen draws
+ * it. A frame names a record, a slot and a form. The forms: unfolded to
+ * the full line, compact (state and app, up to half the screen), or
+ * folding. w8 is a width in eighths while the spring runs; 0 is rest. */
 typedef enum { LAB_IS_RUN, LAB_IS_ALLOW, LAB_IS_DONE, LAB_IS_SPIN, LAB_IS_FAIL } lab_is_t;
 typedef enum { LAB_AT_CENTRE, LAB_AT_RIGHT, LAB_AT_LEFT } lab_at_t;
+typedef enum { LAB_WIDE, LAB_COMPACT, LAB_FOLD } lab_form_t;
 
 static const ui_island_t LAB_ISLANDS[] = {
     [LAB_IS_RUN]   = { UI_MARK_RUN, 40, "rsync", "photos/2026 " UI_S_RIGHT " nas", 0 },
@@ -2338,26 +2341,42 @@ static const ui_island_t LAB_ISLANDS[] = {
     [LAB_IS_FAIL]  = { UI_MARK_FAIL, -1, "make", "link failed: 3 undefined symbols", 0 },
 };
 
-static void draw_island(lab_is_t which, lab_at_t at, int w, bool card)
+static void draw_island_as(lab_is_t which, lab_at_t at, lab_form_t form,
+                           int w8, bool card)
 {
-    const ui_island_t *s = &LAB_ISLANDS[which];
-    const int cols = ui_cols(), cap = cols >> 1;
-    if (!w) w = ui_island_w(s);
+    ui_island_t s = LAB_ISLANDS[which];
+    if (form != LAB_WIDE) s.text = NULL;
+    const int cols = ui_cols(), cap = form == LAB_WIDE ? cols - 2 : cols >> 1;
+    int w = ui_island_w(&s);
     if (w > cap) w = cap;
     const int x = at == LAB_AT_RIGHT ? cols - 1 - w : at == LAB_AT_LEFT ? 0
                                                     : (cols - w) >> 1;
-    ui_island(x, 0, w, s, lab_frame);
+    const int c8 = x * 8 + w * 4;
+    if (w8 && form == LAB_FOLD)
+        ui_island_at((c8 - (w8 >> 1) + 4) & ~7, 0, w8, &s, lab_frame, true);
+    else if (w8)
+        ui_island_at(c8 - (w8 >> 1), 0, w8, &s, lab_frame, false);
+    else
+        ui_island(x, 0, w, &s, lab_frame, true);
     if (card) lab_card(1, "homelab", "Build", "finished, 3 warnings", 0);
 }
 
+static void draw_island(lab_is_t which, lab_at_t at, int w8, bool card)
+{
+    draw_island_as(which, at, LAB_WIDE, w8, card);
+}
+
 static void scr_island(void)       { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 0, false); }
+static void scr_island_compact(void) { draw_island_as(LAB_IS_RUN, LAB_AT_CENTRE, LAB_COMPACT, 0, false); }
+static void scr_island_fold(void)  { draw_island_as(LAB_IS_RUN, LAB_AT_CENTRE, LAB_FOLD, 230, false); }
 static void scr_island_allow(void) { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, false); }
 static void scr_island_done(void)  { draw_island(LAB_IS_DONE, LAB_AT_CENTRE, 0, false); }
 static void scr_island_spin(void)  { draw_island(LAB_IS_SPIN, LAB_AT_CENTRE, 0, false); }
 static void scr_island_fail(void)  { draw_island(LAB_IS_FAIL, LAB_AT_CENTRE, 0, false); }
-static void scr_island_right(void) { draw_island(LAB_IS_ALLOW, LAB_AT_RIGHT, 0, false); }
-static void scr_island_left(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_LEFT, 0, false); }
-static void scr_island_grow(void)  { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 9, false); }
+static void scr_island_right(void) { draw_island_as(LAB_IS_ALLOW, LAB_AT_RIGHT, LAB_COMPACT, 0, false); }
+static void scr_island_left(void)  { draw_island_as(LAB_IS_ALLOW, LAB_AT_LEFT, LAB_COMPACT, 0, false); }
+static void scr_island_grow(void)  { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 75, false); }
+static void scr_island_seed(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 21, false); }
 static void scr_island_card(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, true); }
 
 static const lab_screen_t MO_SCREENS[] = {
@@ -2483,9 +2502,12 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-island-done",  scr_island_done,  .slate = true, .term = true },
     { "mo-island-spin",  scr_island_spin,  .slate = true, .term = true },
     { "mo-island-fail",  scr_island_fail,  .slate = true, .term = true },
+    { "mo-island-compact", scr_island_compact, .slate = true, .term = true },
+    { "mo-island-fold",  scr_island_fold,  .slate = true, .term = true },
     { "mo-island-right", scr_island_right, .slate = true, .term = true },
     { "mo-island-left",  scr_island_left,  .slate = true, .term = true },
     { "mo-island-grow",  scr_island_grow,  .slate = true, .term = true },
+    { "mo-island-seed",  scr_island_seed,  .slate = true, .term = true },
     { "mo-island-card",  scr_island_card,  .slate = true, .term = true },
     { "mo-status",      scr_status,      .slate = true },
     { "mo-status-calm", scr_status_calm, .slate = true },

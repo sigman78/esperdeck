@@ -313,6 +313,8 @@ scenarios whose name matches, `-j N` sets how many run at once, and
 
 `tools/sim_shots.py` runs one `--drive` script per font, headless and
 with the effects off. Each `shot:NAME` step writes `NAME-<font>.png`.
+A shot takes no time, so `wait:16|shot:a|wait:16|shot:b` captures
+consecutive frames of a motion.
 A "layout faults" log line fails the run.
 
 ```powershell

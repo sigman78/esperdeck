@@ -30,7 +30,8 @@ static struct {
     pbar_view_t      view;       /* what the bar shows now */
     display_bar_t    shown;      /* what the display was last given */
     island_t         isl;
-    uint32_t         isl_frame;  /* anim frame of the last island step */
+    pstatus_record_t isl_rec;    /* what the island draws, kept as it shuts */
+    int              isl_more;
 } s_pg;
 
 void progress_cfg_get(app_status_cfg_t *c) { *c = s_pg.cfg; }
@@ -95,25 +96,38 @@ static display_bar_t bar_of(const pbar_view_t *v)
     return b;
 }
 
-static ui_island_t island_of(const pstatus_record_t *r, int more)
+/* @p wide: the unfolded island, with the title or the message. */
+static ui_island_t island_of(const pstatus_record_t *r, int more, bool wide)
 {
     return (ui_island_t){ .mark = (uint8_t)pbar_mark(r),
                           .progress = r->progress, .app = r->app,
-                          .text = r->title[0] ? r->title : r->msg,
+                          .text = !wide ? NULL : r->title[0] ? r->title : r->msg,
                           .more = more };
 }
 
-/* One step per animation frame: the width eases a cell or more a frame. */
+/* A step every tick: the spring runs on the clock. Off the session the
+ * island drops at once and springs open again on return. */
 static void island_tick(uint64_t now, bool front)
 {
-    if (app.anim_frame == s_pg.isl_frame && s_pg.isl.show == front) return;
-    s_pg.isl_frame = app.anim_frame;
-    const ui_island_t u = island_of(&s_pg.top, s_pg.count - 1);
+    if (!front) {
+        s_pg.isl.show = s_pg.isl.want = s_pg.isl.moving = false;
+        s_pg.isl.last = 0;
+        return;
+    }
+    if (s_pg.have) {
+        s_pg.isl_rec = s_pg.top;
+        s_pg.isl_more = s_pg.count - 1;
+    }
+    const ui_island_t wide = island_of(&s_pg.isl_rec, s_pg.isl_more, true);
+    const ui_island_t compact = island_of(&s_pg.isl_rec, s_pg.isl_more, false);
+    const uint8_t st = s_pg.isl_rec.state;
     int cx = 0, cy = 0;
     const bool cur = display_cursor_at(&cx, &cy);
     const island_in_t in = {
-        .top = front && s_pg.have ? &s_pg.top : NULL,
-        .full_w = ui_island_w(&u), .mode = s_pg.cfg.line,
+        .top = s_pg.have ? &s_pg.top : NULL,
+        .wide_w = ui_island_w(&wide), .compact_w = ui_island_w(&compact),
+        .hold = st == PSTATUS_BLOCKED || st == PSTATUS_ERROR,
+        .mode = s_pg.cfg.line,
         .toast = now < app.toast_until && app.toast[0],
         .cols = ui_cols(), .cursor = cur, .cur_x = cx, .cur_y = cy, .now = now,
     };
@@ -121,6 +135,7 @@ static void island_tick(uint64_t now, bool front)
 }
 
 bool progress_island_on(void) { return s_pg.isl.show; }
+bool progress_island_moving(void) { return s_pg.isl.show && s_pg.isl.moving; }
 
 static uint32_t fnv_str(uint32_t h, const char *s)
 {
@@ -132,11 +147,12 @@ static uint32_t fnv_str(uint32_t h, const char *s)
 uint32_t progress_island_sig(void)
 {
     if (!s_pg.isl.show) return 0;
-    const pstatus_record_t *r = &s_pg.top;
+    const pstatus_record_t *r = &s_pg.isl_rec;
     uint32_t h = 2166136261u;
-    const uint32_t v[] = { (uint32_t)s_pg.isl.x, (uint32_t)s_pg.isl.w,
-                           pbar_mark(r), (uint32_t)r->progress,
-                           (uint32_t)s_pg.count,
+    const uint32_t v[] = { (uint32_t)s_pg.isl.x8, (uint32_t)s_pg.isl.w8,
+                           s_pg.isl.content, s_pg.isl.wide, pbar_mark(r),
+                           (uint32_t)r->progress,
+                           (uint32_t)s_pg.isl_more,
                            pbar_mark(r) == PBAR_MARK_SPIN ? app.anim_frame : 0 };
     for (size_t i = 0; i < sizeof v / sizeof v[0]; i++)
         h = (h ^ v[i]) * 16777619u;
@@ -148,25 +164,28 @@ uint32_t progress_island_sig(void)
 void progress_island_draw(void)
 {
     if (!s_pg.isl.show) return;
-    const ui_island_t u = island_of(&s_pg.top, s_pg.count - 1);
-    ui_island(s_pg.isl.x, 0, s_pg.isl.w, &u, app.anim_frame);
+    const ui_island_t u = island_of(&s_pg.isl_rec, s_pg.isl_more, s_pg.isl.wide);
+    ui_island_at(s_pg.isl.x8, 0, s_pg.isl.w8, &u, app.anim_frame,
+                 s_pg.isl.content);
 }
 
 bool progress_island_hit(int col, int row)
 {
-    return s_pg.isl.show && row == 0 && col >= s_pg.isl.x &&
-           col < s_pg.isl.x + s_pg.isl.w;
+    int x = 0, w = 0;
+    return row == 0 && island_cells(&s_pg.isl, &x, &w) && col >= x &&
+           col < x + w;
 }
 
+/* A tap drops a result from the store; the island then shows the next
+ * record, or shuts. A tap on any other record dismisses it. */
 void progress_island_tap(void)
 {
-    if (!s_pg.isl.show) return;
+    if (!s_pg.isl.want || !s_pg.have) return;
     const pstatus_record_t *r = &s_pg.top;
     if (r->state == PSTATUS_DONE || r->state == PSTATUS_ERROR)
         vterm_status_drop(r->id);
     else
         island_dismiss(&s_pg.isl, r);
-    s_pg.isl.show = false;
 }
 
 void progress_tick(uint64_t now)
@@ -195,14 +214,17 @@ void progress_tick(uint64_t now)
 
 void progress_key(uint64_t now)
 {
-    if (nav_current() == SCR_SESSION) vterm_status_seen(now);
+    if (nav_current() != SCR_SESSION) return;
+    vterm_status_seen(now);
+    island_key(&s_pg.isl);
 }
 
 #ifdef BUILD_SIMULATOR
 void cyberdeck_app_debug_island(char *buf, size_t sz)
 {
-    if (!s_pg.isl.show) snprintf(buf, sz, "off");
-    else snprintf(buf, sz, "%s,%d", island_slot_name(s_pg.isl.slot), s_pg.isl.w);
+    if (!s_pg.isl.want) snprintf(buf, sz, "off");
+    else snprintf(buf, sz, "%s,%d,%s", island_slot_name(s_pg.isl.slot),
+                  s_pg.isl.tw, s_pg.isl.wide ? "wide" : "compact");
 }
 
 void cyberdeck_app_debug_bar(char *buf, size_t sz)

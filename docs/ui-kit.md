@@ -124,7 +124,7 @@ the C parts port those sketches line by line.
 | `ui_sheet` | The session sheet: a slate sheet over the dimmed terminal with the title line, five actions in two columns (Disconnect alone on the last row) and the clocks. |
 | `ui_note_row` | One row of the notification history: unread mark, bold title, body, repeat count and age. |
 | `ui_prog_row` | One row of the program status page: indent by depth, the deck's prefix (`ui_mark_t`), the remote's app, title and message, then the percent or the age. The percent also fills the row's background from the left (`ui_tint`). |
-| `ui_island` | The status island: a one-row panel pill with the deck's prefix, a thin rule, the remote's app and text cut to fit, and "+N" for the other records. `ui_island_w` gives the width that shows all of it. |
+| `ui_island` | The status island: a one-row panel pill with the deck's prefix, a thin rule, the remote's app and text cut to fit, and "+N" for the other records. A NULL text gives the compact island. `ui_island_w` gives the width that shows all of it. `ui_island_at` draws it over a span in eighths of a cell, for the spring. |
 | `ui_qr` | A QR code on a white panel: half blocks, a quiet zone and a caption row. `ui_qr_w` and `ui_qr_h` give its size. |
 | `ui_onboard` | The page of a phone or PC flow: numbered steps on a text panel (`ui_steps_wrap` wraps them), a `ui_qr` beside them when it fits, a state line (`ui_state`) or a striped state panel under them. With no steps it is a centered result card. |
 

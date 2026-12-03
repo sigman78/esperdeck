@@ -435,6 +435,12 @@ static bool touch_dropped(const cyberdeck_input_t *ev, uint64_t now)
     }
 }
 
+uint32_t cyberdeck_app_wait_ms(void)
+{
+    return progress_island_moving() ? CYBERDECK_WAIT_MOTION_MS
+                                    : CYBERDECK_WAIT_IDLE_MS;
+}
+
 void cyberdeck_app_handle_input(const cyberdeck_input_t *ev, uint64_t now)
 {
     if (!ev) return;
