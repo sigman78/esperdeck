@@ -54,6 +54,9 @@ static struct {
     int       root;
     int       page;                 /* shown page of a section              */
     ui_id_t   saved_focus;          /* focus saved when another screen opens */
+    ui_id_t   up_focus;             /* the item that opened a sub-section   */
+    int       up_screen;            /* the page it was on                   */
+    bool      to_status;            /* Back from Status reopens the status page */
     ui_rect_t sheet;                /* the session sheet, as last drawn     */
     bool      fresh;                /* page switched, not drawn yet         */
     bool      follow;               /* resumed: show the focused item's page */
@@ -251,6 +254,15 @@ static void draw_item(const menu_item_t *it, int n, ui_rect_t r, int cap_w)
         ui_caption(ui_rect(r.x, r.y, cap_w, r.h), item_label(it));
         const ui_rect_t cr = ui_rect(r.x + cap_w, r.y, r.w - cap_w, r.h);
         int cw = UI_SWITCH_W;
+        if (it->kind == MENU_LINK) {
+            ui_part(ui_rect(cr.x, r.y, ui_act_w(it->link, UI_S_CHEVRON), r.h),
+                    id, &(ui_part_t){ .title = it->link,
+                                      .right = UI_S_CHEVRON,
+                                      .tone = UI_TONE_CARD,
+                                      .flags = (uint8_t)(UI_PART_ROOMY | off) },
+                    NULL);
+            return;
+        }
         if (it->kind == MENU_PICK) {
             const char *opt[MENU_PICK_MAX];
             int cnt = it->count(it->arg);
@@ -515,8 +527,19 @@ void menu_back(uint64_t now)
         nav_pop(now);
         return;
     }
+    if (s_menu.to_status && from == MS_STATUS) {
+        s_menu.to_status = false;
+        menu_goto(s_menu.up_screen);
+        ui_focus_set(s_menu.up_focus);
+        s_menu.up_focus = 0;
+        status_open(now);
+        return;
+    }
     menu_goto(to);
-    if (to == MS_MAIN) {
+    if (s_menu.up_focus) {
+        ui_focus_set(s_menu.up_focus);
+        s_menu.up_focus = 0;
+    } else if (to == MS_MAIN) {
         ui_focus_set(ID_SETUP);
     } else if (to == MS_CONFIG) {
         int n;
@@ -526,11 +549,22 @@ void menu_back(uint64_t now)
     }
 }
 
-/* @p arg = the root page: MS_MAIN in-session, MS_CONFIG from HOME. */
+void menu_into(int sc)
+{
+    const ui_id_t at = ui_focus_get();
+    s_menu.up_screen = s_menu.screen;
+    menu_goto(sc);
+    s_menu.up_focus = at;
+}
+
+/* @p arg = the root page: MS_MAIN in-session, MS_CONFIG from HOME, or
+ * MS_STATUS from the status page. */
 static void menu_enter(intptr_t arg, uint64_t now)
 {
     (void)now;
     s_menu.root = (int)arg;
+    s_menu.up_focus = 0;
+    s_menu.to_status = false;
     menu_goto((int)arg);
 }
 
@@ -567,6 +601,20 @@ void menu_open(uint64_t now)
 void menu_open_config(uint64_t now)
 {
     nav_push(SCR_MENU, MS_CONFIG, now);
+}
+
+/* A screen has one stack entry. When the session sheet is under the
+ * status page, its menu shows Status, and Back from there reopens the
+ * page. */
+void menu_open_status(uint64_t now)
+{
+    if (!nav_on_stack(SCR_MENU)) {
+        nav_push(SCR_MENU, MS_STATUS, now);
+        return;
+    }
+    nav_pop(now);
+    menu_into(MS_STATUS);
+    s_menu.to_status = true;
 }
 
 static void menu_tick(uint64_t now)

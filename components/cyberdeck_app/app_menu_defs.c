@@ -11,6 +11,7 @@
 #include "app_widgets.h"
 #include "app_wifi.h"
 #include "font.h"
+#include "island.h"
 #include "keystore.h"
 #include "ssh_client.h"
 #include "vterm.h"         /* vterm_reset(): in-session terminal reset */
@@ -571,6 +572,63 @@ static void act_bar(intptr_t a, uint64_t now)
     app_settings_bar_toggle();
 }
 
+static bool peek_on(intptr_t a)
+{
+    (void)a;
+    return app_settings_peek_on();
+}
+
+static void act_peek(intptr_t a, uint64_t now)
+{
+    (void)a; (void)now;
+    app_settings_peek_toggle();
+}
+
+/* The status picks: @p p is an app_status_pick_t. */
+static const char *const SHOW_OPT[APP_SHOW_N] = { "stay", "brief", "silent" };
+static const char *const LINE_OPT[ISLAND_MODE_N] = { "off", "working", "always" };
+
+static int show_n(intptr_t p)
+{
+    return p == APP_STATUS_LINE ? ISLAND_MODE_N : APP_SHOW_N;
+}
+
+static int show_ix(intptr_t p)
+{
+    return app_settings_status_get((app_status_pick_t)p);
+}
+
+static const char *show_opt(intptr_t p, int i)
+{
+    return p == APP_STATUS_LINE ? LINE_OPT[i] : SHOW_OPT[i];
+}
+
+static void show_set(intptr_t p, int i, uint64_t now)
+{
+    (void)now;
+    app_settings_status_set((app_status_pick_t)p, i);
+}
+
+static void act_status(intptr_t a, uint64_t now)
+{
+    (void)a; (void)now;
+    menu_into(MS_STATUS);
+}
+
+/* What the deck draws, from the top edge down, then how long it stays. */
+static const menu_item_t status_items[] = {
+    { .kind = MENU_SWITCH, .label = "Progress bar", .action = act_bar,
+      .on = bar_on },
+    { .kind = MENU_PICK, .label = "Top line", .arg = APP_STATUS_LINE,
+      .count = show_n, .index = show_ix, .option = show_opt, .set = show_set },
+    { .kind = MENU_SWITCH, .label = "Tree peek", .action = act_peek,
+      .on = peek_on },
+    { .kind = MENU_PICK, .label = "Needs you", .arg = APP_STATUS_WAIT,
+      .count = show_n, .index = show_ix, .option = show_opt, .set = show_set },
+    { .kind = MENU_PICK, .label = "Result", .arg = APP_STATUS_RESULT,
+      .count = show_n, .index = show_ix, .option = show_opt, .set = show_set },
+};
+
 #if CONFIG_INPUT_TOUCH_SCROLL
 static bool touch_on(intptr_t a)
 {
@@ -620,8 +678,8 @@ static const menu_item_t system_items[] = {
     { .kind = MENU_PICK, .label = "Popup time", .arg = APP_NOTIFY_TIME,
       .count = notify_n, .index = notify_ix, .option = notify_opt,
       .set = notify_set },
-    { .kind = MENU_SWITCH, .label = "Progress bar", .action = act_bar,
-      .on = bar_on },
+    { .kind = MENU_LINK, .label = "Status", .link = "bar, top line, peek",
+      .action = act_status },
     { .label = "Clear host keys", .accent = OVERLAY_COL_RED, .danger = true,
       .action = act_clearhosts, .ask = "Clear every pinned host key?" },
     { .label = "Factory reset", .accent = OVERLAY_COL_RED, .danger = true,
@@ -705,7 +763,7 @@ static const char *unavail_keystore(void)
 ASSERT_FITS(hosts_items);     ASSERT_FITS(wifi_items);
 ASSERT_FITS(kbd_items);       ASSERT_FITS(fx_crt_items);
 ASSERT_FITS(fx_motion_items); ASSERT_FITS(system_items);
-ASSERT_FITS(ks_items);
+ASSERT_FITS(ks_items);       ASSERT_FITS(status_items);
 
 static const menu_page_t PAGES[MS_COUNT] = {
     [MS_MAIN]      = { .title = "Session", .back_to = MENU_BACK_LEAVE },
@@ -741,6 +799,9 @@ static const menu_page_t PAGES[MS_COUNT] = {
     [MS_SAVER]     = { .title = "Saver", .list = &savers_list,
                        .back_to = MS_CONFIG,
                        .hold = APP_SETTINGS_HOLD_SYS, .note = note_saver },
+    [MS_STATUS]    = { .title = "Status", .items = status_items,
+                       .count = NELEM(status_items), .back_to = MS_SYSTEM,
+                       .hold = APP_SETTINGS_HOLD_SYS },
 };
 
 static const uint8_t HUB[] = {

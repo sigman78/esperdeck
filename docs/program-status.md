@@ -305,7 +305,8 @@ rows need, up to the full line less a cell each side.
   odd half row ends the panel in upper half blocks. The rows draw once
   the height is nearly there.
 - **Touch.** A tap or a long press on its rows opens the status page.
-- **Setting.** Peek, On or Off, on the status page beside Result.
+- **Setting.** Peek, On or Off, on the status page and as Tree peek on
+  Setup's Status page.
 
 ### 4. The status page
 
@@ -314,8 +315,12 @@ in-session menu, because everything must work from the keyboard too.
 It shows:
 
 - the active record tree, with progress;
-- the presentation controls below, applied at once;
+- one row of controls below: the Bar and Peek switches, and
+  **Settings**, which opens Setup's Status page;
 - a way to clear records that are done or failed.
+
+The page has no status row, so the tree takes that row too. The row of
+controls fits at every font.
 
 It shows no history; records that ended are gone.
 
@@ -349,16 +354,16 @@ It shows no history; records that ended are gone.
 
 ## Presentation controls
 
-On the status page, and in Setup under the `[status]` section of
-`settings.ini`:
+On Setup's Status page (Setup, System, Status), stored in the
+`[status]` section of `settings.ini`:
 
 | Control | Choices | Default | `settings.ini` |
 |---|---|---|---|
 | Progress bar | On / Off | On | `bar` = 1 or 0 |
-| Status line ("Top line" on the page) | Off / Working / Always | Working | `line` = 0, 1, 2 |
+| Top line | Off / Working / Always | Working | `line` = 0, 1, 2 |
 | Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
 | Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
-| Tree peek ("Peek" on the page) | On / Off | On | `peek` = 1 or 0 |
+| Tree peek | On / Off | On | `peek` = 1 or 0 |
 
 - **Stay.** For a blocked record, as long as it is blocked. For a
   result, until it is seen: a key press in the session once it is
@@ -374,8 +379,11 @@ With Result at Stay, an error outranks live work until a key press, so
 the bar shows the error and not the job still running beside it. Brief
 is the default for that reason.
 
-The status page carries all five. Progress bar is also on Setup,
-System.
+Setup's Status page is not on the Setup hub: the hub has room for 8
+tiles at the 12x24 font. System reaches it through a **Status** row,
+and the status page through **Settings**. Back returns to where it was
+opened. The status page keeps the two switches used most: Progress bar
+("Bar") and Tree peek ("Peek").
 
 ## Trust
 
@@ -490,7 +498,8 @@ Each stage is one pull request and leaves the deck usable.
    generation moves and every 0.5 s while records exist; `Progress bar`
    on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
    1). System is now at the menu's eight-item cap, so the later
-   presentation controls live on the status page.
+   presentation controls first lived on the status page. On
+   2026-12-03 they moved to Setup's Status page; see stage 5.
 3. **The status page and the top swipe**, with the presentation
    controls. Moved ahead of the island on 2026-12-02: it needs only the
    store, and the controls need a home.
@@ -527,6 +536,14 @@ Each stage is one pull request and leaves the deck usable.
    its rows, a refresh keeps them up: a wider target snaps in whole
    cells. Peek sits beside
    Result on the status page (`[status] peek`).
+
+   After stage 5, on the user's ask, the status page lost its form of
+   controls. It keeps one row (Bar, Peek, Settings) and no status row.
+   The five settings live on Setup's Status page (`MS_STATUS`), off
+   the hub. System's Progress bar switch gave way to a **Status** row,
+   a new item kind `MENU_LINK`: a caption-grid row whose control opens
+   another section, so arrow keys reach it like any other row. Gate
+   frame `mo-section-status`.
 
 ## Other documents
 

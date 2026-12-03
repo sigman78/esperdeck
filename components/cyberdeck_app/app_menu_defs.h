@@ -23,9 +23,10 @@ typedef enum {
     MS_KEYBOARD,   /* link facts, Pair, the paired keyboards, Forget all  */
     MS_FX_CRT,     /* beam look: scanlines, phosphor, bold                */
     MS_FX_MOTION,  /* motion: wobble, wipe, collapse, static              */
-    MS_SYSTEM,     /* font size, saver, edge scroll, clear host keys, factory reset */
+    MS_SYSTEM,     /* font, saver, notifications, the Status link, resets */
     MS_KEYSTORE,   /* contextual: lock, set or change code, remove code   */
     MS_SAVER,      /* one tile per saver: a tap ticks it                  */
+    MS_STATUS,     /* off the hub, under System: program status settings  */
     MS_COUNT
 } menu_screen_t;
 
@@ -34,6 +35,7 @@ typedef enum {
     MENU_ACT = 0,  /* ui_part: a hit runs `action`                        */
     MENU_SWITCH,   /* ui_switch: `on` reads the state, `action` flips it  */
     MENU_PICK,     /* ui_chips: every option shows; a hit runs `set`      */
+    MENU_LINK,     /* a part on the caption grid: `link` text, `action` opens */
 } menu_kind_t;
 
 /* One item. Callbacks take the item's @p arg, so one function serves a
@@ -44,6 +46,7 @@ typedef struct {
     const char *label;
     const char *(*label_fn)(intptr_t arg);       /* overrides label       */
     const char *unit;          /* dim text after a switch or choice: "min" */
+    const char *link;          /* MENU_LINK: the part's text              */
     intptr_t    arg;
     bool        nav;           /* opens another page: draws a chevron     */
     uint8_t     accent;        /* OVERLAY_COL_*; red marks a destructive act */
@@ -118,4 +121,6 @@ void menu_act_disconnect(uint64_t now);
 /* app_menu.c internals the tables call back into. Shell-wide callers use
  * menu_goto and menu_note (app_screens.h); these stay menu-private. */
 void menu_back(uint64_t now);
+/** Open section @p sc below the current one; Back returns to the item. */
+void menu_into(int sc);
 void menu_present_now(uint64_t now);   /* paint and present before a reboot */

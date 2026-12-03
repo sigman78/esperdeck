@@ -820,12 +820,13 @@ static void scr_confirm_ask(void)
 }
 
 /* Setup hub: a section per tile, with its present state as the detail. */
-enum { IT_ACT, IT_TOGGLE, IT_PICK };
+enum { IT_ACT, IT_TOGGLE, IT_PICK, IT_LINK };
 
 typedef struct {
     uint8_t     type;
     const char *label;
     const char *unit;                 /* dim text after the control    */
+    const char *text;                 /* IT_LINK: the part's text      */
     bool        nav;                  /* opens another page            */
     uint8_t     accent;               /* a caution action              */
     bool        danger;               /* set apart at the page bottom  */
@@ -841,6 +842,7 @@ typedef struct {
     item_t      it[8];
     bool        list;                 /* host tiles under the items    */
     bool        stack;                /* actions one per row, one width */
+    bool        sub;                  /* not on the hub                */
 } cat_t;
 
 /* "+ New" is off in a live session and in a full store. */
@@ -881,7 +883,7 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "quiet", "popup" } },
         { IT_PICK, "Popup time", .init = 1, .nset = 4,
           .set = { "4 s", "8 s", "15 s", "stay" } },
-        { IT_TOGGLE, "Progress bar", .init = 1 },
+        { IT_LINK, "Status", .text = "bar, top line, peek" },
         { IT_ACT, "Clear host keys", .accent = OVERLAY_COL_RED,
           .danger = true },
         { IT_ACT, "Factory reset", .accent = OVERLAY_COL_RED,
@@ -891,6 +893,15 @@ static const cat_t MO_SETUP[] = {
         { IT_ACT, "Remove code", .nav = true, .accent = OVERLAY_COL_RED,
           .danger = true } }, .stack = true },
     { "Saver", "3 of 5 in turn", 0, { { 0 } } },
+    { "Status", NULL, 5, {
+        { IT_TOGGLE, "Progress bar", .init = 1 },
+        { IT_PICK, "Top line", .init = 1, .nset = 3,
+          .set = { "off", "working", "always" } },
+        { IT_TOGGLE, "Tree peek", .init = 1 },
+        { IT_PICK, "Needs you", .init = 0, .nset = 3,
+          .set = { "stay", "brief", "silent" } },
+        { IT_PICK, "Result", .init = 1, .nset = 3,
+          .set = { "stay", "brief", "silent" } } }, .sub = true },
 };
 
 static void scr_setup(void)
@@ -902,6 +913,7 @@ static void scr_setup(void)
                                 ui_cols_for(pg.body.w, 24, pg.m.gutter), 4,
                                 pg.m.gutter, 0);
     for (int i = 0; i < NELEM(MO_SETUP); i++)
+        if (!MO_SETUP[i].sub)
         ui_part(ui_grid_cell(&g, i), (ui_id_t)(MO_HUB + i),
                 &(ui_part_t){ .title = MO_SETUP[i].name,
                               .detail = MO_SETUP[i].note,
@@ -979,6 +991,13 @@ static void value_row(const item_t *it, ui_rect_t r, ui_id_t id, int cap_w)
     ui_caption(ui_rect(r.x, r.y, cap_w, r.h), it->label);
     const ui_rect_t cr = ui_rect(r.x + cap_w, r.y, r.w - cap_w, r.h);
     int cw = UI_SWITCH_W;
+    if (it->type == IT_LINK) {
+        ui_part(ui_rect(cr.x, r.y, ui_act_w(it->text, UI_S_CHEVRON), r.h), id,
+                &(ui_part_t){ .title = it->text, .right = UI_S_CHEVRON,
+                              .tone = UI_TONE_CARD, .flags = UI_PART_ROOMY },
+                NULL);
+        return;
+    }
     if (it->type == IT_PICK) {
         ui_chips(cr, id, it->set, it->nset, it->init, 0);
         cw = ui_chips_w(it->set, it->nset);
@@ -1469,6 +1488,7 @@ static void scr_section_motion(void) { draw_section(4, 0); }
 static void scr_section_system(void) { draw_section(5, 0); }
 static void scr_section_danger(void) { draw_section(5, 9); }
 static void scr_section_keystore(void) { draw_section(6, 0); }
+static void scr_section_status(void) { draw_section(8, 0); }
 
 /* One tile per saver. A ticked saver carries the stripe and the mark. */
 static void scr_section_saver(void)
@@ -2267,7 +2287,8 @@ static void draw_status(lab_st_t which)
     lab_status_t all[24];
     const int count = lab_status_recs(which, all);
     ui_slate_t pg = ui_slate_page();
-    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 9);
+    pg.body.h += 1;
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 3);
     ui_cut_bottom(&pg.body, 1);
     const ui_rect_t rail = ui_cut_right(&pg.body, 1);
     ui_cut_right(&pg.body, 1);
@@ -2303,21 +2324,19 @@ static void draw_status(lab_st_t which)
                       lab_frame);
     }
 
-    static const char *const SHOW[] = { "Stay", "Brief", "Silent" };
-    static const char *const LINE[] = { "Off", "Working", "Always" };
-    const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
-                                          ui_caption_w("Peek"));
-    const int wide = ctl.x + ctl.w - g.x1;
-    int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
-    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, SHOW, 3, 0, 0);
-    ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 8, true, 0);
-    y = ui_form_row(ctl, &g, 1, "Result", "Peek");
-    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT + 4, SHOW, 3, 1, 0);
-    ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 9, true, 0);
-    y = ui_form_row(ctl, &g, 2, "Top line", NULL);
-    ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 12, LINE, 3, 1, 0);
-    mo_bar(pg.status, "A change applies at once.", "PgUp PgDn page  Esc back",
-           NULL);
+    int x = ctl.x;
+    static const char *const CAP[] = { "Bar", "Peek" };
+    for (int i = 0; i < 2; i++) {
+        const int w = ui_caption_w(CAP[i]);
+        ui_caption(ui_rect(x, ctl.y, w, 3), CAP[i]);
+        ui_switch(ui_rect(x + w, ctl.y, UI_SWITCH_W, 3), (ui_id_t)(MO_OPT + i),
+                  true, 0);
+        x += w + UI_SWITCH_W;
+    }
+    const int w = ui_act_w("Settings", UI_S_CHEVRON);
+    ui_part(ui_rect(ctl.x + ctl.w - w, ctl.y, w, 3), MO_BTN + 1,
+            &(ui_part_t){ .title = "Settings", .right = UI_S_CHEVRON,
+                          .tone = UI_TONE_CARD, .flags = UI_PART_ROOMY }, NULL);
 }
 
 static void scr_status(void)       { draw_status(LAB_ST_SHORT); }
@@ -2497,6 +2516,7 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_OPT + 48 },
     { "mo-section-keystore", scr_section_keystore, .slate = true,
       .focus = MO_OPT + 16 },
+    { "mo-section-status", scr_section_status, .slate = true },
     { "mo-section-saver", scr_section_saver, .slate = true },
     { "mo-section-hosts", scr_section_hosts, .slate = true },
     { "mo-section-hosts-few", scr_section_hosts_few, .slate = true },
