@@ -1,0 +1,355 @@
+# Program status: what the remote program is doing, at a glance
+
+> **Status: PROPOSED 2026-12-02. Nothing here is built.** The owner
+> settled the shape and the open questions the same day: see
+> "Decisions" at the end.
+> The numbers are defaults for a first build and none has been
+> play-tested.
+
+**Purpose:** a remote program can tell the terminal what state it is
+in: working with 40% done, waiting for your approval, finished, or
+failed. The deck shows this as a thin progress bar along the top edge
+and a small "island" at the top of the screen. A swipe down from the
+top opens a full status page.
+
+Status is **not** a notification, and this module is separate from the
+notification work in [host-messages.md](host-messages.md):
+
+| | Notification | Status |
+|---|---|---|
+| Is | An event: something happened | A state: something is so, now |
+| Arrives | Once | As reports, each one replacing the last |
+| Ends | On a timer, or when dismissed | When the program moves on, at the next prompt, or when you have seen it |
+| History | Yes | No |
+
+The status protocol's own specification makes the same split. It calls
+notifications "the wrong model" for this state.
+
+Acronyms: OSC is Operating System Command, the escape string a remote
+program sends (`ESC ]`, a number, `;`, text, then `ESC \` or BEL). ISR
+is the interrupt service routine that draws the panel line by line.
+PSRAM is the external pseudo-static RAM. DRAM here means the internal
+RAM, which is scarce. PTY is the pseudo-terminal on the host.
+
+---
+
+## The sequences
+
+### OSC 7501: Program Status Protocol
+
+Revision 0.4 (2026-10-10), from Superlogical's Rex terminal. kitty
+supports it since 0.50.0.
+
+```
+OSC 7501 ; state=working:app=rsync:progress=40 ST
+OSC 7501 ; state=blocked:kind=permission:app=claude-code:msg=<base64> ST
+OSC 7501 ; state=clear ST
+```
+
+- **Grammar.** Pairs `key=value` joined by `:`. A key is `[a-z]+`. A
+  value is `[A-Za-z0-9_.,+/=-]*`. Free text (`title`, `msg`) is base64
+  of UTF-8. The whole sequence is at most 4096 bytes.
+- **Keys:**
+
+| Key | Meaning |
+|---|---|
+| `state` | Required: `idle`, `working`, `blocked`, `done`, `error`, or `clear` (removes the record and everything under it, and with no `id` removes all records) |
+| `id` | Record path, segments joined by `/`, at most 128 bytes and 8 levels. Absent means the root record. |
+| `kind` | With `blocked` only: `permission`, `question` or `auth` |
+| `progress` | 0 to 100, with `working` or `blocked`. Absent means no percent is known. |
+| `app` | Program identifier, `[A-Za-z0-9_.+-]{1,32}`. A child record inherits its parent's. |
+| `title` | Short label, base64, at most 192 bytes decoded |
+| `msg` | One line of text, base64, at most 2048 bytes decoded |
+
+- **Records.** One record per `id`. A report replaces its record
+  entirely, so a key left out is cleared. A terminal must hold at
+  least 64 records and drops the least recently updated when full.
+- **Rejects.** A report is dropped whole if it has a missing or unknown
+  `state`, a malformed `id`, bad base64, a control character in the
+  decoded text, or a sequence over a size limit. Unknown keys are
+  ignored. If a key is repeated, its last value wins.
+- **Query.** `OSC 7501 ; ? ST`. The deck answers with one fixed
+  string that echoes nothing from the remote:
+  `OSC 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ST`.
+  The deck announces itself as `xterm-256color`, so asking is the only
+  way a tool can find support. This is the one exception to "the deck
+  answers no support query" in [host-messages.md](host-messages.md).
+
+### OSC 9;4: the older progress report
+
+ConEmu's progress report, `OSC 9 ; 4 ; state ; percent`, which many
+tools already send. The deck drops it today on purpose
+([host-messages.md](host-messages.md)). This module maps it onto the
+**root record**, as the 7501 specification allows:
+
+| 9;4 state | Meaning | Root record |
+|---|---|---|
+| 0 | No progress | `clear` |
+| 1 | Percent | `working`, `progress=N` |
+| 2 | Error | `error`, the percent kept for the bar |
+| 3 | Busy, no percent | `working`, no percent |
+| 4 | Paused | `working`, `progress=N`, plus a deck-only *paused* flag |
+
+7501 has no "paused" state, and `blocked` would be wrong: blocked means
+"needs you". Once any real 7501 report arrives, the deck stops mapping
+9;4 until the next full reset, as the specification asks. A mapped
+record has no lifetime rule of its own, so it also ends after 60 s
+without a report, the value the owner chose for the earlier progress
+idea in [notice-stack.md](notice-stack.md).
+
+### OSC 133;A: the prompt marker
+
+Shell integration sends `OSC 133 ; A` when a new prompt starts. The
+deck reads it only as a lifetime signal; see "Lifetimes" below. fish
+sends it as standard. bash and zsh need a line in their config, or a
+prompt tool that emits it. The deck draws nothing for it.
+
+## Lifetimes
+
+From the specification, with the deck's choices for the parts it
+leaves open:
+
+| State | Ends when |
+|---|---|
+| `working`, `blocked` | Replaced, cleared, or a new prompt (OSC 133;A) |
+| `idle` | Replaced, cleared, or a new prompt |
+| `done`, `error` | Replaced, cleared, or **seen**: a key press in the session, or a tap on the island |
+| Any mapped 9;4 record | As above, or 60 s without a report |
+| Everything | Full reset (RIS), or the end of the session |
+
+Over SSH the deck cannot see a process exit. Without OSC 133;A a program
+that crashes mid-`working` leaves its record up until the session ends,
+a reset, or the next report. Status has no heartbeat: the specification
+forbids requiring one.
+
+## What you see
+
+Four parts, from least to most screen:
+
+### 1. The progress bar
+
+A gradient line 2 or 3 px tall along the top edge of the panel. It
+shows while the most urgent record has a percent, or is working
+without one.
+
+| Record | Bar |
+|---|---|
+| `working`, percent | Filled to the percent, gradient |
+| `working`, no percent | A moving segment |
+| paused (from 9;4) | Filled, dimmed, still |
+| `blocked` | Filled, attention tone, still |
+| `error` | Full width, alert tone, for as long as the result shows |
+| `done` | Runs to full and leaves with the result |
+
+The drawn width eases towards the reported one, so a 1% step (8 px)
+slides rather than jumps. The bar covers the top pixels of terminal row
+0 and nothing else.
+
+### 2. The island
+
+An overlay pill, centred at the top, one row tall. It holds the status
+line:
+
+```
+                    [⠹ RUN 40% │ rsync: photos/2026 → nas]
+                    [◆ ALLOW │ claude-code: Run `make flash`?]
+                    [✓ DONE │ terraform]
+```
+
+- **The prefix is the deck's.** It is a state mark and a short label
+  from a fixed vocabulary, never from the remote:
+
+| Record | Label |
+|---|---|
+| `working` | `RUN`, plus the percent if there is one; the mark is the kit's spinner |
+| `blocked` | By `kind`: `ALLOW`, `ASK`, `AUTH`; no kind gives `WAIT` |
+| `done` | `DONE` |
+| `error` | `FAIL` |
+| `idle` | `IDLE` |
+
+  The marks are picked in uimock from glyphs the font has.
+- **The rest is the remote's.** `app`, then `title` or `msg`, in their
+  own style, sanitized, and cut to fit. See "Trust" below.
+- **Several records.** The island shows the most urgent: blocked, then
+  error, then working, then done, then idle. A tie goes to the most
+  recently updated. A count such as `+2` shows how many more exist.
+- **Width.** It grows to fit, up to a cap (start: half the screen),
+  one cell per frame.
+- **Touch.** A tap dismisses. A record that is done or failed counts as
+  seen and goes. Any other record keeps its place on the status page,
+  and the island stays hidden until that record's state, kind or text
+  changes. A long press opens the status page (long press is the deck's
+  "alternative" gesture everywhere). The island offers no action for
+  the program: the deck cannot answer for it.
+- **Moving aside.** When the cursor enters a cell the island covers,
+  the island moves to the next free slot in this order: top centre,
+  top right, top left. It stays there at least 2 s before trying top
+  centre again, so it does not bounce while you type. The bar stays at
+  the top edge whatever the island does.
+
+### 3. The tree peek
+
+When a record is added or removed, a compact panel unfolds down from
+the island. It shows up to 5 rows of the record tree, indented by
+depth, each with its prefix and progress. It folds back after about
+3 s. It unfolds at most once every 5 s, and a change made while it is
+open just refreshes it. The panel moves in whole rows, one per frame;
+overlay cells cannot move by pixels.
+
+### 4. The status page
+
+A deck page opened by a swipe down from the top edge, or from the
+in-session menu, because everything must work from the keyboard too.
+It shows:
+
+- the active record tree, with progress;
+- the presentation controls below, applied at once;
+- a way to clear records that are done or failed.
+
+It shows no history; records that ended are gone.
+
+## Presentation controls
+
+On the status page, and in Setup under the `[status]` section of
+`settings.ini`:
+
+| Control | Choices | Default |
+|---|---|---|
+| Progress bar | On / Off | On |
+| Status line | Off / While working / Always | While working |
+| Needs you (`blocked`) | Stay / Brief / Silent | Stay |
+| Result (`done`, `error`) | Until seen / Brief / Silent | Brief |
+| Tree peek | On / Off | On |
+
+Brief means about 4 s. Silent keeps the record on the status page and
+draws nothing over the terminal.
+
+## Trust
+
+Every field of a report is chosen by the remote, and not always by the
+program you meant. Any output can carry the sequence: a log line, a file
+shown with `cat`, a page fetched with `curl`. The top of the screen is
+also where the deck's own toasts appear. So:
+
+1. **The deck never asks for a secret over the terminal.** The PIN is
+   only ever typed on the lock pad, which is a full deck page. Anything
+   over the terminal asking for a PIN or a passphrase is fake, whatever
+   it looks like.
+2. **The prefix is deck text.** The state mark and label come from the
+   fixed vocabulary above. A remote that sends `app=deck` still shows
+   up as remote text after the prefix.
+3. **Remote text is cleaned.** Control characters, zero-width
+   characters and text-direction overrides are removed, as for host
+   messages, and the text is cut to fit.
+4. **A flood costs little.**
+   - The island redraws only when its visible content changes.
+   - The tree peek is rate-limited.
+   - The bar redraws only on a whole-pixel width change.
+   - The store keeps its record cap and drops the least recently
+     updated record.
+
+A remote can still paint row 0 with plain cells to look like the
+island. Fixing that needs a mark the cells cannot draw, such as a pixel
+outline from the ISR. It is left out until it proves to be a problem.
+
+## Module shape
+
+```
+ tsm (parser)          status (new, pure)        shell (cyberdeck_app)
+ OSC 7501  ─┐          records, rules,           island, peek, page,
+ OSC 9;4   ─┼─ msg ──▶ summary + generation ──▶  bar target ──▶ display
+ OSC 133;A ─┤  cb      counter                    (polled per tick)
+ RIS       ─┘
+```
+
+- **Parser.** `tsm_msg_kind_t` gains kinds for these four inputs; the
+  callback path is the same one titles and notifications take. The
+  parser's OSC buffer is 256 bytes and lives in DRAM with the rest of
+  the parser state, but a 7501 report can be 4096 bytes. So when the
+  OSC number reads `7501`, the parser switches to a 4 KB buffer in
+  PSRAM and validates the whole report, as the specification asks.
+  Every other OSC keeps the small buffer.
+- **`status` component.** Portable C, no OS headers, host-tested. It
+  holds the records, the 9;4 mapping, the lifetimes and the urgency
+  order. It exposes a summary: the most urgent record, counts by state,
+  and the tree for the page. A generation counter lets the shell poll
+  it with one read per tick, as it does `vterm_title_gen()`.
+- **Bar.** A new pass in the ISR band renderer, the same shape as the
+  visual bell's tag in `render_fx_pass.c`. At the frame tick it latches
+  the target width, tone and mode, then fills scanlines 0 to 2 in
+  bands that cover them. Gradient colours come from a short table or
+  are computed per pixel; an 800-entry table costs DRAM for no gain.
+  The new ISR code joins `tools/check_iram.py`'s patterns.
+- **Island, peek and page.** Overlay cells drawn with kit parts and the
+  style palette ([overlay-style.md](overlay-style.md)). Sketched first
+  as `mo-*` frames in uimock, then built in C to match.
+- **Top swipe.** A top-edge strip in `input_hal`, modelled on the
+  right-edge scroll strip, that turns a down-drag into "open the status
+  page".
+
+## Memory
+
+| Item | Pool | Size |
+|---|---|---|
+| 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
+| 7501 assembly buffer | PSRAM | 4 KB |
+| Bar state, latched per frame | DRAM | a few dozen bytes |
+
+The specification lets a terminal shorten `msg`. The deck keeps less
+than it receives.
+
+## Stages
+
+Each stage is one pull request and leaves the deck usable.
+
+1. **Store and parser.** The `status` component and its host suite. The
+   tsm kinds, the 7501 buffer and the query reply, plus fuzz cases.
+   Drive steps that feed reports and check the summary. Nothing on
+   screen.
+
+   Also `tools/status_demo.py`, a small script that runs on the host
+   and prints scenarios to the terminal: a root record with progress, a
+   tree of records with ids, each `blocked` kind, done and error, OSC
+   9;4 states 0 to 4, a 7501 report taking over from 9;4, and a flood.
+   No program emits OSC 7501 yet that the deck has been tested with.
+   The script is the test driver, so the tree is supported from the
+   first stage.
+2. **The bar.** The ISR pass and the `Progress bar` setting. Useful at
+   once with tools that already send OSC 9;4.
+3. **The island.** Status line, prefix vocabulary, held and brief
+   states, seen-on-key-or-tap, moving aside. uimock frames first.
+4. **The tree peek.**
+5. **The status page and the top swipe**, with the presentation
+   controls.
+
+## Other documents
+
+- [notice-stack.md](notice-stack.md): its progress item is withdrawn in
+  favour of this module.
+- [host-messages.md](host-messages.md): OSC 9;4 moves from "ignored" to
+  this module once stage 1 lands.
+- The deck toast and the visual bell may one day route through status
+  or the notification path. That is not part of this work.
+
+## Decisions (2026-12-02)
+
+The owner's answers to the first draft's questions:
+
+| Question | Answer |
+|---|---|
+| Answer `OSC 7501 ; ?`? | Yes, with the fixed string. |
+| Which program drives it first? | None known. A Python script (`tools/status_demo.py`) drives the tests, and the tree is in from stage 1. |
+| What does a tap on the island do? | It dismisses. A long press opens the status page. |
+| Status history? | None. |
+| Spoofing defences? | The no-secrets rule, the deck's prefix and the flood limits. Nothing more until a problem is seen. |
+| The deck toast and the bell? | Unchanged for now; maybe re-routed one day. |
+
+## References
+
+- Program Status Protocol (OSC 7501), revision 0.4, Superlogical
+  (Rex documentation, "program-status").
+- kitty, "Miscellaneous protocol extensions": reporting the status of
+  a program; kitty changelog 0.50.0.
+- ConEmu, "ANSI escape codes", OSC 9;4. Ghostty terminal API
+  reference, "ConEmu Extensions (OSC 9;n)".
+- FinalTerm / iTerm2 shell integration, OSC 133.
