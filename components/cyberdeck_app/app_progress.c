@@ -39,7 +39,7 @@ void progress_init(void)
                     app_status_fields, &s_pg.cfg);
 }
 
-/* The kit's tones are muted for text cells; a 3 px line needs more. */
+/* The kit keeps its tones soft for text cells. A 3 px line needs more. */
 static color_t boost(color_t c)
 {
     int r = ((c >> 11) & 0x1F) * 13 / 10, g = ((c >> 5) & 0x3F) * 13 / 10,
