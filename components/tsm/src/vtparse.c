@@ -105,8 +105,16 @@ static inline void emit_csi(vtparse_t *p, uint8_t final)
 
 static inline void emit_osc(vtparse_t *p)
 {
-    p->osc_buf[p->osc_len] = 0; /* null-terminate */
-    p->cb.osc(p->osc_buf, p->osc_len, p->user);
+    p->osc_dst[p->osc_len] = 0; /* null-terminate */
+    p->cb.osc(p->osc_dst, p->osc_len, p->user);
+}
+
+static void osc_begin(vtparse_t *p)
+{
+    p->osc_len  = 0;
+    p->osc_full = false;
+    p->osc_dst  = p->osc_buf;
+    p->osc_cap  = VTP_OSC_MAX;
 }
 
 /* Append one codepoint to the OSC string as UTF-8. The first one that does
@@ -117,11 +125,11 @@ static void osc_put(vtparse_t *p, uint32_t cp)
     if (p->osc_full || cp < 0x20u || (cp >= 0x7Fu && cp <= 0x9Fu))
         return;
     const int n = cp < 0x80u ? 1 : cp < 0x800u ? 2 : 3;
-    if (p->osc_len + n > VTP_OSC_MAX) {
+    if (p->osc_len + n > p->osc_cap) {
         p->osc_full = true;
         return;
     }
-    uint8_t *o = &p->osc_buf[p->osc_len];
+    uint8_t *o = &p->osc_dst[p->osc_len];
     if (n == 1) {
         o[0] = (uint8_t)cp;
     } else if (n == 2) {
@@ -133,6 +141,13 @@ static void osc_put(vtparse_t *p, uint32_t cp)
         o[2] = (uint8_t)(0x80u | (cp & 0x3Fu));
     }
     p->osc_len += n;
+    if (p->long_buf && p->osc_dst == p->osc_buf
+        && p->osc_len == p->long_prefix_len
+        && memcmp(p->osc_buf, p->long_prefix, (size_t)p->osc_len) == 0) {
+        memcpy(p->long_buf, p->osc_buf, (size_t)p->osc_len);
+        p->osc_dst = p->long_buf;
+        p->osc_cap = p->long_cap;
+    }
 }
 
 static inline void emit_dcs(vtparse_t *p, uint8_t final)
@@ -237,8 +252,7 @@ static inline void st_esc(vtparse_t *p, uint8_t b)
         p->prev_string = VTP_STR_NONE;
         p->state = VTP_ST_CSI_ENTRY;
     } else if (b == 0x5D) {         /* ']' → OSC */
-        p->osc_len     = 0;
-        p->osc_full    = false;
+        osc_begin(p);
         p->prev_string = VTP_STR_NONE;
         p->state       = VTP_ST_OSC_STRING;
     } else if (b == 0x50) {         /* 'P' → DCS */
@@ -440,7 +454,24 @@ void vtparse_init(vtparse_t *p, const vt_callbacks_t *cb, void *user)
     p->state = VTP_ST_GROUND;
     for (int i = 0; i < VTP_PARAMS_MAX; i++)
         p->params[i] = -1;
+    osc_begin(p);
 }
+
+void vtparse_set_long_osc(vtparse_t *p, uint8_t *buf, int cap,
+                          const char *prefix)
+{
+    const size_t n = prefix ? strlen(prefix) : 0;
+    if (!buf || cap <= VTP_OSC_MAX || n == 0 || n >= sizeof p->long_prefix) {
+        p->long_buf = NULL;
+        return;
+    }
+    memcpy(p->long_prefix, prefix, n);
+    p->long_prefix_len = (int)n;
+    p->long_buf = buf;
+    p->long_cap = cap;
+}
+
+bool vtparse_osc_cut(const vtparse_t *p) { return p->osc_full; }
 
 void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len)
 {

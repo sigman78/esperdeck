@@ -775,12 +775,12 @@ ui_rect_t ui_sheet(const ui_sheet_t *s)
 
     ui_dim();
     const ui_rect_t area = ui_rect(0, 0, cols, rows > 1 ? rows - 1 : rows);
-    const ui_rect_t sheet = ui_center(area, 2 * cw + g + 2, 15);
+    const ui_rect_t sheet = ui_center(area, 2 * cw + g + 2, 18);
     ui_fill(sheet.x, sheet.y, sheet.w, sheet.h, UI_TEXT);
     ui_rect_t inn = ui_inset(sheet, 1, 1);
     const int x2 = inn.x + cw + g;
 
-    ui_focus_default(s->id_notes);
+    ui_focus_default(s->id_status);
     ui_title(ui_cut_top(&inn, 3), "Session", str(s->host), NULL, true);
     int y = ui_cut_top(&inn, 2).y;
     const bool set = s->title && s->title[0];
@@ -789,16 +789,21 @@ ui_rect_t ui_sheet(const ui_sheet_t *s)
             set ? s->title : "not set", set ? UI_TEXT : UI_MUTED, UI_LEFT);
 
     y = ui_cut_top(&inn, 3).y;
-    ui_part(ui_rect(inn.x, y, cw, 3), s->id_notes,
+    ui_part(ui_rect(inn.x, y, cw, 3), s->id_status,
+            &(ui_part_t){ .title = "Status", .right = s->status,
+                          .flags = s->status_bold ? UI_PART_RIGHT_BOLD : 0 },
+            NULL);
+    ui_part(ui_rect(x2, y, cw, 3), s->id_notes,
             &(ui_part_t){ .title = "Notifications", .right = s->notes,
                           .flags = s->notes_bold ? UI_PART_RIGHT_BOLD : 0 },
             NULL);
-    ui_part(ui_rect(x2, y, cw, 3), s->id_setup,
-            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
     y = ui_cut_top(&inn, 3).y;
-    ui_part(ui_rect(inn.x, y, cw, 3), s->id_reset,
+    ui_part(ui_rect(inn.x, y, cw, 3), s->id_setup,
+            &(ui_part_t){ .title = "Setup", .right = UI_S_CHEVRON }, NULL);
+    ui_part(ui_rect(x2, y, cw, 3), s->id_reset,
             &(ui_part_t){ .title = "Reset terminal" }, NULL);
-    ui_part(ui_rect(x2, y, cw, 3), s->id_disconnect,
+    y = ui_cut_top(&inn, 3).y;
+    ui_part(ui_rect(inn.x, y, cw, 3), s->id_disconnect,
             &(ui_part_t){ .title = "Disconnect", .tone = UI_TONE_TINT,
                           .accent = OVERLAY_COL_RED }, NULL);
 
@@ -829,6 +834,79 @@ void ui_note_row(ui_rect_t r, const ui_note_t *e, int right_w)
         room -= tl + 2;
     }
     if (room > 0) ui_text(ui_rect(x, r.y, room, 1), str(e->body), UI_TEXT, UI_LEFT);
+}
+
+static const struct {
+    uint16_t cp;
+    uint8_t  pen;
+    char     label[6];
+} MARKS[] = {
+    [UI_MARK_RUN]   = { 0x25B6, OVERLAY_COL_CYAN,    "RUN" },
+    [UI_MARK_SPIN]  = { 0,      OVERLAY_COL_CYAN,    "RUN" },
+    [UI_MARK_HOLD]  = { 0x25AE, OVERLAY_COL_CYAN,    "HOLD" },
+    [UI_MARK_ALLOW] = { 0x25C6, OVERLAY_COL_AMBER,   "ALLOW" },
+    [UI_MARK_ASK]   = { 0x25C6, OVERLAY_COL_AMBER,   "ASK" },
+    [UI_MARK_AUTH]  = { 0x25C6, OVERLAY_COL_AMBER,   "AUTH" },
+    [UI_MARK_WAIT]  = { 0x25C6, OVERLAY_COL_AMBER,   "WAIT" },
+    [UI_MARK_DONE]  = { 0x2713, OVERLAY_COL_GREEN,   "DONE" },
+    [UI_MARK_FAIL]  = { 0x2718, OVERLAY_COL_RED,     "FAIL" },
+    [UI_MARK_IDLE]  = { 0x25CB, OVERLAY_COL_DEFAULT, "IDLE" },
+};
+
+/* A percent as 8 cells in eighths of a cell. */
+static void mini_bar(int x, int y, int pct, uint8_t style)
+{
+    static const uint16_t EIGHTHS[7] = {
+        0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589,
+    };
+    const int fill = (pct * 64 * 2 + 100) / 200;
+    ui_pen(OVERLAY_COL_CYAN);
+    for (int i = 0; i < 8; i++) {
+        const int n = fill - i * 8;
+        const uint16_t cp = n >= 8 ? 0x2588 : n > 0 ? EIGHTHS[n - 1] : 0x2591;
+        ui_putch(x + i, y, cp, n > 0 ? style : UI_MUTED);
+    }
+}
+
+void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
+{
+    const int mark = e->mark < (int)(sizeof MARKS / sizeof MARKS[0]) ? e->mark : UI_MARK_IDLE;
+    const int depth = e->depth > 6 ? 6 : e->depth;
+    int x = r.x + 1 + depth * 2;
+    ui_pen(MARKS[mark].pen);
+    ui_putch(x, r.y, mark == UI_MARK_SPIN ? spinner_glyph(frame) : MARKS[mark].cp,
+             UI_TEXT | UI_BOLD);
+    ui_text(ui_rect(x + 2, r.y, 5, 1), MARKS[mark].label, UI_TEXT | UI_BOLD,
+            UI_LEFT);
+    x += 8;
+    int room = r.x + r.w - 2 - UI_PROG_RIGHT_W - x;
+    const char *const text[3] = { e->app, e->title, e->msg };
+    static const uint8_t pen[3] = { OVERLAY_COL_CYAN, OVERLAY_COL_DEFAULT,
+                                    OVERLAY_COL_DEFAULT };
+    static const uint8_t style[3] = { UI_TEXT, UI_TEXT | UI_BOLD, UI_TEXT };
+    for (int i = 0; i < 3 && room > 0; i++) {
+        if (!has(text[i])) continue;
+        const int len = ui_len(text[i]), n = len < room ? len : room;
+        ui_pen(pen[i]);
+        ui_text(ui_rect(x, r.y, n, 1), text[i], style[i], UI_LEFT);
+        x += n + 2;
+        room -= n + 2;
+    }
+
+    const int rx = r.x + r.w - 1 - UI_PROG_RIGHT_W;
+    const bool runs = mark == UI_MARK_RUN || mark == UI_MARK_HOLD;
+    if (runs && e->progress >= 0) {
+        char pct[8];
+        snprintf(pct, sizeof pct, "%d %%", e->progress);
+        mini_bar(rx, r.y, e->progress, mark == UI_MARK_HOLD ? UI_MUTED : UI_TEXT);
+        ui_pen(OVERLAY_COL_DEFAULT);
+        ui_units(ui_rect(rx + 9, r.y, 5, 1), pct, UI_TEXT, UI_MUTED, UI_RIGHT);
+    } else {
+        ui_pen(OVERLAY_COL_DEFAULT);
+        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), str(e->right), UI_TEXT,
+                 UI_MUTED, UI_RIGHT);
+    }
+    ui_pen(OVERLAY_COL_DEFAULT);
 }
 
 void ui_entry(ui_rect_t r, ui_id_t id, const char *label, const char *value,

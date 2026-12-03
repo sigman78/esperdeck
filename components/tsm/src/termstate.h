@@ -40,6 +40,9 @@ typedef struct {
     bool sync_update;  /* ?2026 — synchronized output: freeze renderer */
 } tsm_mode_t;
 
+/* An OSC 7501 report is at most 4096 bytes in all, so its text fits. */
+#define TSM_OSC_LONG_MAX 4096
+
 struct tsm_s {
     int cols;
     int rows;
@@ -118,6 +121,10 @@ struct tsm_s {
     /* Host message callback (title, notifications) */
     tsm_msg_fn_t      msg_cb;
     void             *msg_user;
+
+    /* OSC 7501 strings outrun the parser's own buffer (in PSRAM, may be
+     * NULL: longer reports then arrive cut and drop). */
+    uint8_t          *osc_long;
 };
 
 /* ── Internal helpers (used only within termstate.c) ─────────────────────── */

@@ -1,6 +1,7 @@
 /*
  * render_fx_pass.c — effect APPLICATION on rendered bands: clip window,
- * wobble, static burst, bell tag, and the once-per-frame tick.
+ * wobble, static burst, bell tag, progress bar, and the once-per-frame
+ * tick.
  * display_fx.c (display_fx_internal.h) owns effect STATE. Every pass does
  * bounded per-band work; none is hot.
  */
@@ -33,6 +34,89 @@ static DRAM_ATTR struct {
 
 void display_bell(void) { s_bell.frames = BELL_TOTAL; }
 
+/* Progress bar. The shell writes s_bar_in under a seqlock, like
+ * g_fx_cfg; the frame tick copies a consistent version and eases the
+ * width. The gradient runs over the drawn part, so its leading edge is
+ * always the brightest. It steps every BAR_STEP px and carries its
+ * colour in 8.8 fixed point per channel, without a table. */
+#define BAR_STEP   8                        /* px per gradient step */
+#define BAR_SWEEP  160                      /* moving segment, px   */
+#define BAR_SPEED  6                        /* moving px per frame  */
+
+static DRAM_ATTR volatile display_bar_t s_bar_in;
+static DRAM_ATTR volatile uint8_t       s_bar_gen;
+
+static DRAM_ATTR struct {
+    uint8_t gen;                 /* s_bar_gen of the copy in use */
+    bool    show, moving;
+    int     target, drawn, head; /* px; head = segment's right edge */
+    int32_t c0[3], c1[3], dc[3]; /* 8.8 per channel */
+} s_bar = {};
+
+void display_bar_set(const display_bar_t *b)
+{
+    s_bar_gen++;                 /* odd: write in flight */
+    s_bar_in.show   = b->show;
+    s_bar_in.moving = b->moving;
+    s_bar_in.width  = b->width > DISPLAY_WIDTH ? DISPLAY_WIDTH : b->width;
+    s_bar_in.from   = b->from;
+    s_bar_in.to     = b->to;
+    s_bar_gen++;                 /* even: consistent */
+}
+
+static IRAM_ATTR void bar_channels(color_t c, int32_t out[3])
+{
+    out[0] = (int32_t)((c >> 11) & 0x1F) << 8;
+    out[1] = (int32_t)((c >> 5) & 0x3F) << 8;
+    out[2] = (int32_t)(c & 0x1F) << 8;
+}
+
+static IRAM_ATTR void bar_latch(void)
+{
+    const uint8_t g1 = s_bar_gen;
+    if ((g1 & 1) || g1 == s_bar.gen) return;
+    const display_bar_t in = {
+        .show = s_bar_in.show, .moving = s_bar_in.moving,
+        .width = s_bar_in.width, .from = s_bar_in.from, .to = s_bar_in.to,
+    };
+    if (g1 != s_bar_gen) return;         /* torn: try next frame */
+    s_bar.gen = g1;
+    if (in.show && !s_bar.show) s_bar.drawn = 0;
+    s_bar.show   = in.show;
+    s_bar.moving = in.moving;
+    s_bar.target = in.width;
+    bar_channels(in.from, s_bar.c0);
+    bar_channels(in.to, s_bar.c1);
+}
+
+/* Spread the gradient over @p span px. One divide per channel, once a
+ * frame. */
+static IRAM_ATTR void bar_spread(int span)
+{
+    int steps = (span + BAR_STEP - 1) / BAR_STEP - 1;
+    if (steps < 1) steps = 1;
+    for (int i = 0; i < 3; i++)
+        s_bar.dc[i] = (s_bar.c1[i] - s_bar.c0[i]) / steps;
+}
+
+static IRAM_ATTR void bar_tick(void)
+{
+    bar_latch();
+    if (!s_bar.show) return;
+    if (s_bar.moving) {
+        s_bar.head += BAR_SPEED;
+        if (s_bar.head >= DISPLAY_WIDTH + BAR_SWEEP) s_bar.head = 0;
+        bar_spread(BAR_SWEEP);
+        return;
+    }
+    /* Ease: a quarter of the gap per frame, at least one pixel. */
+    const int gap = s_bar.target - s_bar.drawn;
+    int step = gap / 4;
+    if (step == 0) step = gap > 0 ? 1 : (gap < 0 ? -1 : 0);
+    s_bar.drawn += step;
+    bar_spread(s_bar.drawn);
+}
+
 /* Tick per-frame counters — called once per frame (scanline 0). */
 IRAM_ATTR void render_fx_frame_tick(void)
 {
@@ -41,6 +125,7 @@ IRAM_ATTR void render_fx_frame_tick(void)
     if (g_fx_wipe_left     > 0) g_fx_wipe_left--;
     if (g_fx_collapse_left > 0) g_fx_collapse_left--;
     if (g_fx_static_left   > 0) g_fx_static_left--;
+    bar_tick();
     /* Visual bell: latch this frame's on/off flash phase. */
     if (s_bell.frames > 0) {
         s_bell.show = ((BELL_TOTAL - s_bell.frames) / BELL_HALF) % 2 == 0;
@@ -213,6 +298,34 @@ IRAM_ATTR void render_fx_static(color_t *dst, int start_scan, int num_scans)
             p[i + 1] = s_fx_noise[(r >> 4)  & 15];
             p[i + 2] = s_fx_noise[(r >> 8)  & 15];
             p[i + 3] = s_fx_noise[(r >> 12) & 15];
+        }
+    }
+}
+
+/* Progress bar: paint scanlines 0 .. DISPLAY_BAR_H-1 of the first band. */
+IRAM_ATTR void render_fx_progress_bar(color_t *dst, int start_scan,
+                                      int num_scans)
+{
+    if (start_scan != 0 || !s_bar.show) return;
+    /* x0 is where the gradient starts; the moving segment may begin
+     * off the left edge, so painting starts at max(x0, 0). */
+    int x0 = 0, x1 = s_bar.drawn;
+    if (s_bar.moving) {
+        x0 = s_bar.head - BAR_SWEEP;
+        x1 = s_bar.head < DISPLAY_WIDTH ? s_bar.head : DISPLAY_WIDTH;
+    }
+    if (x1 <= 0 || x1 <= x0) return;
+    const int rows = num_scans < DISPLAY_BAR_H ? num_scans : DISPLAY_BAR_H;
+    int32_t c[3] = { s_bar.c0[0], s_bar.c0[1], s_bar.c0[2] };
+    for (int x = x0; x < x1; x += BAR_STEP) {
+        const color_t col = (color_t)(((c[0] >> 8) << 11)
+                                    | ((c[1] >> 8) << 5) | (c[2] >> 8));
+        c[0] += s_bar.dc[0]; c[1] += s_bar.dc[1]; c[2] += s_bar.dc[2];
+        const int a = x > 0 ? x : 0;
+        const int b = x + BAR_STEP < x1 ? x + BAR_STEP : x1;
+        for (int r = 0; r < rows; r++) {
+            color_t *p = dst + r * DISPLAY_WIDTH;
+            for (int i = a; i < b; i++) p[i] = col;
         }
     }
 }

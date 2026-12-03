@@ -579,6 +579,10 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
         }
         return;
     }
+    if (ev->type == CYBERDECK_INPUT_SWIPE) {
+        status_open(now);
+        return;
+    }
     /* Right-edge drag, content-follows-finger: down pulls older lines in. */
     if (ev->type == CYBERDECK_INPUT_SCROLL) {
         int rows = ui_drag_rows(&s_scroll_drag, ev->dy, font_height());

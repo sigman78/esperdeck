@@ -923,6 +923,7 @@ const MO_SETUP = [
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
     { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
     { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
+    { t: 'toggle', key: 'pbar', label: 'Progress bar', init: true },
     { t: 'act', label: 'Clear host keys', accent: C.RED, danger: true, ask: 'Clear every pinned host key?' },
     { t: 'act', label: 'Factory reset', accent: C.RED, danger: true, ask: 'Erase every host and setting?' }] },
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
@@ -1668,45 +1669,6 @@ function moNotesRight(st) {
   return { right: `${count || 'none'} ›` };
 }
 
-// Session sheet: a slate sheet centred over the dimmed terminal, above the
-// status row. The title the remote set is the first line under the header.
-// The actions are in two columns and the clocks share a line. st.title is
-// the title; '' is a remote that set none.
-const MO_SHEET_COL = 27;
-function moSheet(ui, app) {
-  const st = app.state, p = moHostOf(st), m = ui.metrics();
-  ui.term(TERM_LINES, MO_TERM_FG, 0);
-  ui.dim();
-  const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
-  const title = st.title === undefined ? MO_HOST_TITLE : st.title;
-  const cw = MO_SHEET_COL, g = m.gutter, lw = 9;
-  const sheet = center(area, 2 * cw + g + 2, 15);
-  ui.fill(sheet, ' ', S.TEXT);
-  const inn = inset(sheet, 1, 1), x2 = inn.x + cw + g;
-  const label = (x, y, text) => { ui.pen(MO_LABEL); ui.text(rect(x, y, lw, 1), text, S.TEXT, LEFT); };
-  moFirst(ui, MO_ID.BTN);
-  moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
-  let y = cutTop(inn, 2).y;
-  label(inn.x + 1, y, 'Title');
-  ui.pen(C.DEFAULT);
-  ui.text(rect(inn.x + 1 + lw, y, inn.w - 2 - lw, 1), title || 'not set', title ? S.TEXT : S.MUTED, LEFT);
-  y = cutTop(inn, 3).y;
-  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN, { title: 'Notifications', ...moNotesRight(st) },
-    { tap: () => app.go('mo-notes') });
-  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 1, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
-  y = cutTop(inn, 3).y;
-  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 2, { title: 'Reset terminal' }, { tap: () => app.back() });
-  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 3, { title: 'Disconnect', tone: 'tint', accent: C.RED },
-    { tap: () => app.home() });
-  y = cutTop(inn, 1).y + 1;
-  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([l, v], i) => {
-    const x = (i ? x2 : inn.x) + 1;
-    label(x, y, l);
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(x + lw, y, cw - 2 - lw, 1), v, S.TEXT, S.MUTED);
-  });
-}
-
 // The right end of a history row: the repeat count, then the age.
 function moNoteRight(e) {
   return `${e.reps > 1 ? `×${e.reps}  ` : ''}${moSpan(e.age)}`;
@@ -1754,6 +1716,207 @@ function moNotes(ui, app) {
   const hint = st.mode === 'off' ? 'Notifications are off: Setup, System.'
     : st.missed ? `${st.missed} more came too fast to keep.` : 'The bar at the top goes back.';
   moBarRow(ui, pg.status, app.note || hint, 'Esc back');
+}
+
+// ---- Program status page (docs/program-status.md) ----
+
+// Records as the store keeps them, in tree order (by id). progress -1 is
+// none. age is seconds since the record arrived.
+const MO_STATUS_LIST = [
+  { id: '', state: 'blocked', kind: 'permission', app: 'claude-code', msg: 'Run `make flash`?', age: 40 },
+  { id: 'deploy', state: 'working', progress: 40, app: 'deploy', title: 'Deploy prod', age: 95 },
+  { id: 'deploy/web', state: 'done', app: 'deploy', title: 'web', age: 12 },
+  { id: 'deploy/web/assets', state: 'working', progress: 80, app: 'deploy', title: 'assets', age: 30 },
+  { id: 'deploy/db', state: 'blocked', kind: 'question', app: 'psql', title: 'migrate',
+    msg: 'Drop column `legacy`?', age: 8 },
+  { id: 'rsync', state: 'working', progress: -1, app: 'rsync', msg: 'photos/2026 → nas', age: 300 },
+  { id: 'build', state: 'error', app: 'make', msg: 'link failed: 3 undefined symbols', age: 3 },
+  { id: 'fetch', state: 'working', progress: 65, paused: true, app: 'curl', msg: 'image.iso', age: 600 },
+];
+
+// A long tree for the pager: a build with a step per package.
+const MO_STATUS_LONG = [
+  { id: '', state: 'working', progress: 30, app: 'ci', title: 'Pipeline 8841', age: 400 },
+  ...['core', 'display', 'font', 'input', 'pstatus', 'storage', 'ssh', 'tsm', 'ui', 'vterm',
+    'wifi', 'esp_hid', 'libssh2', 'monocypher', 'app', 'sim', 'tests', 'docs', 'tools']
+    .map((n, i) => ({ id: `build/${n}`, state: i < 6 ? 'done' : i === 6 ? 'error' : 'working',
+      progress: i < 7 ? -1 : (i * 13) % 100, app: 'cmake', title: n,
+      msg: i === 6 ? 'undefined reference to `mbedtls_pk_free`' : '', age: 300 - i * 10 })),
+];
+
+// The records a frame shows. st.list: 'long' or 'none'; st.cleared drops
+// the results, as Clear finished does.
+const moResult = (e) => e.state === 'done' || e.state === 'error';
+function moStatusRecs(st) {
+  const all = st.list === 'long' ? MO_STATUS_LONG : st.list === 'none' ? [] : MO_STATUS_LIST;
+  return st.cleared ? all.filter((e) => !moResult(e)) : all;
+}
+
+// The deck's own prefix: a mark and a label from a fixed vocabulary.
+function moStatusMark(r, frame) {
+  if (r.state === 'working') {
+    if (r.paused) return { cp: G.VBAR, label: 'HOLD', pen: C.CYAN };
+    return { cp: r.progress < 0 ? spinnerGlyph(frame) : G.PLAY, label: 'RUN', pen: C.CYAN };
+  }
+  if (r.state === 'blocked') {
+    const label = { permission: 'ALLOW', question: 'ASK', auth: 'AUTH' }[r.kind] || 'WAIT';
+    return { cp: G.DIAMOND, label, pen: C.AMBER };
+  }
+  if (r.state === 'done') return { cp: G.CHECK, label: 'DONE', pen: C.GREEN };
+  if (r.state === 'error') return { cp: G.CROSS, label: 'FAIL', pen: C.RED };
+  return { cp: G.LED_OFF, label: 'IDLE', pen: C.DEFAULT };
+}
+
+// A percent as an 8-cell bar in eighths, then the number.
+const MO_EIGHTHS = [0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589];
+function moMiniBar(ui, x, y, pct, pen, style) {
+  const w = 8, fill = Math.round(pct * w * 8 / 100);
+  ui.pen(pen);
+  for (let i = 0; i < w; i++) {
+    const n = fill - i * 8;
+    const cp = n >= 8 ? G.BLOCK : n > 0 ? MO_EIGHTHS[n - 1] : G.SHADE1;
+    ui.putch(x + i, y, cp, n > 0 ? style : S.MUTED);
+  }
+}
+
+// The right end of a row: a bar and the percent while it runs, else the
+// age. rw is the right column's width, the same for every row.
+const MO_STATUS_RW = 14;
+function moStatusRight(ui, r, e) {
+  const x = r.x + r.w - 1 - MO_STATUS_RW;
+  if (e.state === 'working' && e.progress >= 0) {
+    moMiniBar(ui, x, r.y, e.progress, C.CYAN, e.paused ? S.MUTED : S.TEXT);
+    ui.pen(C.DEFAULT);
+    moUnits(ui, rect(x + 9, r.y, 5, 1), `${e.progress} %`, S.TEXT, S.MUTED, RIGHT);
+  } else {
+    ui.pen(C.DEFAULT);
+    moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), moSpan(e.age), S.TEXT, S.MUTED, RIGHT);
+  }
+}
+
+// One record, indented by depth. The deck's prefix comes first. Then the
+// remote's text: app in the label hue, title, msg. Text that does not
+// fit ends in an ellipsis. Rows are text, not touch targets.
+function moStatusRow(ui, r, e, frame) {
+  const depth = e.id ? Math.min(e.id.split('/').length, 6) : 0;
+  const m = moStatusMark(e, frame);
+  let x = r.x + 1 + depth * 2;
+  ui.pen(m.pen);
+  ui.putch(x, r.y, m.cp, S.TEXT | BOLD);
+  ui.text(rect(x + 2, r.y, 5, 1), m.label, S.TEXT | BOLD, LEFT);
+  x += 8;
+  let room = r.x + r.w - 2 - MO_STATUS_RW - x;
+  const put = (text, pen, style) => {
+    if (!text || room <= 0) return;
+    const n = Math.min(moLen(text), room);
+    ui.pen(pen);
+    ui.text(rect(x, r.y, n, 1), text, style, LEFT);
+    x += n + 2;
+    room -= n + 2;
+  };
+  put(e.app, MO_LABEL, S.TEXT);
+  put(e.title, C.DEFAULT, S.TEXT | BOLD);
+  put(e.msg, C.DEFAULT, S.TEXT);
+  moStatusRight(ui, r, e);
+  ui.pen(C.DEFAULT);
+}
+
+// The presentation controls under the tree: a two-column form. Needs you
+// and Result take Stay / Brief / Silent; the bar is a switch.
+const MO_SHOW = ['Stay', 'Brief', 'Silent'];
+function moStatusControls(ui, st, body) {
+  const g = moFormCols(body, moCapW('Needs you'), moCapW('Bar'));
+  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true });
+  let y = moFormRow(ui, body, g, 0, 'Needs you', 'Bar');
+  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, MO_SHOW, opt.wait, (i) => { opt.wait = i; });
+  moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 8, opt.bar, {}, { tap: () => { opt.bar = !opt.bar; } });
+  y = moFormRow(ui, body, g, 1, 'Result');
+  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
+}
+
+// The status page: the record tree, paged, with the controls below it.
+// The header counts the records unless the pager takes the room.
+// st.spage is the page.
+function moStatus(ui, app) {
+  const st = app.state, pg = moPage(ui), body = pg.body;
+  const all = moStatusRecs(st);
+  const ctl = cutBottom(body, 6);
+  cutBottom(body, 1);
+  const rail = cutRight(body, 1);
+  cutRight(body, 1);
+  const per = Math.max(1, body.h), pages = Math.max(1, Math.ceil(all.length / per));
+  st.spage = Math.min(Math.max(st.spage | 0, 0), pages - 1);
+  const finished = all.some(moResult);
+  let head = moPager(ui, pg.header, st.spage, pages,
+    { prev: { tap: () => st.spage-- }, next: { tap: () => st.spage++ } });
+  if (finished) head = moPills(ui, head, [{ id: MO_ID.BTN, label: 'Clear finished',
+    act: { tap: () => { st.cleared = true; app.note = 'Cleared'; } } }]);
+  moFirst(ui, MO_ID.OPT);
+  moHeader(ui, head, { path: 'Session', title: 'Status',
+    note: all.length && pages === 1 ? `${all.length} record${all.length > 1 ? 's' : ''}` : '',
+    back: { tap: () => app.back() } });
+  moRail(ui, rail, st.spage, pages);
+  if (!all.length) {
+    ui.pen(C.DEFAULT);
+    ui.text(rect(body.x + 1, body.y, body.w - 2, 1), 'No program has reported a status.', S.MUTED, LEFT);
+  }
+  all.slice(st.spage * per, st.spage * per + per)
+    .forEach((e, i) => moStatusRow(ui, rect(body.x, body.y + i, body.w, 1), e, ui.frameNo));
+  moStatusControls(ui, st, ctl);
+  ui.key('PageUp', () => { if (st.spage > 0) st.spage--; });
+  ui.key('PageDown', () => { if (st.spage < pages - 1) st.spage++; });
+  moBarRow(ui, pg.status, app.note || 'A change applies at once.',
+    'PgUp PgDn page  Esc back');
+}
+
+// The Status part of the sheet: what needs you, else how many records.
+function moStatusPart(st) {
+  const all = moStatusRecs(st), wait = all.filter((e) => e.state === 'blocked').length;
+  if (wait) return { right: `${wait} need you ›`, rightBold: true };
+  return { right: `${all.length || 'none'} ›` };
+}
+
+// Session sheet: a slate sheet centred over the dimmed terminal, above the
+// status row. The title the remote set is the first line under the header.
+// The actions are in two columns, Disconnect alone on the last row, and
+// the clocks share a line. st.title is the title; '' is a remote that set
+// none.
+const MO_SHEET_COL = 27;
+function moSheet(ui, app) {
+  const st = app.state, p = moHostOf(st), m = ui.metrics();
+  ui.term(TERM_LINES, MO_TERM_FG, 0);
+  ui.dim();
+  const area = rect(0, 0, ui.cols, ui.rows > 1 ? ui.rows - 1 : ui.rows);
+  const title = st.title === undefined ? MO_HOST_TITLE : st.title;
+  const cw = MO_SHEET_COL, g = m.gutter, lw = 9;
+  const sheet = center(area, 2 * cw + g + 2, 18);
+  ui.fill(sheet, ' ', S.TEXT);
+  const inn = inset(sheet, 1, 1), x2 = inn.x + cw + g;
+  const label = (x, y, text) => { ui.pen(MO_LABEL); ui.text(rect(x, y, lw, 1), text, S.TEXT, LEFT); };
+  moFirst(ui, MO_ID.BTN);
+  moHeader(ui, cutTop(inn, 3), { path: 'Session', title: p.name, back: { tap: () => app.back() } });
+  let y = cutTop(inn, 2).y;
+  label(inn.x + 1, y, 'Title');
+  ui.pen(C.DEFAULT);
+  ui.text(rect(inn.x + 1 + lw, y, inn.w - 2 - lw, 1), title || 'not set', title ? S.TEXT : S.MUTED, LEFT);
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN, { title: 'Status', ...moStatusPart(st) },
+    { tap: () => app.go('mo-status') });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 1, { title: 'Notifications', ...moNotesRight(st) },
+    { tap: () => app.go('mo-notes') });
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 2, { title: 'Setup', right: '›' }, { tap: () => app.go('mo-setup') });
+  moPart(ui, rect(x2, y, cw, 3), MO_ID.BTN + 3, { title: 'Reset terminal' }, { tap: () => app.back() });
+  y = cutTop(inn, 3).y;
+  moPart(ui, rect(inn.x, y, cw, 3), MO_ID.BTN + 4, { title: 'Disconnect', tone: 'tint', accent: C.RED },
+    { tap: () => app.home() });
+  y = cutTop(inn, 1).y + 1;
+  [['Uptime', '2 h 14 min'], ['Session', '14 min']].forEach(([l, v], i) => {
+    const x = (i ? x2 : inn.x) + 1;
+    label(x, y, l);
+    ui.pen(C.DEFAULT);
+    moUnits(ui, rect(x + lw, y, cw - 2 - lw, 1), v, S.TEXT, S.MUTED);
+  });
 }
 
 // Block, box and mark glyphs the look draws with, at this font. Each
@@ -1907,8 +2070,12 @@ export const MO_GATE = [
     state: () => ({ ask: { title: 'Replace the pinned key?', verb: 'Replace', accent: C.RED,
                            lines: ['A changed key can mean an attack.', 'The old pin is lost.'] } }) },
   { name: 'mo-menu', sketch: 'mo-menu', pose: { focus: MO_ID.BTN } },
-  { name: 'mo-menu-empty', sketch: 'mo-menu', state: () => ({ title: '', unread: 0, count: 0 }) },
+  { name: 'mo-menu-empty', sketch: 'mo-menu', state: () => ({ title: '', unread: 0, count: 0, list: 'none' }) },
   { name: 'mo-menu-long', sketch: 'mo-menu', state: () => ({ title: MO_LONG_TITLE }) },
+  { name: 'mo-status', sketch: 'mo-status' },
+  { name: 'mo-status-calm', sketch: 'mo-status', state: () => ({ cleared: true }) },
+  { name: 'mo-status-long', sketch: 'mo-status', state: () => ({ list: 'long' }) },
+  { name: 'mo-status-empty', sketch: 'mo-status', state: () => ({ list: 'none' }) },
   { name: 'mo-notes', sketch: 'mo-notes' },
   { name: 'mo-notes-empty', sketch: 'mo-notes', state: () => ({ notes: 0 }) },
   { name: 'mo-notes-few', sketch: 'mo-notes', state: () => ({ notes: 5, missed: 184 }) },
@@ -1962,6 +2129,7 @@ export const MO_SKETCHES = [
   { name: 'mo-session', title: 'Session toast', theme: 'slate', draw: moSession },
   { name: 'mo-card', title: 'Notification card', theme: 'slate', draw: moCardScreen },
   { name: 'mo-notes', title: 'Notification history', theme: 'slate', draw: moNotes },
+  { name: 'mo-status', title: 'Program status page', theme: 'slate', draw: moStatus },
   { name: 'mo-glyphs', title: 'Block, box and mark glyphs', theme: 'slate', draw: moGlyphs },
   { name: 'mo-parts', title: 'Parts in every state', theme: 'slate', draw: moParts },
 ];

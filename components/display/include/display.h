@@ -143,6 +143,22 @@ void display_get_text_size(int *cols, int *rows);
 /** Trigger the visual bell (a speakerless BEL). Safe from any task. */
 void display_bell(void);
 
+/** The progress bar: a gradient line along the top edge of the panel.
+ *  The render ISR draws it over the first text row. The caller chooses
+ *  the look; the ISR eases the drawn width towards @p width. See
+ *  docs/program-status.md. */
+#define DISPLAY_BAR_H 3              /* px */
+typedef struct {
+    bool     show;
+    bool     moving;                 /* no percent: a segment sweeps across */
+    uint16_t width;                  /* px, 0..DISPLAY_WIDTH                */
+    color_t  from, to;               /* gradient ends, left to right        */
+} display_bar_t;
+
+/** Set the bar from one task (the shell); the ISR picks it up at the
+ *  next frame. */
+void display_bar_set(const display_bar_t *bar);
+
 /** Register the terminal cell buffer (cols*rows, DRAM) for the ISR to
  *  render from. Call once after vterm_init(); never free the buffer. */
 void display_set_text_buffer(const terminal_cell_t *buf, int cols, int rows);

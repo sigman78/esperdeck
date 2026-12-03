@@ -15,7 +15,7 @@ CPMAddPackage(
 set(ROOT      ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 set(VTERM_DIR ${ROOT}/components/vterm)
 
-# vthost is pure C. It needs the vterm and tsm headers for its types, and
+# vthost is pure C. It needs the vterm, tsm and pstatus headers for its types, and
 # idfsim for the esp_err.h that vterm.h includes.
 add_executable(test_vthost
     test_vthost.c
@@ -26,6 +26,7 @@ target_include_directories(test_vthost PRIVATE
     ${VTERM_DIR}
     ${VTERM_DIR}/include
     ${ROOT}/components/tsm/include
+    ${ROOT}/components/pstatus/include
     ${ROOT}/idfsim
     ${unity_SOURCE_DIR}/src
 )

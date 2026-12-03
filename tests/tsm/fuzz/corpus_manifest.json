@@ -2,67 +2,73 @@
   "be1dfe6ed2d1471781c0d7e4.vt": {
     "bytes": 6,
     "sources": [
-      "test_vtparse.c:483 (C string)"
+      "test_vtparse.c:484 (C string)"
     ]
   },
   "2d0b1d46a7fdc0981f898d5b.vt": {
     "bytes": 17,
     "sources": [
-      "test_vtparse.c:490 (C string)"
+      "test_vtparse.c:491 (C string)"
     ]
   },
   "a8249a81b08eac7f702d0d99.vt": {
     "bytes": 14,
     "sources": [
-      "test_vtparse.c:497 (C string)"
+      "test_vtparse.c:498 (C string)"
     ]
   },
   "d12813ea4b93f77c4771031f.vt": {
     "bytes": 11,
     "sources": [
-      "test_vtparse.c:505 (C string)"
+      "test_vtparse.c:506 (C string)"
     ]
   },
   "05653398256c81cb985fbbcf.vt": {
     "bytes": 7,
     "sources": [
-      "test_vtparse.c:507 (C string)"
+      "test_vtparse.c:508 (C string)"
     ]
   },
   "18ed3977e40f114a1688baa7.vt": {
     "bytes": 9,
     "sources": [
-      "test_vtparse.c:514 (C string)"
+      "test_vtparse.c:515 (C string)"
     ]
   },
   "a2d0c0c02b1797ab4f47b4e6.vt": {
     "bytes": 9,
     "sources": [
-      "test_vtparse.c:544 (C string)"
+      "test_vtparse.c:545 (C string)"
     ]
   },
   "c485b4bc976137c448b33c72.vt": {
     "bytes": 5,
     "sources": [
-      "test_vtparse.c:556 (C string)"
+      "test_vtparse.c:557 (C string)"
     ]
   },
   "f3ca7a4ba4a9e45843ea8268.vt": {
     "bytes": 11,
     "sources": [
-      "test_vtparse.c:741 (C string)"
+      "test_vtparse.c:742 (C string)"
     ]
   },
   "6a9c95f5ef4c9873ce31cc7a.vt": {
     "bytes": 44,
     "sources": [
-      "test_vtparse.c:1018 (C string)"
+      "test_vtparse.c:1019 (C string)"
     ]
   },
   "aa0e079a868bd17358c628e5.vt": {
     "bytes": 10,
     "sources": [
-      "test_vtparse.c:1026 (C string)"
+      "test_vtparse.c:1027 (C string)"
+    ]
+  },
+  "d563db7d3b02c2c4ee6df3f2.vt": {
+    "bytes": 4,
+    "sources": [
+      "test_vtparse.c:1071 (C string)"
     ]
   },
   "2f4055924855c583f8ee7d5e.vt": {
@@ -415,7 +421,8 @@
       "test_termstate.c:680 (C string)",
       "test_termstate.c:853 (C string)",
       "test_termstate.c:1125 (C string)",
-      "test_termstate.c:1290 (C string)"
+      "test_termstate.c:1290 (C string)",
+      "test_termstate.c:2567 (C string)"
     ]
   },
   "442eb152ce553787218d31a4.vt": {
@@ -1342,10 +1349,11 @@
       "test_termstate.c:2160 (C string)"
     ]
   },
-  "c0a26aa2ffe72c0b5b0549c8.vt": {
+  "5936f03a0ca660a1f7c149ea.vt": {
     "bytes": 8,
     "sources": [
-      "test_termstate.c:2161 (C string)"
+      "test_termstate.c:2161 (C string)",
+      "test_termstate.c:2559 (C string)"
     ]
   },
   "02f77551167eecd9a904e406.vt": {
@@ -1381,7 +1389,8 @@
   "5e8b2bc50b4085370c93468c.vt": {
     "bytes": 11,
     "sources": [
-      "test_termstate.c:2192 (C string)"
+      "test_termstate.c:2192 (C string)",
+      "test_termstate.c:2548 (C string)"
     ]
   },
   "37af1778c2ba28b1ebeffcbf.vt": {
@@ -1435,291 +1444,370 @@
   "3cb4861cfa7b8a90f9f7b3a3.vt": {
     "bytes": 36,
     "sources": [
-      "test_termstate.c:2208 (C string)"
+      "test_termstate.c:2209 (C string)"
     ]
   },
   "33df5de2078cbef0a9b88c6c.vt": {
     "bytes": 27,
     "sources": [
-      "test_termstate.c:2214 (C string)"
+      "test_termstate.c:2215 (C string)"
     ]
   },
   "11a1e107595b9ba914e76302.vt": {
     "bytes": 26,
     "sources": [
-      "test_termstate.c:2219 (C string)"
+      "test_termstate.c:2220 (C string)"
     ]
   },
   "5ffd20c22b012094b14f1e5b.vt": {
     "bytes": 13,
     "sources": [
-      "test_termstate.c:2228 (C string)"
+      "test_termstate.c:2229 (C string)"
     ]
   },
   "2c3dff8e88f4a4d99c7c0a80.vt": {
     "bytes": 14,
     "sources": [
-      "test_termstate.c:2228 (C string)"
+      "test_termstate.c:2229 (C string)"
     ]
   },
   "a3795ed5523d85fa0d400735.vt": {
     "bytes": 15,
     "sources": [
-      "test_termstate.c:2228 (C string)"
+      "test_termstate.c:2229 (C string)"
     ]
   },
   "ef7c60822b31be9e2d7c6e54.vt": {
     "bytes": 13,
     "sources": [
-      "test_termstate.c:2229 (C string)"
+      "test_termstate.c:2230 (C string)"
     ]
   },
   "fe34d5be47ae4ff2231fae57.vt": {
     "bytes": 14,
     "sources": [
-      "test_termstate.c:2229 (C string)"
+      "test_termstate.c:2230 (C string)"
     ]
   },
   "40b2444da28ab76cbbba8fef.vt": {
     "bytes": 18,
     "sources": [
-      "test_termstate.c:2230 (C string)"
+      "test_termstate.c:2231 (C string)"
     ]
   },
   "37e5dd4f7258fbf281f9e732.vt": {
     "bytes": 7,
     "sources": [
-      "test_termstate.c:2230 (C string)"
+      "test_termstate.c:2231 (C string)"
     ]
   },
   "b8b27c61baf7802e0174f22e.vt": {
     "bytes": 30,
     "sources": [
-      "test_termstate.c:2240 (C string)"
+      "test_termstate.c:2241 (C string)"
     ]
   },
   "850f7dc43910ff890f8879c0.vt": {
     "bytes": 5,
     "sources": [
-      "test_termstate.c:2249 (C string)"
+      "test_termstate.c:2250 (C string)"
     ]
   },
   "18b54c434c387fbb879d1147.vt": {
     "bytes": 8,
     "sources": [
-      "test_termstate.c:2250 (C string)"
+      "test_termstate.c:2251 (C string)"
     ]
   },
   "7e531d0498395842c2828937.vt": {
     "bytes": 16,
     "sources": [
-      "test_termstate.c:2261 (C string)"
+      "test_termstate.c:2262 (C string)"
     ]
   },
   "d7faefcbb3f45c00a8e7768d.vt": {
     "bytes": 10,
     "sources": [
-      "test_termstate.c:2266 (C string)"
+      "test_termstate.c:2267 (C string)"
     ]
   },
   "c48737ba4f5773b8766e7866.vt": {
     "bytes": 10,
     "sources": [
-      "test_termstate.c:2270 (C string)"
+      "test_termstate.c:2271 (C string)"
     ]
   },
   "f6a01264541fd32f4a3ea06d.vt": {
     "bytes": 15,
     "sources": [
-      "test_termstate.c:2278 (C string)"
+      "test_termstate.c:2279 (C string)"
     ]
   },
   "ca358758f6d27e6cf4527293.vt": {
     "bytes": 1,
     "sources": [
-      "test_termstate.c:2280 (C string)",
-      "test_termstate.c:2296 (C string)",
-      "test_termstate.c:2352 (C string)",
-      "test_termstate.c:2362 (C string)"
+      "test_termstate.c:2281 (C string)",
+      "test_termstate.c:2297 (C string)",
+      "test_termstate.c:2353 (C string)",
+      "test_termstate.c:2363 (C string)"
     ]
   },
   "5469f70bdfd13bc68fcd5655.vt": {
     "bytes": 4,
     "sources": [
-      "test_termstate.c:2290 (C string)"
+      "test_termstate.c:2291 (C string)"
     ]
   },
   "3ce1a6ba9e3c56fc9e733531.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2290 (C string)"
+      "test_termstate.c:2291 (C string)"
     ]
   },
   "c3050386b61ee51993198228.vt": {
     "bytes": 4,
     "sources": [
-      "test_termstate.c:2290 (C string)"
+      "test_termstate.c:2291 (C string)"
     ]
   },
   "d9d98a3b395cffb4a05f49c8.vt": {
     "bytes": 3,
     "sources": [
-      "test_termstate.c:2290 (C string)"
+      "test_termstate.c:2291 (C string)"
     ]
   },
   "d1881f5119ffc91c00e19171.vt": {
     "bytes": 3,
     "sources": [
-      "test_termstate.c:2290 (C string)",
-      "test_termstate.c:2369 (C string)"
+      "test_termstate.c:2291 (C string)",
+      "test_termstate.c:2370 (C string)"
     ]
   },
   "92fac3a5ba42ae763f623416.vt": {
     "bytes": 3,
     "sources": [
-      "test_termstate.c:2291 (C string)",
-      "test_termstate.c:2369 (C string)"
+      "test_termstate.c:2292 (C string)",
+      "test_termstate.c:2370 (C string)"
     ]
   },
   "c3e2fea8610fe33f7d1fb00d.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2291 (C string)",
-      "test_termstate.c:2369 (C string)"
+      "test_termstate.c:2292 (C string)",
+      "test_termstate.c:2370 (C string)"
     ]
   },
   "cc51640d1a7246e9aaceac14.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2291 (C string)",
-      "test_termstate.c:2369 (C string)"
+      "test_termstate.c:2292 (C string)",
+      "test_termstate.c:2370 (C string)"
     ]
   },
   "58f26596a72d50fd4d5ae096.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2291 (C string)",
-      "test_termstate.c:2369 (C string)"
+      "test_termstate.c:2292 (C string)",
+      "test_termstate.c:2370 (C string)"
     ]
   },
   "8c4850050a0b8cc15ca8dab7.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2294 (C string)"
+      "test_termstate.c:2295 (C string)"
     ]
   },
   "1dabba21cdad44541f6b1579.vt": {
     "bytes": 3,
     "sources": [
-      "test_termstate.c:2294 (C string)"
+      "test_termstate.c:2295 (C string)"
     ]
   },
   "45ca84540972d0c19cd6d5ea.vt": {
     "bytes": 3,
     "sources": [
-      "test_termstate.c:2294 (C string)"
+      "test_termstate.c:2295 (C string)"
     ]
   },
   "e4a95a6575b66449d3bcda25.vt": {
     "bytes": 4,
     "sources": [
-      "test_termstate.c:2294 (C string)"
+      "test_termstate.c:2295 (C string)"
     ]
   },
   "cfc5eb564815a33b947377e5.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2296 (C string)"
+      "test_termstate.c:2297 (C string)",
+      "test_termstate.c:2451 (C string)"
     ]
   },
   "6e3faf1e27d45fca70234ae8.vt": {
     "bytes": 1,
     "sources": [
-      "test_termstate.c:2296 (C string)"
+      "test_termstate.c:2297 (C string)"
     ]
   },
   "0b8b15050a531c6f20ec4663.vt": {
     "bytes": 15,
     "sources": [
-      "test_termstate.c:2302 (C string)"
+      "test_termstate.c:2303 (C string)"
     ]
   },
   "7a88ad6f62c8d99cf4fdfba4.vt": {
     "bytes": 9,
     "sources": [
-      "test_termstate.c:2308 (C string)"
+      "test_termstate.c:2309 (C string)"
     ]
   },
   "579f168860ec9343de78d095.vt": {
     "bytes": 7,
     "sources": [
-      "test_termstate.c:2332 (C string)"
+      "test_termstate.c:2333 (C string)"
     ]
   },
   "a05601879b20906761b3402b.vt": {
     "bytes": 9,
     "sources": [
-      "test_termstate.c:2332 (C string)"
+      "test_termstate.c:2333 (C string)"
     ]
   },
   "90b7716bdd5ddad674ffd074.vt": {
     "bytes": 7,
     "sources": [
-      "test_termstate.c:2333 (C string)"
+      "test_termstate.c:2334 (C string)"
     ]
   },
   "0953316e41bfb3080df92274.vt": {
     "bytes": 7,
     "sources": [
-      "test_termstate.c:2333 (C string)"
+      "test_termstate.c:2334 (C string)"
     ]
   },
   "1ecfec663de3977d55a8f6df.vt": {
     "bytes": 6,
     "sources": [
-      "test_termstate.c:2334 (C string)"
+      "test_termstate.c:2335 (C string)"
     ]
   },
   "d226ad81687c0ee94b6bb1f4.vt": {
     "bytes": 13,
     "sources": [
-      "test_termstate.c:2334 (C string)"
+      "test_termstate.c:2335 (C string)"
     ]
   },
   "c7b99f1c681eaad2096f54c0.vt": {
     "bytes": 2,
     "sources": [
-      "test_termstate.c:2355 (C string)"
+      "test_termstate.c:2356 (C string)"
     ]
   },
   "29b332ba7b3c752347429fb5.vt": {
     "bytes": 8,
     "sources": [
-      "test_termstate.c:2358 (C string)"
+      "test_termstate.c:2359 (C string)"
     ]
   },
   "f2fc228eeb50a7d8c2827c56.vt": {
     "bytes": 12,
     "sources": [
-      "test_termstate.c:2375 (C string)"
+      "test_termstate.c:2376 (C string)"
     ]
   },
   "203c2f40286f6468ddf00fad.vt": {
     "bytes": 9,
     "sources": [
-      "test_termstate.c:2387 (C string)"
+      "test_termstate.c:2388 (C string)"
     ]
   },
   "4eeadc939f2c64cef148a8cc.vt": {
     "bytes": 8,
     "sources": [
-      "test_termstate.c:2397 (C string)"
+      "test_termstate.c:2398 (C string)"
     ]
   },
   "46f8020c5596733fb63a87e3.vt": {
     "bytes": 8,
     "sources": [
-      "test_termstate.c:2410 (C string)"
+      "test_termstate.c:2411 (C string)"
+    ]
+  },
+  "f08cff1f4af9bb86d9e9946c.vt": {
+    "bytes": 22,
+    "sources": [
+      "test_termstate.c:2448 (C string)"
+    ]
+  },
+  "56c8111447ec9a5f43a8322d.vt": {
+    "bytes": 33,
+    "sources": [
+      "test_termstate.c:2461 (C string)"
+    ]
+  },
+  "5c335fbc5acfc7b3cb97497e.vt": {
+    "bytes": 80,
+    "sources": [
+      "test_termstate.c:2516 (C string)"
+    ]
+  },
+  "69ce8b82e47e8457b21d525d.vt": {
+    "bytes": 10,
+    "sources": [
+      "test_termstate.c:2526 (C string)"
+    ]
+  },
+  "821adf609286c1de0118f441.vt": {
+    "bytes": 11,
+    "sources": [
+      "test_termstate.c:2531 (C string)"
+    ]
+  },
+  "d707aa0fec4135fd0d5653e4.vt": {
+    "bytes": 10,
+    "sources": [
+      "test_termstate.c:2536 (C string)"
+    ]
+  },
+  "77177365e808eec7c5921a85.vt": {
+    "bytes": 9,
+    "sources": [
+      "test_termstate.c:2541 (C string)"
+    ]
+  },
+  "c0a26aa2ffe72c0b5b0549c8.vt": {
+    "bytes": 8,
+    "sources": [
+      "test_termstate.c:2553 (C string)"
+    ]
+  },
+  "139f85e3265c8d9c8bc5ec5b.vt": {
+    "bytes": 20,
+    "sources": [
+      "test_termstate.c:2556 (C string)"
+    ]
+  },
+  "831f900a6b7a8f21da3beb29.vt": {
+    "bytes": 6,
+    "sources": [
+      "test_termstate.c:2559 (C string)"
+    ]
+  },
+  "32c7a4302e99db8ba92a1909.vt": {
+    "bytes": 8,
+    "sources": [
+      "test_termstate.c:2559 (C string)"
+    ]
+  },
+  "1e92fb4bd8d0f82a70156d18.vt": {
+    "bytes": 9,
+    "sources": [
+      "test_termstate.c:2560 (C string)"
+    ]
+  },
+  "410a9c1b95f171fe3405664d.vt": {
+    "bytes": 7,
+    "sources": [
+      "test_termstate.c:2560 (C string)"
     ]
   },
   "26ffd5886253906a36a7ea0f.vt": {
@@ -1852,6 +1940,60 @@
     "bytes": 1030,
     "sources": [
       "generated/osc-1024"
+    ]
+  },
+  "2cb20652e10bd1b9ecbe30b7.vt": {
+    "bytes": 25,
+    "sources": [
+      "generated/osc7501-1"
+    ]
+  },
+  "aa046b551393183c0050ba90.vt": {
+    "bytes": 274,
+    "sources": [
+      "generated/osc7501-250"
+    ]
+  },
+  "0313095046663362e92a1060.vt": {
+    "bytes": 275,
+    "sources": [
+      "generated/osc7501-251"
+    ]
+  },
+  "2665525d4b49582951f445ab.vt": {
+    "bytes": 276,
+    "sources": [
+      "generated/osc7501-252"
+    ]
+  },
+  "b08180acd2cd6c613c5e3479.vt": {
+    "bytes": 4109,
+    "sources": [
+      "generated/osc7501-4085"
+    ]
+  },
+  "88a2df0080bb46a7cedddfe9.vt": {
+    "bytes": 4110,
+    "sources": [
+      "generated/osc7501-4086"
+    ]
+  },
+  "de19aa35497b19000233d9f1.vt": {
+    "bytes": 4111,
+    "sources": [
+      "generated/osc7501-4087"
+    ]
+  },
+  "9fadcff8303fb7f3ff09e4c4.vt": {
+    "bytes": 5024,
+    "sources": [
+      "generated/osc7501-5000"
+    ]
+  },
+  "b75b8c7b59abf7193b5ffcee.vt": {
+    "bytes": 47,
+    "sources": [
+      "generated/program-status"
     ]
   },
   "c82d21cba3404fadfcb35247.vt": {

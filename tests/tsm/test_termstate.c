@@ -2158,7 +2158,7 @@ void test_msg_ignores_other_osc(void)
         "\x1b];bar\x07",
         "\x1b]52;c;aGVsbG8=\x07",        /* clipboard                   */
         "\x1b]7;file://box/home\x07",    /* working directory           */
-        "\x1b]133;A\x07",                /* prompt mark                 */
+        "\x1b]133;B\x07",                /* command start, not a prompt */
         "\x1b]20;x\x07", "\x1b]99999999999;x\x07",
     };
     for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++) {
@@ -2199,7 +2199,8 @@ void test_msg_osc9_conemu_subcommands_are_not_notifications(void)
     };
     for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++) {
         msg_log_t l = msg_of(quiet[i]);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(0, l.count, quiet[i] + 1);
+        TEST_ASSERT_TRUE_MESSAGE(l.count == 0 || l.kind == TSM_MSG_PROGRESS,
+                                 quiet[i] + 1);
     }
 }
 
@@ -2415,6 +2416,166 @@ void test_c0_inside_csi_executes_and_rings(void)
     tsm_free(t);
 }
 
+static char  *s_big_dst;
+static size_t s_big_len;
+static void capture_big(const char *data, size_t len, void *user)
+{
+    s_big_dst = user;
+    if (len < 200) { memcpy(s_big_dst, data, len); s_big_len = len; }
+}
+
+/* Program status (OSC 7501, OSC 9;4, OSC 133;A, RIS) */
+
+typedef struct {
+    int    count;
+    int    kind;
+    size_t body_len;
+    char   body[4200];
+} status_log_t;
+
+static void log_status(const tsm_msg_t *m, void *user)
+{
+    status_log_t *l = user;
+    l->count++;
+    l->kind = (int)m->kind;
+    l->body_len = m->body_len;
+    memcpy(l->body, m->body, m->body_len);
+    l->body[m->body_len] = '\0';
+}
+
+static size_t status_string(char *out, int value_len)
+{
+    size_t k = (size_t)sprintf(out, "\x1b]7501;state=done:msg=");
+    memset(out + k, 'Q', (size_t)value_len);
+    k += (size_t)value_len;
+    memcpy(out + k, "\x1b\\", 2);
+    return k + 2;
+}
+
+void test_status_short_report(void)
+{
+    static status_log_t l;
+    memset(&l, 0, sizeof l);
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_status, &l);
+    feed(t, "\x1b]7501;state=working:progress=40\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_STATUS, l.kind);
+    TEST_ASSERT_EQUAL_STRING("state=working:progress=40", l.body);
+    tsm_free(t);
+}
+
+void test_status_long_report_arrives_whole_at_every_split(void)
+{
+    static char s[4200];
+    static status_log_t l;
+    const size_t n = status_string(s, 3000);
+    for (size_t split = 0; split <= n; split += (split < 16 ? 1 : 211)) {
+        memset(&l, 0, sizeof l);
+        tsm_t *t = tsm_new(40, 3, 0);
+        tsm_set_msg_cb(t, log_status, &l);
+        tsm_feed(t, (const uint8_t *)s, split);
+        tsm_feed(t, (const uint8_t *)s + split, n - split);
+        TEST_ASSERT_EQUAL_INT(1, l.count);
+        TEST_ASSERT_EQUAL_size_t(n - 2 - 7, l.body_len);
+        TEST_ASSERT_EQUAL_HEX16(' ', cp_at(t, 0, 0));
+        tsm_free(t);
+    }
+}
+
+void test_status_report_over_the_limit_is_dropped(void)
+{
+    static char s[4300];
+    static status_log_t l;
+    memset(&l, 0, sizeof l);
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_status, &l);
+    tsm_feed(t, (const uint8_t *)s, status_string(s, 4100));
+    TEST_ASSERT_EQUAL_INT(0, l.count);
+    tsm_free(t);
+}
+
+void test_status_long_buffer_survives_tsm_reset(void)
+{
+    static char s[4200];
+    static status_log_t l;
+    memset(&l, 0, sizeof l);
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_status, &l);
+    tsm_reset(t);
+    tsm_feed(t, (const uint8_t *)s, status_string(s, 1000));
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_STATUS, l.kind);
+    TEST_ASSERT_EQUAL_size_t(1000 + 15, l.body_len);
+    tsm_free(t);
+}
+
+void test_status_query_gets_the_fixed_reply(void)
+{
+    static const char want[] =
+        "\x1b]7501;?:states=idle,working,done,blocked,error"
+        ":kinds=permission,question,auth\x1b\\";
+    static char big[200];
+    static status_log_t l;
+    size_t got_len = 0;
+    memset(&l, 0, sizeof l);
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_status, &l);
+    tsm_set_response_cb(t, capture_big, big);
+    s_big_len = 0;
+    feed(t, "\x1b]7501;?\x1b\\");
+    got_len = s_big_len;
+    TEST_ASSERT_EQUAL_size_t(sizeof want - 1, got_len);
+    TEST_ASSERT_EQUAL_MEMORY(want, big, sizeof want - 1);
+    s_big_len = 0;
+    feed(t, "\x1b]7501; ? \x07");
+    TEST_ASSERT_EQUAL_size_t(sizeof want - 1, s_big_len);
+    TEST_ASSERT_EQUAL_INT(0, l.count);
+    /* Not a query: "??" is a report the store refuses. */
+    s_big_len = 0;
+    feed(t, "\x1b]7501;??\x07");
+    TEST_ASSERT_EQUAL_size_t(0, s_big_len);
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    /* Nobody listening for status: no reply. */
+    tsm_set_msg_cb(t, NULL, NULL);
+    feed(t, "\x1b]7501;?\x07");
+    TEST_ASSERT_EQUAL_size_t(0, s_big_len);
+    tsm_free(t);
+}
+
+void test_status_progress_and_prompt_kinds(void)
+{
+    msg_log_t l = msg_of("\x1b]9;4;1;50\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_PROGRESS, l.kind);
+    TEST_ASSERT_EQUAL_STRING("4;1;50", l.body);
+
+    l = msg_of("\x1b]133;A\x07");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_PROMPT, l.kind);
+    l = msg_of("\x1b]133;A;cl=m;aid=7\x1b\\");
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_PROMPT, l.kind);
+
+    const char *quiet[] = { "\x1b]9;4\x07", "\x1b]9;5;1\x07", "\x1b]133;B\x07",
+                            "\x1b]133;AB\x07", "\x1b]133;\x07" };
+    for (size_t i = 0; i < sizeof quiet / sizeof *quiet; i++)
+        TEST_ASSERT_EQUAL_INT(0, msg_of(quiet[i]).count);
+}
+
+void test_status_ris_reports_reset_but_tsm_reset_does_not(void)
+{
+    msg_log_t l = msg_of("\x1b" "c");
+    TEST_ASSERT_EQUAL_INT(1, l.count);
+    TEST_ASSERT_EQUAL_INT(TSM_MSG_RESET, l.kind);
+
+    msg_log_t m = { 0 };
+    tsm_t *t = tsm_new(40, 3, 0);
+    tsm_set_msg_cb(t, log_msg, &m);
+    tsm_reset(t);
+    TEST_ASSERT_EQUAL_INT(0, m.count);
+    tsm_free(t);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -2496,6 +2657,13 @@ int main(void)
     RUN_TEST(test_msg_survives_every_feed_split);
     RUN_TEST(test_msg_is_silent_and_optional);
     RUN_TEST(test_msg_overlong_notification_is_cut_not_dropped);
+    RUN_TEST(test_status_short_report);
+    RUN_TEST(test_status_long_report_arrives_whole_at_every_split);
+    RUN_TEST(test_status_report_over_the_limit_is_dropped);
+    RUN_TEST(test_status_long_buffer_survives_tsm_reset);
+    RUN_TEST(test_status_query_gets_the_fixed_reply);
+    RUN_TEST(test_status_progress_and_prompt_kinds);
+    RUN_TEST(test_status_ris_reports_reset_but_tsm_reset_does_not);
 
     /* cursor movement */
     RUN_TEST(test_csi_cup_moves_cursor);

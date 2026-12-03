@@ -177,6 +177,12 @@ typedef enum {
     TSM_MSG_TITLE = 0,   /* OSC 0, OSC 2: empty text clears the title */
     /* OSC 9 (body only) and OSC 777;notify (title, body or both). */
     TSM_MSG_NOTIFY,
+    /* Program status (docs/program-status.md). The body is the raw text:
+     * after "7501;" for STATUS, after "9;" for PROGRESS ("4;..."). */
+    TSM_MSG_STATUS,
+    TSM_MSG_PROGRESS,
+    TSM_MSG_PROMPT,      /* OSC 133;A: a new shell prompt, no text */
+    TSM_MSG_RESET,       /* RIS (ESC c), no text; tsm_reset() sends none */
 } tsm_msg_kind_t;
 
 /* Text is UTF-8 (Basic Multilingual Plane) with no control characters. It
@@ -191,8 +197,9 @@ typedef struct {
 } tsm_msg_t;
 
 /* tsm_feed() calls this synchronously. The callback must not re-enter tsm.
- * tsm sends no reply to any of these sequences. Accepted and refused
- * forms: docs/host-messages.md. */
+ * tsm sends one reply: the fixed answer to the OSC 7501 support query.
+ * It needs a callback set. Accepted and refused forms:
+ * docs/host-messages.md and docs/program-status.md. */
 typedef void (*tsm_msg_fn_t)(const tsm_msg_t *msg, void *user);
 
 /* Register (or clear, if cb==NULL) the host message callback. */

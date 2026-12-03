@@ -5,9 +5,11 @@ Two coverage-guided libFuzzer targets compile the production TSM sources:
 - `fuzz_vtparse`: arbitrary binary input, callback bounds, normalized event
   traces, and parser state equivalence across whole-buffer, bytewise, and
   variable-sized feeds. Print spans are compared as individual codepoints.
+  It attaches a 300-byte long-OSC buffer for `7501;`, so inputs reach its
+  cut.
 - `fuzz_termstate`: the same chunk comparisons for screen cells, inactive
   screen, saved cursors, modes, dirty ranges, parser state, response bytes, and
-  host messages (title, notifications).
+  host messages (title, notifications, program status).
   It checks cursor/ring bounds, reads visible scrollback rows, feeds more data
   while scrolled back, clears dirty tracking, and checks reset output.
 

@@ -22,6 +22,7 @@
 #include "unity.h"
 #include "vtparse.h"
 #include <string.h>
+#include <stdio.h>
 #include <stdint.h>
 
 #define MAX_EVENTS  64
@@ -1038,6 +1039,102 @@ void test_csi_extra_intermediates_are_ignored_across_feeds(void)
     }
 }
 
+/* Long OSC buffer (OSC 7501) */
+
+static uint8_t g_long_buf[1000 + 1];
+static int     g_long_len, g_long_hits;
+static bool    g_long_cut;
+static uint8_t g_long_last;
+
+static void long_osc(const uint8_t *data, int len, void *user)
+{
+    vtparse_t *p = user;
+    g_long_hits++;
+    g_long_len  = len;
+    g_long_cut  = vtparse_osc_cut(p);
+    g_long_last = len > 0 ? data[len - 1] : 0;
+    TEST_ASSERT_EQUAL_UINT8(0, data[len]);
+}
+
+static void long_setup(void)
+{
+    vt_callbacks_t cb = g_rec_cb;
+    cb.osc = long_osc;
+    vtparse_init(&g_parser, &cb, &g_parser);
+    vtparse_set_long_osc(&g_parser, g_long_buf, 1000, "7501;");
+    g_long_hits = 0;
+}
+
+/* "\x1b]" + head + n x 'a' + 'Z' + BEL */
+static size_t long_string(char *out, const char *head, int n)
+{
+    size_t k = (size_t)sprintf(out, "\x1b]%s", head);
+    memset(out + k, 'a', (size_t)n);
+    k += (size_t)n;
+    out[k++] = 'Z';
+    out[k++] = '\x07';
+    return k;
+}
+
+void test_osc_long_prefix_collects_past_the_short_limit(void)
+{
+    static char s[1200];
+    const size_t n = long_string(s, "7501;", 600);
+    for (size_t split = 0; split <= n; split += (split < 12 ? 1 : 97)) {
+        long_setup();
+        feed_bytes((const uint8_t *)s, split);
+        feed_bytes((const uint8_t *)s + split, n - split);
+        TEST_ASSERT_EQUAL_INT(1, g_long_hits);
+        TEST_ASSERT_EQUAL_INT(5 + 600 + 1, g_long_len);
+        TEST_ASSERT_EQUAL_UINT8('Z', g_long_last);
+        TEST_ASSERT_FALSE(g_long_cut);
+    }
+}
+
+void test_osc_long_buffer_reports_its_own_cut(void)
+{
+    static char s[1200];
+    long_setup();
+    feed_bytes((const uint8_t *)s, long_string(s, "7501;", 1100));
+    TEST_ASSERT_EQUAL_INT(1, g_long_hits);
+    TEST_ASSERT_EQUAL_INT(1000, g_long_len);
+    TEST_ASSERT_TRUE(g_long_cut);
+}
+
+void test_osc_other_numbers_keep_the_short_limit(void)
+{
+    static char s[1200];
+    const char *heads[] = { "75012;", "7501", "2;", "750;" };
+    for (size_t i = 0; i < sizeof heads / sizeof *heads; i++) {
+        long_setup();
+        feed_bytes((const uint8_t *)s, long_string(s, heads[i], 600));
+        TEST_ASSERT_EQUAL_INT(1, g_long_hits);
+        TEST_ASSERT_EQUAL_INT(VTP_OSC_MAX, g_long_len);
+        TEST_ASSERT_TRUE(g_long_cut);
+    }
+}
+
+void test_osc_after_a_long_string_returns_to_the_short_buffer(void)
+{
+    static char s[1200];
+    long_setup();
+    feed_bytes((const uint8_t *)s, long_string(s, "7501;", 300));
+    TEST_ASSERT_EQUAL_INT(306, g_long_len);
+    feed_bytes((const uint8_t *)s, long_string(s, "2;", 300));
+    TEST_ASSERT_EQUAL_INT(VTP_OSC_MAX, g_long_len);
+    TEST_ASSERT_TRUE(g_long_cut);
+}
+
+void test_osc_short_buffer_cut_is_reported(void)
+{
+    static char s[400];
+    long_setup();
+    feed_bytes((const uint8_t *)s, long_string(s, "2;", 100));
+    TEST_ASSERT_FALSE(g_long_cut);
+    feed_bytes((const uint8_t *)s, long_string(s, "2;", 300));
+    TEST_ASSERT_TRUE(g_long_cut);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1089,6 +1186,11 @@ int main(void)
     RUN_TEST(test_osc_truncates_on_a_codepoint_boundary);
     RUN_TEST(test_osc_truncation_does_not_carry_into_the_next_string);
     RUN_TEST(test_osc_utf8_then_standalone_0x9c_still_terminates);
+    RUN_TEST(test_osc_long_prefix_collects_past_the_short_limit);
+    RUN_TEST(test_osc_long_buffer_reports_its_own_cut);
+    RUN_TEST(test_osc_other_numbers_keep_the_short_limit);
+    RUN_TEST(test_osc_after_a_long_string_returns_to_the_short_buffer);
+    RUN_TEST(test_osc_short_buffer_cut_is_reported);
     RUN_TEST(test_utf8_inside_csi_cannot_terminate_or_leak);
     RUN_TEST(test_utf8_inside_esc_is_discarded);
     RUN_TEST(test_utf8_overlong_3byte_and_4byte_replaced);

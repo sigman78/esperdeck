@@ -66,8 +66,11 @@ OSC 7501 ; state=clear ST
   least 64 records and drops the least recently updated when full.
 - **Rejects.** A report is dropped whole if it has a missing or unknown
   `state`, a malformed `id`, bad base64, a control character in the
-  decoded text, or a sequence over a size limit. Unknown keys are
-  ignored. If a key is repeated, its last value wins.
+  decoded text, or a sequence over a size limit. A pair with a bad key,
+  no `=`, or a byte outside the value set is skipped like an unknown
+  key, except an `id` pair: a broken `id` drops the report, so it never
+  lands on the root record. Unknown keys are ignored. If a key is
+  repeated, its last value wins.
 - **Query.** `OSC 7501 ; ? ST`. The deck answers with one fixed
   string that echoes nothing from the remote:
   `OSC 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ST`.
@@ -113,12 +116,12 @@ leaves open:
 |---|---|
 | `working`, `blocked` | Replaced, cleared, or a new prompt (OSC 133;A) |
 | `idle` | Replaced, cleared, or a new prompt |
-| `done`, `error` | Replaced, cleared, or **seen**: a key press in the session, or a tap on the island |
+| `done`, `error` | Replaced, cleared, or **seen**: a key press in the session, or a tap on the island. A result less than 1.5 s old survives a key press, so typing does not eat it before it is drawn. |
 | Any mapped 9;4 record | As above, or 60 s without a report |
-| Everything | Full reset (RIS), or the end of the session |
+| Everything | Full reset (RIS, Reset to Initial State), "Reset terminal", or a new session |
 
 Over SSH the deck cannot see a process exit. Without OSC 133;A a program
-that crashes mid-`working` leaves its record up until the session ends,
+that crashes mid-`working` leaves its record up until a new session,
 a reset, or the next report. Status has no heartbeat: the specification
 forbids requiring one.
 
@@ -134,16 +137,27 @@ without one.
 
 | Record | Bar |
 |---|---|
-| `working`, percent | Filled to the percent, gradient |
+| `working`, percent | Filled to the percent |
 | `working`, no percent | A moving segment |
-| paused (from 9;4) | Filled, dimmed, still |
-| `blocked` | Filled, attention tone, still |
-| `error` | Full width, alert tone, for as long as the result shows |
-| `done` | Runs to full and leaves with the result |
+| paused (from 9;4) | Filled to the percent, dimmed, still |
+| `blocked` | Filled to the percent, attention tone, still |
+| `error` | Filled to the percent, alert tone |
+| `done` | Runs to full |
 
-The drawn width eases towards the reported one, so a 1% step (8 px)
-slides rather than jumps. The bar covers the top pixels of terminal row
-0 and nothing else.
+A record with no percent fills the full width, except a working one,
+which moves. In OSC 7501 only `working` and `blocked` carry a percent;
+an `error` mapped from 9;4 keeps the last one. A result (`done`,
+`error`) keeps the bar for 4 s, then the bar shows the next record that
+still has something to show: an old error does not hide live work.
+
+The bar is 3 px tall. Its gradient runs from the dim to the full tone
+of one accent over the drawn part, so the leading edge is the brightest.
+The tones are the kit's accent pairs: teal while working, ochre when the
+program needs you, terracotta for an error, sage when done. The drawn
+width eases towards the reported one, so a 1% step (8 px) slides rather
+than jumps. The bar covers the top pixels of terminal row 0 and nothing
+else, and only while the session is in front: any page on top of it,
+the saver and the lock pad included, hides it.
 
 ### 2. The island
 
@@ -208,21 +222,57 @@ It shows:
 
 It shows no history; records that ended are gone.
 
+- **Rows.** One row for each record, in tree order: a parent comes
+  before its children, and siblings sort by id. The id is compared one
+  segment at a time, so `deploy-old` comes after the whole `deploy/`
+  subtree, not inside it. A row is indented by depth. It starts with
+  the deck's prefix in the state colour, then the remote's app (in the
+  label hue), title (bold) and message, cut to fit. At the right is an
+  8-cell bar with the percent while the record runs with one, else the
+  record's age. Rows are text, not touch targets.
+- **Header.** "N records", a **Clear finished** button while a result
+  exists, and a pager when the tree runs past one page. The count
+  gives way to the pager. PgUp and PgDn turn the page.
+- **Seen.** Opening the page marks nothing as seen. Only Clear
+  finished drops results from it.
+- **Ways in.** The **Status** part of the session sheet, which reads
+  "N need you" while records are blocked. And the swipe: a press in
+  the top 32 px that moves 48 px down. It is armed only while the
+  session is in front. The press gets its release at once, and the
+  lift that follows does nothing, so the finger never taps the page
+  that opens under it. Where the swipe strip meets the right-edge
+  scroll strip, the scroll strip wins. A press that does not travel
+  far enough is still a tap, so a tap on a notification card at the
+  top works as before. The touch panel is polled every 50 ms, so a
+  flick shorter than that can read as a tap.
+
 ## Presentation controls
 
 On the status page, and in Setup under the `[status]` section of
 `settings.ini`:
 
-| Control | Choices | Default |
-|---|---|---|
-| Progress bar | On / Off | On |
-| Status line | Off / While working / Always | While working |
-| Needs you (`blocked`) | Stay / Brief / Silent | Stay |
-| Result (`done`, `error`) | Until seen / Brief / Silent | Brief |
-| Tree peek | On / Off | On |
+| Control | Choices | Default | `settings.ini` |
+|---|---|---|---|
+| Progress bar | On / Off | On | `bar` = 1 or 0 |
+| Status line | Off / While working / Always | While working | with stage 4 |
+| Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
+| Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
+| Tree peek | On / Off | On | with stage 5 |
 
-Brief means about 4 s. Silent keeps the record on the status page and
-draws nothing over the terminal.
+- **Stay.** For a blocked record, as long as it is blocked. For a
+  result, until it is seen: a key press in the session once it is
+  1.5 s old.
+- **Brief.** A result 4 s; a blocked record 10 s.
+- **Silent.** The record stays on the status page and draws nothing
+  over the terminal.
+
+With Result at Stay, an error outranks live work until a key press, so
+the bar shows the error and not the job still running beside it. Brief
+is the default for that reason.
+
+The status page carries Needs you, Result and Progress bar. Progress
+bar is also on Setup, System. A control appears only once it has an
+effect, so Status line and Tree peek arrive with their stages.
 
 ## Trust
 
@@ -269,11 +319,15 @@ outline from the ISR. It is left out until it proves to be a problem.
   OSC number reads `7501`, the parser switches to a 4 KB buffer in
   PSRAM and validates the whole report, as the specification asks.
   Every other OSC keeps the small buffer.
-- **`status` component.** Portable C, no OS headers, host-tested. It
+- **`pstatus` component.** Portable C, no OS headers, host-tested. It
   holds the records, the 9;4 mapping, the lifetimes and the urgency
-  order. It exposes a summary: the most urgent record, counts by state,
-  and the tree for the page. A generation counter lets the shell poll
-  it with one read per tick, as it does `vterm_title_gen()`.
+  order. It exposes the most urgent record with a count of the others,
+  and indexed access for the tree. A generation counter lets the shell
+  poll it with one read per tick (`vterm_status_gen()`), as it does
+  `vterm_title_gen()`. It has no clock: the shell passes the time in
+  each tick, and a record's age starts at the first tick after it
+  arrives. `vterm` owns the store and feeds it under the terminal lock;
+  "Reset terminal" and a new session both empty it.
 - **Bar.** A new pass in the ISR band renderer, the same shape as the
   visual bell's tag in `render_fx_pass.c`. At the frame tick it latches
   the target width, tone and mode, then fills scanlines 0 to 2 in
@@ -293,7 +347,8 @@ outline from the ISR. It is left out until it proves to be a problem.
 |---|---|---|
 | 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
 | 7501 assembly buffer | PSRAM | 4 KB |
-| Bar state, latched per frame | DRAM | a few dozen bytes |
+| Bar state, latched per frame | DRAM | about 70 bytes |
+| Status page: one page of record copies, only while it is open | PSRAM | about 12.5 KB |
 
 The specification lets a terminal shorten `msg`. The deck keeps less
 than it receives.
@@ -302,7 +357,7 @@ than it receives.
 
 Each stage is one pull request and leaves the deck usable.
 
-1. **Store and parser.** The `status` component and its host suite. The
+1. **Store and parser.** The `pstatus` component and its host suite. The
    tsm kinds, the 7501 buffer and the query reply, plus fuzz cases.
    Drive steps that feed reports and check the summary. Nothing on
    screen.
@@ -316,18 +371,34 @@ Each stage is one pull request and leaves the deck usable.
    first stage.
 2. **The bar.** The ISR pass and the `Progress bar` setting. Useful at
    once with tools that already send OSC 9;4.
-3. **The island.** Status line, prefix vocabulary, held and brief
+
+   Built as: `display_bar_set()` with the ISR pass in
+   `render_fx_pass.c`; the policy in `pbar.c` (host suite `pbar`); the
+   shell glue in `app_progress.c`, which polls the store when its
+   generation moves and every 0.5 s while records exist; `Progress bar`
+   on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
+   1). System is now at the menu's eight-item cap, so the later
+   presentation controls live on the status page.
+3. **The status page and the top swipe**, with the presentation
+   controls. Moved ahead of the island on 2026-12-02: it needs only the
+   store, and the controls need a home.
+
+   Built as: `app_status.c` (SCR_STATUS) on the kit row
+   `ui_prog_row`; gate frames `mo-status`, `-calm`, `-long` and
+   `-empty`; the sheet's Status part; `pstatus_tree`,
+   `pstatus_clear_results` and per-state holds (`pstatus_hold_t`) in
+   the store; `input_hal_set_top_swipe` and `INPUT_EVENT_SWIPE` in the
+   touch driver, mirrored in the simulator.
+4. **The island.** Status line, prefix vocabulary, held and brief
    states, seen-on-key-or-tap, moving aside. uimock frames first.
-4. **The tree peek.**
-5. **The status page and the top swipe**, with the presentation
-   controls.
+5. **The tree peek.**
 
 ## Other documents
 
 - [notice-stack.md](notice-stack.md): its progress item is withdrawn in
   favour of this module.
-- [host-messages.md](host-messages.md): OSC 9;4 moves from "ignored" to
-  this module once stage 1 lands.
+- [host-messages.md](host-messages.md): OSC 9;4 is no notification
+  there; this module reads it.
 - The deck toast and the visual bell may one day route through status
   or the notification path. That is not part of this work.
 

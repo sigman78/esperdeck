@@ -720,6 +720,9 @@ static void do_hard_reset(tsm_t *t)
     reset_cursor_slot(&t->alt_saved);
 }
 
+static void send_msg(tsm_t *t, tsm_msg_kind_t kind, const char *title,
+                     int title_len, const char *body, int body_len);
+
 static void do_esc(tsm_t *t, uint8_t intermediate, uint8_t final)
 {
     if (intermediate == '(') {
@@ -745,6 +748,7 @@ static void do_esc(tsm_t *t, uint8_t intermediate, uint8_t final)
             break;
         case 'c': /* RIS — full reset */
             do_hard_reset(t);
+            if (t->msg_cb) send_msg(t, TSM_MSG_RESET, "", 0, "", 0);
             break;
         default: break;
         }
@@ -788,6 +792,23 @@ static void osc777(tsm_t *t, const char *s, int n)
     send_msg(t, TSM_MSG_NOTIFY, s, tl, s + n - bl, bl);
 }
 
+/* OSC 7501, program status. The store checks the grammar; this function
+ * answers only the support query, with fixed bytes. */
+static void osc7501(tsm_t *t, const char *s, int n)
+{
+    static const char REPLY[] =
+        "]7501;?:states=idle,working,done,blocked,error"
+        ":kinds=permission,question,auth\\";
+    if (vtparse_osc_cut(&t->vtp)) return;
+    int a = 0, b = n;
+    while (a < b && s[a] == ' ') a++;
+    while (b > a && s[b - 1] == ' ') b--;
+    if (b - a == 1 && s[a] == '?')
+        send_response(t, REPLY, (int)sizeof REPLY - 1);
+    else
+        send_msg(t, TSM_MSG_STATUS, s, 0, s, n);
+}
+
 /* The number must be digits closed by ';'. A string with no number is not
  * a title. Unknown numbers drop here, and nothing is ever sent back. */
 static void do_osc(tsm_t *t, const uint8_t *data, int len)
@@ -807,9 +828,18 @@ static void do_osc(tsm_t *t, const uint8_t *data, int len)
     case 9:
         if (n > 0 && !osc9_is_conemu(s, n))
             send_msg(t, TSM_MSG_NOTIFY, s, 0, s, n);
+        else if (n >= 2 && s[0] == '4' && s[1] == ';')
+            send_msg(t, TSM_MSG_PROGRESS, s, 0, s, n);
+        break;
+    case 133:
+        if (n >= 1 && s[0] == 'A' && (n == 1 || s[1] == ';'))
+            send_msg(t, TSM_MSG_PROMPT, s, 0, s, 0);
         break;
     case 777:
         osc777(t, s, n);
+        break;
+    case 7501:
+        osc7501(t, s, n);
         break;
     default:
         break;
@@ -993,6 +1023,12 @@ static const vt_callbacks_t s_tsm_cb = {
     .csi   = on_csi,   .osc = on_osc, .dcs = on_dcs,
 };
 
+static void parser_init(tsm_t *t)
+{
+    vtparse_init(&t->vtp, &s_tsm_cb, t);
+    vtparse_set_long_osc(&t->vtp, t->osc_long, TSM_OSC_LONG_MAX, "7501;");
+}
+
 /* Only task context touches tsm's own grids: tsm_feed on the SSH read task,
  * and the vterm dirty-row copy. The display ISR reads vterm's separate
  * internal bridge buffer instead, never these. So the two 24 KB grids live
@@ -1059,7 +1095,10 @@ tsm_t *tsm_new(int cols, int rows, int sb_lines)
     erase_screen(t);
     tsm_clear_dirty(t);
 
-    vtparse_init(&t->vtp, &s_tsm_cb, t);
+    /* PSRAM only: without it a long report just arrives cut and drops. */
+    t->osc_long = (uint8_t *)heap_caps_calloc(TSM_OSC_LONG_MAX + 1, 1,
+                                              MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    parser_init(t);
 
     return t;
 }
@@ -1071,6 +1110,7 @@ void tsm_free(tsm_t *t)
     heap_caps_free(t->alt_cells);
     heap_caps_free(t->sb_cells);
     heap_caps_free(t->dirty);
+    heap_caps_free(t->osc_long);
     heap_caps_free(t);
 }
 
@@ -1140,7 +1180,7 @@ int tsm_rows(const tsm_t *t) { return t->rows; }
 
 void tsm_reset(tsm_t *t)
 {
-    vtparse_init(&t->vtp, &s_tsm_cb, t);
+    parser_init(t);
     do_hard_reset(t);
 }
 

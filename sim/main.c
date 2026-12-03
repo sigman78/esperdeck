@@ -102,6 +102,8 @@ static void send_key_bytes(const char *seq, size_t len, uint64_t now)
 /* Matches SCROLL_START_PX in touch_input.c — the travel that turns an edge
  * press into a drag rather than a tap. */
 #define TOUCH_SCROLL_START_PX 12
+/* Matches SWIPE_START_PX: the travel down that makes a top-edge swipe. */
+#define TOUCH_SWIPE_START_PX 48
 
 typedef enum {
     TOUCH_IDLE, TOUCH_TOUCHING, TOUCH_SCROLLING, TOUCH_WAITING_LIFT
@@ -117,6 +119,27 @@ static void send_touch(uint8_t type, uint16_t x, uint16_t y, uint64_t now)
     cyberdeck_app_handle_input(&ev, now);
 }
 
+/* Finger down and up in framebuffer pixels; the mouse handlers and the
+ * drag: drive step share them. */
+static void touch_down(uint16_t x, uint16_t y, uint64_t now)
+{
+    if (touch_state != TOUCH_IDLE) return;
+    touch_x     = x;
+    touch_y     = y;
+    touch_start = now;
+    touch_state = TOUCH_TOUCHING;
+    send_touch(CYBERDECK_INPUT_PRESS, x, y, now);
+}
+
+static void touch_up(uint64_t now)
+{
+    if (touch_state == TOUCH_TOUCHING && now - touch_start < TOUCH_TAP_MAX_MS)
+        send_touch(CYBERDECK_INPUT_TAP, touch_x, touch_y, now);
+    else if (touch_state == TOUCH_TOUCHING)
+        send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+    touch_state = TOUCH_IDLE;
+}
+
 static void touch_mouse_down(const SDL_MouseButtonEvent *b, uint64_t now)
 {
     uint16_t x, y;
@@ -127,24 +150,15 @@ static void touch_mouse_down(const SDL_MouseButtonEvent *b, uint64_t now)
         return;
     }
     if (b->button != SDL_BUTTON_LEFT || touch_state != TOUCH_IDLE) return;
-
     SDL_CaptureMouse(SDL_TRUE);  /* see the release even outside the window */
-    touch_x     = x;
-    touch_y     = y;
-    touch_start = now;
-    touch_state = TOUCH_TOUCHING;
-    send_touch(CYBERDECK_INPUT_PRESS, x, y, now);
+    touch_down(x, y, now);
 }
 
 static void touch_mouse_up(const SDL_MouseButtonEvent *b, uint64_t now)
 {
     if (b->button != SDL_BUTTON_LEFT || touch_state == TOUCH_IDLE) return;
     SDL_CaptureMouse(SDL_FALSE);
-    if (touch_state == TOUCH_TOUCHING && now - touch_start < TOUCH_TAP_MAX_MS)
-        send_touch(CYBERDECK_INPUT_TAP, touch_x, touch_y, now);
-    else if (touch_state == TOUCH_TOUCHING)
-        send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
-    touch_state = TOUCH_IDLE;
+    touch_up(now);
 }
 
 /* Right-edge scroll drag mirrors touch_input.c's STATE_SCROLLING. A press that
@@ -159,6 +173,14 @@ static uint16_t s_scroll_last_y;
 static void sim_set_scroll_edge(int width_px)
 {
     s_scroll_edge_px = width_px < 0 ? 0 : width_px;
+}
+
+/* Top-edge swipe, mirroring touch_input.c: armed through cfg.set_top_swipe. */
+static int s_top_swipe_px = 0;
+
+static void sim_set_top_swipe(int edge_px)
+{
+    s_top_swipe_px = edge_px < 0 ? 0 : edge_px;
 }
 
 /* Mouse wheel → scroll, sim-only. The panel has no wheel. This rides the
@@ -181,21 +203,23 @@ static void mouse_wheel(const SDL_MouseWheelEvent *w, uint64_t now)
     cyberdeck_app_handle_input(&ev, now);
 }
 
-static void touch_mouse_motion(const SDL_MouseMotionEvent *m, uint64_t now)
+static void touch_move(uint16_t x, uint16_t y, uint64_t now)
 {
     if (touch_state != TOUCH_TOUCHING && touch_state != TOUCH_SCROLLING) return;
 
-    uint16_t x, y;
-    display_window_to_fb(m->x, m->y, &x, &y);
-
     if (touch_state == TOUCH_TOUCHING) {
-        if (s_scroll_edge_px <= 0 ||
-            (int)touch_x < DISPLAY_WIDTH - s_scroll_edge_px) return;
-        int dy = (int)y - (int)touch_y;
-        if (dy > -TOUCH_SCROLL_START_PX && dy < TOUCH_SCROLL_START_PX) return;
-        s_scroll_last_y = y;
-        touch_state     = TOUCH_SCROLLING;
-        send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+        const int dy = (int)y - (int)touch_y;
+        if (s_scroll_edge_px > 0 &&
+            (int)touch_x >= DISPLAY_WIDTH - s_scroll_edge_px) {
+            if (dy > -TOUCH_SCROLL_START_PX && dy < TOUCH_SCROLL_START_PX) return;
+            s_scroll_last_y = y;
+            touch_state     = TOUCH_SCROLLING;
+            send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+        } else if ((int)touch_y < s_top_swipe_px && dy >= TOUCH_SWIPE_START_PX) {
+            send_touch(CYBERDECK_INPUT_SWIPE, touch_x, touch_y, now);
+            send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+            touch_state = TOUCH_WAITING_LIFT;
+        }
         return;
     }
 
@@ -208,6 +232,13 @@ static void touch_mouse_motion(const SDL_MouseMotionEvent *m, uint64_t now)
     };
     s_scroll_last_y = y;
     cyberdeck_app_handle_input(&ev, now);
+}
+
+static void touch_mouse_motion(const SDL_MouseMotionEvent *m, uint64_t now)
+{
+    uint16_t x, y;
+    display_window_to_fb(m->x, m->y, &x, &y);
+    touch_move(x, y, now);
 }
 
 static void touch_tick(uint64_t now)
@@ -235,9 +266,17 @@ static void touch_tick(uint64_t now)
  * output (\e is ESC, \a is BEL, \xHH is one byte). expect-title:TEXT
  * checks the window title the remote set; no TEXT means none.
  * expect-notes:K,U,M checks the notification history: kept, unread
- * and missed. session:up opens a session with no transport to the
- * first host; session:drop drops it. Touch
- * steps: tap, hold (long press), press and release. Expectations
+ * and missed. expect-status:S,P,M checks the most urgent program status
+ * record. S is the state, with /kind when blocked has one. P is the
+ * percent (-1 = none). M is how many more records exist. "none" means
+ * no record.
+ * expect-bar:off|TONE,PERMILLE|TONE,moving checks the progress bar the
+ * shell last set. session:up
+ * opens a session with no transport to the first host; session:drop
+ * drops it. Touch
+ * steps: tap, hold (long press), press and release. drag:X,Y,X1,Y1
+ * presses at X,Y, moves to X1,Y1 and lifts. It takes the gesture path
+ * of the mouse (edge scroll, top swipe). Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
  * (wait:N overrides the gap), starting 2.5 s after boot. Each step
  * injects through the same paths as real input. Sim-only test hook.
@@ -426,7 +465,7 @@ static void drive_tick(uint64_t now)
     s_drive = bar ? bar + 1 : "";
 
     uint64_t gap = 450;
-    int x = 0, y = 0;
+    int x = 0, y = 0, x1 = 0, y1 = 0;
     if (!strncmp(step, "wait:", 5)) {
         gap = strtoul(step + 5, NULL, 10);
     } else if (!strncmp(step, "sleep:", 6)) {
@@ -476,6 +515,30 @@ static void drive_tick(uint64_t now)
         if (strcmp(got, step + 13) != 0) {
             fprintf(stderr, "drive: expected notes '%s' (kept,unread,"
                     "missed), got '%s'\n", step + 13, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-status:", 14)) {
+        static const char *const STATE[] =
+            { "idle", "done", "working", "error", "blocked" };
+        static const char *const KIND[] =
+            { "", "/permission", "/question", "/auth" };
+        char got[64] = "none";
+        pstatus_record_t r;
+        int more = 0;
+        if (vterm_status_top(&r, &more))
+            snprintf(got, sizeof got, "%s%s,%d,%d", STATE[r.state],
+                     KIND[r.kind], r.progress, more);
+        if (strcmp(got, step + 14) != 0) {
+            fprintf(stderr, "drive: expected status '%s' (state[/kind],"
+                    "percent,more), got '%s'\n", step + 14, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-bar:", 11)) {
+        char got[48];
+        cyberdeck_app_debug_bar(got, sizeof got);
+        if (strcmp(got, step + 11) != 0) {
+            fprintf(stderr, "drive: expected bar '%s', got '%s'\n",
+                    step + 11, got);
             exit(3);
         }
     } else if (!strncmp(step, "expect-no-text:", 15)) {
@@ -537,6 +600,10 @@ static void drive_tick(uint64_t now)
         }
     } else if (sscanf(step, "tap:%d,%d", &x, &y) == 2) {
         send_touch(CYBERDECK_INPUT_TAP, (uint16_t)x, (uint16_t)y, now);
+    } else if (sscanf(step, "drag:%d,%d,%d,%d", &x, &y, &x1, &y1) == 4) {
+        touch_down((uint16_t)x, (uint16_t)y, now);
+        touch_move((uint16_t)x1, (uint16_t)y1, now);
+        touch_up(now);
     } else if (sscanf(step, "hold:%d,%d", &x, &y) == 2) {
         send_touch(CYBERDECK_INPUT_LONG_PRESS, (uint16_t)x, (uint16_t)y, now);
     } else if (sscanf(step, "press:%d,%d", &x, &y) == 2) {
@@ -684,6 +751,8 @@ static int sim_main(int argc, char *argv[])
 #if CONFIG_INPUT_TOUCH_SCROLL
         .set_scroll_edge = sim_set_scroll_edge,
         .scroll_edge_px  = CONFIG_INPUT_TOUCH_SCROLL_EDGE_PX,
+        .set_top_swipe   = sim_set_top_swipe,
+        .top_swipe_px    = CYBERDECK_TOP_SWIPE_PX,
 #endif
     };
     if (cyberdeck_app_init(&app_cfg, sim_now()) != ESP_OK) {

@@ -47,8 +47,9 @@ printf '\033]9;backup done\a'
   number closed by `;` or by the end of the string is never a
   notification. This is stricter than the rule kitty documents, which
   covers `1;` to `12;` only: the deck also drops a bare number such as
-  `OSC 9 ; 12`. Progress display is proposed in
-  [program-status.md](program-status.md), not part of this work.
+  `OSC 9 ; 12`. `OSC 9 ; 4` goes to program status instead
+  ([program-status.md](program-status.md)); the other sub-commands are
+  dropped.
 - **`OSC 1`** (icon name), **`OSC 777`** commands other than `notify`
   (`precmd`, `preexec`), and every other OSC number.
 - **A string with no number.** Before this work `ESC ] foo BEL` set the
@@ -56,8 +57,8 @@ printf '\033]9;backup done\a'
 - **Every request for a reply.** The deck never reports the title back
   (xterm's `CSI 21 t`) and never answers a support query. A reply that
   echoes remote-chosen text into the input stream is a known way to
-  inject commands. One exception is proposed: the fixed reply to the
-  `OSC 7501` support query, which echoes nothing
+  inject commands. One exception: the fixed reply to the `OSC 7501`
+  support query, which echoes nothing
   ([program-status.md](program-status.md)).
 
 ## Not yet supported

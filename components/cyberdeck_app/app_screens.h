@@ -21,7 +21,7 @@ typedef enum {
     SCR_BOOT, SCR_HOME, SCR_POWEROFF, SCR_PAIRING, SCR_HOSTKEY,
     SCR_CONNECTING, SCR_SESSION, SCR_MENU, SCR_WIFIPROV,
     SCR_PROFILE, SCR_SSHIMPORT, SCR_UNLOCK, SCR_SAVER, SCR_HOST, SCR_ASK,
-    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES,
+    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES, SCR_STATUS,
     SCR_COUNT
 } scr_id_t;
 
@@ -64,10 +64,26 @@ void notify_mark_read(void);
 /** The Clear action: forget every entry and the missed count. */
 void notify_clear(void);
 
+/* ---- progress bar (app_progress.c) ---- */
+
+/** Load the [status] settings. */
+void progress_init(void);
+/** Poll program status and set the bar, on every shell tick. */
+void progress_tick(uint64_t now);
+/** A key press: in the session it marks results as seen. */
+void progress_key(uint64_t now);
+/** The [status] settings. A set applies at the next tick. */
+void progress_cfg_get(app_status_cfg_t *c);
+void progress_cfg_set(const app_status_cfg_t *c);
+
 /* ---- notification history page (app_notes.c) ---- */
 
 extern const nav_screen_t notes_screen;
+extern const nav_screen_t status_screen;
 void notes_open(uint64_t now);
+
+/* The program status page (app_status.c). */
+void status_open(uint64_t now);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;

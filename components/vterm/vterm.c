@@ -29,6 +29,7 @@
 #include <inttypes.h>
 #include "tsm.h"
 #include "vthost.h"
+#include "pstatus.h"
 
 /* Bench instrumentation */
 
@@ -61,6 +62,7 @@ static tsm_t              *s_tsm;
 static terminal_cell_t    *s_buffer;
 static SemaphoreHandle_t   s_lock;
 static vthost_t           *s_host;          /* NULL: no memory, feature off */
+static pstatus_t          *s_status;        /* NULL: no PSRAM, feature off */
 
 static inline void vt_lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static inline void vt_unlock(void) { xSemaphoreGive(s_lock); }
@@ -95,7 +97,25 @@ static void vterm_bell_cb(void *user)
  * It only stores: the shell polls from its own task. */
 static void vterm_msg_cb(const tsm_msg_t *msg, void *user)
 {
-    vthost_on_msg((vthost_t *)user, msg);
+    (void)user;
+    switch (msg->kind) {
+    case TSM_MSG_TITLE:
+    case TSM_MSG_NOTIFY:
+        if (s_host) vthost_on_msg(s_host, msg);
+        break;
+    case TSM_MSG_STATUS:
+        if (s_status) pstatus_report(s_status, msg->body, msg->body_len);
+        break;
+    case TSM_MSG_PROGRESS:
+        if (s_status) pstatus_progress(s_status, msg->body, msg->body_len);
+        break;
+    case TSM_MSG_PROMPT:
+        if (s_status) pstatus_prompt(s_status);
+        break;
+    case TSM_MSG_RESET:
+        if (s_status) pstatus_init(s_status);
+        break;
+    }
 }
 
 /* Copy one full row of the current view into the display buffer. */
@@ -230,10 +250,15 @@ esp_err_t vterm_init(int cols, int rows)
         s_host = heap_caps_calloc(1, sizeof(*s_host), MALLOC_CAP_SPIRAM);
     if (!s_host)
         s_host = heap_caps_calloc(1, sizeof(*s_host), MALLOC_CAP_8BIT);
-    if (s_host)
-        tsm_set_msg_cb(s_tsm, vterm_msg_cb, s_host);
-    else
+    if (!s_host)
         ESP_LOGW(TAG, "no memory for host messages");
+    /* About 26 KB, and nothing hot reads it: PSRAM or not at all. */
+    if (!s_status)
+        s_status = heap_caps_calloc(1, sizeof(*s_status), MALLOC_CAP_SPIRAM);
+    if (!s_status)
+        ESP_LOGW(TAG, "no PSRAM for program status");
+    if (s_host || s_status)
+        tsm_set_msg_cb(s_tsm, vterm_msg_cb, NULL);
 
     display_set_text_buffer(s_buffer, cols, rows);
     display_set_cursor(0, 0, CURSOR_BLOCK);
@@ -316,6 +341,7 @@ static void reset_locked(void)
 {
     s_sync_open = false;         /* new session, new hold */
     tsm_reset(s_tsm);
+    if (s_status) pstatus_init(s_status);   /* tsm_reset reports no RIS */
 }
 
 void vterm_reset(void)
@@ -360,6 +386,90 @@ bool vterm_note_take(vterm_note_t *out, uint32_t *lost)
 
 uint32_t vterm_title_gen(void) { return s_host ? s_host->title_gen : 0; }
 uint32_t vterm_note_seq(void)  { return s_host ? s_host->seq : 0; }
+
+/* Program status */
+
+uint32_t vterm_status_gen(void) { return s_status ? s_status->gen : 0; }
+
+static void copy_record(pstatus_record_t *out, const pstatus_record_t *r)
+{
+    *out = *r;
+    const char *app = pstatus_app(s_status, r);
+    memmove(out->app, app, strlen(app) + 1);
+}
+
+bool vterm_status_top(pstatus_record_t *out, int *more)
+{
+    if (more) *more = 0;
+    if (!s_status) return false;
+    vt_lock();
+    const pstatus_record_t *r = pstatus_top(s_status, more);
+    if (r) copy_record(out, r);
+    vt_unlock();
+    return r != NULL;
+}
+
+int vterm_status_poll(uint64_t now, pstatus_hold_t hold,
+                      pstatus_record_t *out, bool *got)
+{
+    *got = false;
+    if (!s_status) return 0;
+    vt_lock();
+    pstatus_tick(s_status, now);
+    const pstatus_record_t *r = pstatus_top_fresh(s_status, now, hold);
+    if (r) {
+        copy_record(out, r);
+        *got = true;
+    }
+    const int n = pstatus_count(s_status);
+    vt_unlock();
+    return n;
+}
+
+void vterm_status_seen(uint64_t now)
+{
+    if (!s_status) return;
+    vt_lock();
+    pstatus_seen(s_status, now);
+    vt_unlock();
+}
+
+int vterm_status_list(int first, pstatus_record_t *out, int max, int *total)
+{
+    if (total) *total = 0;
+    if (!s_status) return 0;
+    uint8_t order[PSTATUS_RECORDS];
+    int got = 0;
+    vt_lock();
+    const int n = pstatus_tree(s_status, order);
+    for (int i = first < 0 ? 0 : first; i < n && got < max; i++)
+        copy_record(&out[got++], pstatus_at(s_status, order[i]));
+    vt_unlock();
+    if (total) *total = n;
+    return got;
+}
+
+void vterm_status_counts(int *total, int *blocked, int *results)
+{
+    *total = *blocked = *results = 0;
+    if (!s_status) return;
+    vt_lock();
+    *total = pstatus_count(s_status);
+    for (int i = 0; i < *total; i++) {
+        const uint8_t st = pstatus_at(s_status, i)->state;
+        if (st == PSTATUS_BLOCKED) (*blocked)++;
+        if (st == PSTATUS_DONE || st == PSTATUS_ERROR) (*results)++;
+    }
+    vt_unlock();
+}
+
+void vterm_status_clear_results(void)
+{
+    if (!s_status) return;
+    vt_lock();
+    pstatus_clear_results(s_status);
+    vt_unlock();
+}
 
 /* Scrollback */
 

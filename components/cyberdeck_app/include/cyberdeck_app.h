@@ -40,6 +40,13 @@ extern const storage_kv_field_t cyberdeck_font_fields[];
  * Feedback only: a screen acts on the TAP, never on the PRESS. */
 #define CYBERDECK_INPUT_PRESS      5
 #define CYBERDECK_INPUT_RELEASE    6
+/* A press at the top edge dragged down (x,y = the press). It comes
+ * between the PRESS and its RELEASE. */
+#define CYBERDECK_INPUT_SWIPE      7
+
+/* Height of the top-edge strip where a swipe down starts, in pixels:
+ * about one text row at the largest font. */
+#define CYBERDECK_TOP_SWIPE_PX     32
 
 typedef struct {
     uint8_t  type;
@@ -164,6 +171,10 @@ typedef struct {
      * simulator drives the gesture from its own mouse handling. */
     void (*set_scroll_edge)(int width_px);
     int  scroll_edge_px;              /* strip width when the gesture is on */
+    /* Arm/disarm the top-edge swipe down, in pixels (0 = off). The shell
+     * arms it while the session is in front. */
+    void (*set_top_swipe)(int edge_px);
+    int  top_swipe_px;                /* strip height when armed */
 } cyberdeck_app_config_t;
 
 /**
@@ -192,6 +203,8 @@ bool cyberdeck_app_debug_overlay_contains(const char *text);
 bool cyberdeck_app_debug_status_idle(void);
 /* The notification history as "kept,unread,missed". */
 void cyberdeck_app_debug_notes(char *buf, size_t sz);
+/* The progress bar: "off", "TONE,PERMILLE" or "TONE,moving". */
+void cyberdeck_app_debug_bar(char *buf, size_t sz);
 /* A session with no transport to the first host, or its drop. */
 void cyberdeck_app_debug_session(bool up, uint64_t now);
 /* Put the saver called @p name up at once. False for an unknown name. */

@@ -40,6 +40,13 @@ static const color_t ACCENT_WELL[OVERLAY_ACCENTS] = {
     RGB565(153, 153, 153),    /* 7 white → mid gray             */
 };
 
+void ui_accent_tones(int accent, color_t *well, color_t *bar)
+{
+    if (accent < 0 || accent >= OVERLAY_ACCENTS) accent = 0;
+    *well = ACCENT_WELL[accent];
+    *bar  = ACCENT_BAR[accent];
+}
+
 /* Pale tint of a bar hue — readable text ON that bar. Gray (0) and
  * white (7) keep dark text instead: QR modules stay dark-on-white. */
 static color_t bar_text(int a, color_t bar, color_t screen_bg)

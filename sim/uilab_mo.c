@@ -871,7 +871,7 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "0.2 s", "0.5 s" } },
         { IT_PICK, "Static", .init = 1, .nset = 3,
           .set = { "off", "light", "heavy" } } } },
-    { "System", "saver, reset", 7, {
+    { "System", "saver, reset", 8, {
         { IT_PICK, "Font size", .init = 2, .nset = 3,
           .set = { "8x16", "10x20", "12x24" } },
         { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
@@ -881,6 +881,7 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "quiet", "popup" } },
         { IT_PICK, "Popup time", .init = 1, .nset = 4,
           .set = { "4 s", "8 s", "15 s", "stay" } },
+        { IT_TOGGLE, "Progress bar", .init = 1 },
         { IT_ACT, "Clear host keys", .accent = OVERLAY_COL_RED,
           .danger = true },
         { IT_ACT, "Factory reset", .accent = OVERLAY_COL_RED,
@@ -911,7 +912,7 @@ static void scr_setup(void)
 
 typedef struct { int n; struct { int it, w; } c[5]; } sec_row_t;
 
-#define LAB_SEC_ROWS 7
+#define LAB_SEC_ROWS 8   /* MENU_ITEM_MAX: one row per item at most */
 
 #define LAB_STACK_MIN_W 24   /* MENU_STACK_MIN_W in app_menu_defs.h */
 
@@ -2098,28 +2099,32 @@ static void scr_import_rejected(void)
     "deck@edge-gateway-03.eu-west-2.compute.internal: " \
     "/srv/releases/api-gateway/2.14.1/config"
 
-static void lab_sheet(const char *title, const char *notes, bool bold)
+static void lab_sheet(const char *title, const char *status, const char *notes,
+                      bool bold)
 {
     ui_sheet(&(ui_sheet_t){
-        .host = PROFILES[0].name, .title = title, .notes = notes,
-        .notes_bold = bold, .uptime = "2 h 14 min", .session = "14 min",
-        .id_notes = MO_BTN, .id_setup = MO_BTN + 1, .id_reset = MO_BTN + 2,
-        .id_disconnect = MO_BTN + 3 });
+        .host = PROFILES[0].name, .title = title, .status = status,
+        .notes = notes, .status_bold = bold, .notes_bold = bold,
+        .uptime = "2 h 14 min", .session = "14 min",
+        .id_status = MO_BTN, .id_notes = MO_BTN + 1, .id_setup = MO_BTN + 2,
+        .id_reset = MO_BTN + 3, .id_disconnect = MO_BTN + 4 });
 }
+
+#define LAB_WAITING "2 need you " UI_S_CHEVRON
 
 static void scr_menu(void)
 {
-    lab_sheet(LAB_HOST_TITLE, "2 new " UI_S_CHEVRON, true);
+    lab_sheet(LAB_HOST_TITLE, LAB_WAITING, "2 new " UI_S_CHEVRON, true);
 }
 
 static void scr_menu_empty(void)
 {
-    lab_sheet("", "none " UI_S_CHEVRON, false);
+    lab_sheet("", "none " UI_S_CHEVRON, "none " UI_S_CHEVRON, false);
 }
 
 static void scr_menu_long(void)
 {
-    lab_sheet(LAB_LONG_TITLE, "2 new " UI_S_CHEVRON, true);
+    lab_sheet(LAB_LONG_TITLE, LAB_WAITING, "2 new " UI_S_CHEVRON, true);
 }
 
 /* The notification history, newest first. age is in seconds. */
@@ -2206,6 +2211,114 @@ static void scr_notes_few(void)
 {
     draw_notes(5, "184 more came too fast to keep.");
 }
+
+/* Program status records, in tree order. age is in seconds. */
+typedef struct {
+    uint8_t     mark, depth;
+    int8_t      progress;
+    const char *app, *title, *msg;
+    int         age;
+} lab_status_t;
+
+static const lab_status_t MO_STATUS_LIST[] = {
+    { UI_MARK_ALLOW, 0, -1, "claude-code", "", "Run `make flash`?", 40 },
+    { UI_MARK_RUN,   1, 40, "deploy", "Deploy prod", "", 95 },
+    { UI_MARK_DONE,  2, -1, "deploy", "web", "", 12 },
+    { UI_MARK_RUN,   3, 80, "deploy", "assets", "", 30 },
+    { UI_MARK_ASK,   2, -1, "psql", "migrate", "Drop column `legacy`?", 8 },
+    { UI_MARK_SPIN,  1, -1, "rsync", "", "photos/2026 " UI_S_RIGHT " nas", 300 },
+    { UI_MARK_FAIL,  1, -1, "make", "", "link failed: 3 undefined symbols", 3 },
+    { UI_MARK_HOLD,  1, 65, "curl", "", "image.iso", 600 },
+};
+
+static const char *const LAB_PKGS[] = {
+    "core", "display", "font", "input", "pstatus", "storage", "ssh", "tsm",
+    "ui", "vterm", "wifi", "esp_hid", "libssh2", "monocypher", "app", "sim",
+    "tests", "docs", "tools",
+};
+
+typedef enum { LAB_ST_SHORT, LAB_ST_CALM, LAB_ST_LONG, LAB_ST_NONE } lab_st_t;
+
+static int lab_status_recs(lab_st_t which, lab_status_t *out)
+{
+    int n = 0;
+    if (which == LAB_ST_LONG) {
+        out[n++] = (lab_status_t){ UI_MARK_RUN, 0, 30, "ci", "Pipeline 8841", "", 400 };
+        for (int i = 0; i < (int)NELEM(LAB_PKGS); i++)
+            out[n++] = (lab_status_t){
+                i < 6 ? UI_MARK_DONE : i == 6 ? UI_MARK_FAIL : UI_MARK_RUN, 2,
+                (int8_t)(i < 7 ? -1 : (i * 13) % 100), "cmake", LAB_PKGS[i],
+                i == 6 ? "undefined reference to `mbedtls_pk_free`" : "",
+                300 - i * 10 };
+        return n;
+    }
+    if (which == LAB_ST_NONE) return 0;
+    for (int i = 0; i < (int)NELEM(MO_STATUS_LIST); i++) {
+        const uint8_t m = MO_STATUS_LIST[i].mark;
+        if (which == LAB_ST_CALM && (m == UI_MARK_DONE || m == UI_MARK_FAIL))
+            continue;
+        out[n++] = MO_STATUS_LIST[i];
+    }
+    return n;
+}
+
+static void draw_status(lab_st_t which)
+{
+    lab_status_t all[24];
+    const int count = lab_status_recs(which, all);
+    ui_slate_t pg = ui_slate_page();
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 6);
+    ui_cut_bottom(&pg.body, 1);
+    const ui_rect_t rail = ui_cut_right(&pg.body, 1);
+    ui_cut_right(&pg.body, 1);
+    const int per = pg.body.h > 1 ? pg.body.h : 1;
+    const int pages = count > per ? (count + per - 1) / per : 1;
+    bool finished = false;
+    for (int i = 0; i < count; i++)
+        if (all[i].mark == UI_MARK_DONE || all[i].mark == UI_MARK_FAIL)
+            finished = true;
+
+    ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, 0, pages);
+    if (finished) ui_pill(&head, MO_BTN, "Clear finished", UI_TONE_CARD, 0, 0);
+    ui_focus_default(MO_OPT);
+    char note[24] = "";
+    if (count && pages == 1)
+        snprintf(note, sizeof note, "%d record%s", count, count > 1 ? "s" : "");
+    ui_title(head, "Session", "Status", note, true);
+    ui_rail(rail, 0, pages);
+    if (!count) {
+        ui_pen(OVERLAY_COL_DEFAULT);
+        ui_text(ui_rect(pg.body.x + 1, pg.body.y, pg.body.w - 2, 1),
+                "No program has reported a status.", UI_MUTED, UI_LEFT);
+    }
+    for (int i = 0; i < count && i < per; i++) {
+        const lab_status_t *e = &all[i];
+        char span[16];
+        lab_span(span, sizeof span, e->age);
+        ui_prog_row(ui_rect(pg.body.x, pg.body.y + i, pg.body.w, 1),
+                      &(ui_prog_t){ .mark = e->mark, .depth = e->depth,
+                                    .progress = e->progress, .app = e->app,
+                                    .title = e->title, .msg = e->msg,
+                                    .right = span },
+                      lab_frame);
+    }
+
+    static const char *const SHOW[] = { "Stay", "Brief", "Silent" };
+    const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
+                                          ui_caption_w("Bar"));
+    int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
+    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, SHOW, 3, 0, 0);
+    ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 8, true, 0);
+    y = ui_form_row(ctl, &g, 1, "Result", NULL);
+    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    mo_bar(pg.status, "A change applies at once.", "PgUp PgDn page  Esc back",
+           NULL);
+}
+
+static void scr_status(void)       { draw_status(LAB_ST_SHORT); }
+static void scr_status_calm(void)  { draw_status(LAB_ST_CALM); }
+static void scr_status_long(void)  { draw_status(LAB_ST_LONG); }
+static void scr_status_empty(void) { draw_status(LAB_ST_NONE); }
 
 static const lab_screen_t MO_SCREENS[] = {
     { "mo-parts",       scr_parts,       .slate = true },
@@ -2325,6 +2438,10 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_BTN },
     { "mo-menu-empty",  scr_menu_empty,  .slate = true, .term = true },
     { "mo-menu-long",   scr_menu_long,   .slate = true, .term = true },
+    { "mo-status",      scr_status,      .slate = true },
+    { "mo-status-calm", scr_status_calm, .slate = true },
+    { "mo-status-long", scr_status_long, .slate = true },
+    { "mo-status-empty", scr_status_empty, .slate = true },
     { "mo-notes",       scr_notes,       .slate = true },
     { "mo-notes-empty", scr_notes_empty, .slate = true },
     { "mo-notes-few",   scr_notes_few,   .slate = true },

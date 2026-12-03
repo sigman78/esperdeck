@@ -37,7 +37,9 @@ static void check_parser(const vtparse_t *p)
     CHECK(p->utf8_remain >= 0 && p->utf8_remain <= 3);
     CHECK(p->nparams >= 0 && p->nparams <= VTP_PARAMS_MAX);
     CHECK(p->param_cur >= 0 && p->param_cur < VTP_PARAMS_MAX);
-    CHECK(p->osc_len >= 0 && p->osc_len <= VTP_OSC_MAX);
+    CHECK(p->osc_dst == p->osc_buf || (p->long_buf && p->osc_dst == p->long_buf));
+    CHECK(p->osc_cap == (p->osc_dst == p->osc_buf ? VTP_OSC_MAX : p->long_cap));
+    CHECK(p->osc_len >= 0 && p->osc_len <= p->osc_cap);
     CHECK(p->print_len == 0);
     for (int i = 0; i < p->nparams; ++i) CHECK(p->params[i] >= -1);
 }
@@ -52,7 +54,8 @@ static void compare_parser(const vtparse_t *a, const vtparse_t *b)
     FIELD(osc_full);
 #undef FIELD
     CHECK(memcmp(a->params, b->params, (size_t)a->nparams * sizeof(a->params[0])) == 0);
-    CHECK(memcmp(a->osc_buf, b->osc_buf, (size_t)a->osc_len) == 0);
+    CHECK((a->osc_dst == a->osc_buf) == (b->osc_dst == b->osc_buf));
+    CHECK(memcmp(a->osc_dst, b->osc_dst, (size_t)a->osc_len) == 0);
 }
 
 static size_t chunk_size(const uint8_t *data, size_t at, size_t len, int mode)

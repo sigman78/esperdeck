@@ -21,7 +21,8 @@ from pathlib import Path
 # files): ssh -> libssh2_esp (libssh2.h lives in the fetched fork) and
 # libssh2_esp -> monocypher (the fork's mbedtls.c does the include).
 ALLOWED = {
-    "vterm":         {"tsm", "display"},   # render data plane, fused by design
+    "vterm":         {"tsm", "display",    # render data plane, fused by design
+                      "pstatus"},          # stores program status from tsm
     "display":       {"font", "board",
                       "esp_lcd"},          # vendored SDK driver (RGB panel)
     "font":          {"board"},
@@ -29,7 +30,8 @@ ALLOWED = {
                       "storage"},          # controller resolves keys/known hosts
     "ui":            {"display", "font"},
     "cyberdeck_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
-                      "ui"},
+                      "ui",
+                      "pstatus"},          # the bar policy reads its records
     "wifi":          {"storage"},
     "input":         {"storage", "esp_hid",
                       "esp_lcd",           # vendored SDK driver (touch I2C panel IO)
