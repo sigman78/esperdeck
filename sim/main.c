@@ -278,7 +278,8 @@ static void touch_tick(uint64_t now)
  * presses at X,Y, moves to X1,Y1 and lifts. It takes the gesture path
  * of the mouse (edge scroll, top swipe). Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
- * (wait:N overrides the gap), starting 2.5 s after boot. Each step
+ * (wait:N overrides the gap; feed and shot take none), starting 2.5 s
+ * after boot. Each step
  * injects through the same paths as real input. Sim-only test hook.
  *
  * --headless: no window, virtual clock; sleep:N waits N real ms.
@@ -606,6 +607,7 @@ static void drive_tick(uint64_t now)
             fprintf(stderr, "drive: screenshot '%s' failed\n", step + 5);
             exit(5);
         }
+        gap = 0;                   /* a shot only looks: no time passes */
     } else if (sscanf(step, "tap:%d,%d", &x, &y) == 2) {
         send_touch(CYBERDECK_INPUT_TAP, (uint16_t)x, (uint16_t)y, now);
     } else if (sscanf(step, "drag:%d,%d,%d,%d", &x, &y, &x1, &y1) == 4) {

@@ -186,6 +186,13 @@ esp_err_t cyberdeck_app_init(const cyberdeck_app_config_t *cfg, uint64_t now_ms)
 /** Drive the state machine; call every main-loop iteration (>=10 Hz). */
 void cyberdeck_app_tick(uint64_t now_ms);
 
+/* Main-loop input waits: idle, and while something on screen moves. */
+#define CYBERDECK_WAIT_IDLE_MS    50
+#define CYBERDECK_WAIT_MOTION_MS  16
+
+/** How long the main loop may wait for input before the next tick. */
+uint32_t cyberdeck_app_wait_ms(void);
+
 /** Feed one input event (keyboard bytes or touch). */
 void cyberdeck_app_handle_input(const cyberdeck_input_t *ev, uint64_t now_ms);
 
@@ -205,7 +212,7 @@ bool cyberdeck_app_debug_status_idle(void);
 void cyberdeck_app_debug_notes(char *buf, size_t sz);
 /* The progress bar: "off", "TONE,PERMILLE" or "TONE,moving". */
 void cyberdeck_app_debug_bar(char *buf, size_t sz);
-/* The island: "off" or "SLOT,WIDTH". */
+/* The island: "off" or "SLOT,WIDTH,wide|compact" (its target). */
 void cyberdeck_app_debug_island(char *buf, size_t sz);
 /* A session with no transport to the first host, or its drop. */
 void cyberdeck_app_debug_session(bool up, uint64_t now);

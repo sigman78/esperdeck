@@ -943,7 +943,8 @@ static void island_put(int *cx, int end, int y, const char *s, uint8_t pen,
     *cx += n;
 }
 
-void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame)
+void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame,
+               bool content)
 {
     const int mark = island_mark(s);
     island_strs_t o;
@@ -958,6 +959,12 @@ void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame)
         ui_putch(cx, y, mark == UI_MARK_SPIN ? spinner_glyph(frame) : MARKS[mark].cp,
                  UI_PANEL | UI_BOLD);
     cx += 2;
+    if (!content) {
+        if (cx + ui_len(MARKS[mark].label) <= end)
+            island_put(&cx, end, y, MARKS[mark].label, pen, UI_PANEL | UI_BOLD);
+        ui_pen(OVERLAY_COL_DEFAULT);
+        return;
+    }
     island_put(&cx, end, y, MARKS[mark].label, pen, UI_PANEL | UI_BOLD);
     if (o.pct[0]) {
         cx++;
@@ -989,6 +996,18 @@ void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame)
         island_put(&cx, end, y, o.tail, OVERLAY_COL_DEFAULT, UI_PANEL_MUTED);
     }
     ui_pen(OVERLAY_COL_DEFAULT);
+}
+
+void ui_island_at(int x8, int y, int w8, const ui_island_t *s,
+                  uint32_t frame, bool content)
+{
+    const int lx = x8 >> 3, fl = (8 - (x8 & 7)) & 7;
+    const int bx = (fl == 0 || fl >= 6) ? lx : lx + 1;
+    const int rx = (x8 + w8) >> 3, fr = (x8 + w8) & 7;
+    ui_pen(OVERLAY_COL_DEFAULT);
+    if (fl >= 2 && fl < 6) ui_putch(lx, y, UI_RHALF, UI_PANEL_EDGE);
+    if (fr > 0) ui_putch(rx, y, (uint16_t)(0x2590 - fr), UI_PANEL_EDGE);
+    if (rx > bx) ui_island(bx, y, rx - bx, s, frame, content);
 }
 
 void ui_entry(ui_rect_t r, ui_id_t id, const char *label, const char *value,

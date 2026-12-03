@@ -964,15 +964,15 @@ SCENARIOS = {
     # The island: top centre. A tap on live work hides it until the
     # record changes; the percent is no change.
     "island-tap":
-        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[5;1H"
         "|feed:\\e]7501;state=working:id=j:progress=40:app=rsync\\a"
-        "|wait:300|expect-island:centre,19"
+        "|wait:300|expect-island:centre,19,wide"
         "|expect-text:RUN 40%|expect-text:rsync|tap:400,10|wait:300"
         "|expect-island:off|expect-status:working,40,0"
         "|feed:\\e]7501;state=working:id=j:progress=50:app=rsync\\a"
         "|wait:300|expect-island:off"
         "|feed:\\e]7501;state=working:id=j:app=rsync:msg=bW9yZQ==\\a"
-        "|wait:300|expect-island:centre,21|quit",
+        "|wait:300|expect-island:centre,21,wide|quit",
     # A tap on a result sees it: the record goes.
     "island-done":
         "key:esc|wait:400|expect:home|session:up|wait:3500"
@@ -985,26 +985,32 @@ SCENARIOS = {
         "|feed:\\e]7501;state=blocked:kind=permission:app=agent\\a|wait:300"
         "|expect-text:ALLOW|hold:400,10|wait:300"
         "|expect-stack:session,status|quit",
-    # The cursor on a covered cell moves the island aside. It tries the
-    # centre again 2 s later.
+    # Unfolded at first; the cursor on the top row folds it and moves it
+    # aside. It tries the centre again 2 s later, folded by then (4 s).
     "island-dodge":
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]7501;state=working:app=rsync:msg=c3luYw==:progress=40\\a"
-        "|feed:\\e[5;1H|wait:300|expect-island:centre,25"
-        "|feed:\\e[1;40H|wait:300|expect-island:right,25"
-        "|feed:\\e[5;1H|wait:600|expect-island:right,25|wait:2000"
-        "|expect-island:centre,25|quit",
+        "|feed:\\e[5;1H|wait:300|expect-island:centre,25,wide"
+        "|feed:\\e[1;50H|wait:300|expect-island:right,19,compact"
+        "|feed:\\e[5;1H|wait:600|expect-island:right,25,wide|wait:2000"
+        "|expect-island:centre,19,compact|quit",
     # A card goes under the island; a tap on the card still takes it.
     "island-card":
-        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[5;1H"
         "|feed:\\e]7501;state=working:app=rsync:msg=c3luYw==:progress=40\\a"
         "|feed:\\e]9;cardup\\a|wait:600|expect-text:RUN 40%"
-        "|expect-text:cardup|expect-island:centre,25|quit",
+        "|expect-text:cardup|expect-island:centre,25,wide|quit",
     # Top line Off: nothing shows; Always shows an idle record too.
     "island-off":
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]7501;state=working:app=rsync\\a|wait:300"
         "|expect-island:off|quit",
+    # Needs you: it stays unfolded past the 4 s until a key press.
+    "island-hold":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[5;1H"
+        "|feed:\\e]7501;state=blocked:kind=permission:app=ag:msg=Z28=\\a"
+        "|wait:5000|expect-island:centre,18,wide|expect-text:ag: go"
+        "|type:x|wait:300|expect-island:centre,14,compact|quit",
     # Top line Off picked on the page: saved, and the island stays down.
     "island-line-pick":
         "key:esc|wait:400|expect:home|session:up|wait:3500|key:f12|wait:300"

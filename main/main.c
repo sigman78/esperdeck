@@ -168,7 +168,7 @@ static void main_task(void *pvParameters)
         cyberdeck_app_tick(now_ms());
 
         input_event_t ev;
-        if (!input_hal_read(&ev, 50))
+        if (!input_hal_read(&ev, cyberdeck_app_wait_ms()))
             continue;
 
         cyberdeck_input_t app_ev = {

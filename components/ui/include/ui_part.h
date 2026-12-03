@@ -380,7 +380,8 @@ typedef struct {
 void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame);
 
 /* The island: the most urgent record, one row at the top. text is the
- * title, else the message. more counts the other records. */
+ * title, else the message; NULL for the compact island. more counts the
+ * other records. */
 typedef struct {
     uint8_t     mark;        /* ui_mark_t */
     int8_t      progress;    /* -1 = none */
@@ -393,9 +394,18 @@ int ui_island_w(const ui_island_t *s);
 
 /** The island at @p x, @p y, @p w cells wide: a one-row panel. The
  *  deck's prefix comes first, in its state colour. A thin rule, then the
- *  remote's app (label hue) and text, cut to fit. "+N" ends it. A
- *  narrow island (still growing) cuts from the right. */
-void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame);
+ *  remote's app (label hue) and text, cut to fit. "+N" ends it. While the
+ *  shape still moves (@p content false) only the mark and the label
+ *  draw, each when it fits. */
+void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame,
+               bool content);
+
+/** The island over a span in eighths of a cell, @p x8 to @p x8 + @p w8.
+ *  Whole cells take the panel. A mostly covered left edge cell is a
+ *  right half block. The right edge cell is a left block in eighths.
+ *  Both edges are panel ink on the screen. */
+void ui_island_at(int x8, int y, int w8, const ui_island_t *s,
+                  uint32_t frame, bool content);
 
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */

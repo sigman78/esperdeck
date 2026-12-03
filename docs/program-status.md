@@ -187,9 +187,34 @@ line:
 - **Several records.** The island shows the most urgent: blocked, then
   error, then working, then done, then idle. A tie goes to the most
   recently updated. A count such as `+2` shows how many more exist.
-- **Width.** It fits its content, up to half the screen. A new island
-  appears whole. When the content changes, the width eases a third of
-  the gap per frame (at least one cell); frames are 100 ms.
+- **Two sizes.** At rest the island is **compact**: the prefix and the
+  app, up to half the screen. **News** unfolds it to fit the title or
+  message too, up to the full line less a cell each side. News is a
+  new record, or a new state, kind or text; a percent alone is not.
+  - It folds back to compact after 4 s, or at the next key press.
+  - A record that needs attention (`blocked`, or `error`) stays
+    unfolded until a key press or a tap.
+  - While the cursor is on the top row, the island stays compact so it
+    can step aside. It unfolds again when the cursor leaves, if the
+    news still holds it.
+- **Motion.** A spring drives the width and the position, after the
+  iOS Dynamic Island:
+  - A new island opens from a 2-cell pill about its centre. It settles
+    in about 0.3 s, a cell or so past its width first on a wide
+    island.
+  - The shape leads: the mark and the label draw as soon as they fit,
+    and the text once the width is within half a cell of its target.
+  - Unfolding, folding and a move aside run on the same spring. The
+    island slides rather than jumps. While it folds, it shows the
+    compact text.
+  - Shutting (a tap, the toast, Off) is a stiffer spring without
+    overshoot.
+  - While it moves, the edges step in eighths of a cell: the right
+    edge as a left block in eighths, the left edge as a half block.
+    With its text up it moves in whole cells and never draws narrower
+    than the text.
+  - While the spring runs, the shell ticks every 16 ms instead of
+    every 50 ms (`cyberdeck_app_wait_ms`).
 - **Touch.** A tap dismisses. A record that is done or failed counts as
   seen and goes. Any other record keeps its place on the status page,
   and the island stays hidden until that record's state, kind or text
@@ -409,8 +434,10 @@ Each stage is one pull request and leaves the deck usable.
    `-card`; the pure policy `island.c` (show, slot, width, dismissal)
    with its host suite; `app_progress.c` drives it and the session
    chrome draws it; `pstatus_drop` sees a tapped result;
-   `display_cursor_at` feeds the dodge. The status page gained the Top
-   line row and the progress fill (`ui_tint`) in place of the 8-cell
+   `display_cursor_at` feeds the dodge. The spring and the sub-cell
+   edges (`ui_island_at`, gate frames `mo-island-grow` and `-seed`)
+   followed on the user's ask for iOS-like motion. The status page
+   gained the Top line row and the progress fill (`ui_tint`) in place of the 8-cell
    bar. The island remembers the last 4 dismissed records.
 5. **The tree peek.**
 
