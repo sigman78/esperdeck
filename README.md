@@ -88,6 +88,11 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
 - [`docs/notice-stack.md`](docs/notice-stack.md) — proposal, not built:
   one display layer for the deck's toasts, host notifications and a
   progress display.
+- [`docs/program-status.md`](docs/program-status.md) — proposal, not
+  built: program status (OSC 7501, OSC 9;4) as a top-edge progress bar,
+  an island and a status page.
+- [`docs/mosh.md`](docs/mosh.md) — proposal, not built: mosh as a second
+  transport beside SSH, to survive Wi-Fi drops and address changes.
 - [`docs/idf6-migration.md`](docs/idf6-migration.md) — the ESP-IDF 6 move and
   libssh2 on Mbed TLS 4 (PSA port); [`docs/ssh-stack-options.md`](docs/ssh-stack-options.md)
   weighs the alternatives (wolfSSH, libssh, PSA port) and when to switch.

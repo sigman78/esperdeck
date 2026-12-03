@@ -47,7 +47,8 @@ printf '\033]9;backup done\a'
   number closed by `;` or by the end of the string is never a
   notification. This is stricter than the rule kitty documents, which
   covers `1;` to `12;` only: the deck also drops a bare number such as
-  `OSC 9 ; 12`. A progress chip is a later idea, not part of this work.
+  `OSC 9 ; 12`. Progress display is proposed in
+  [program-status.md](program-status.md), not part of this work.
 - **`OSC 1`** (icon name), **`OSC 777`** commands other than `notify`
   (`precmd`, `preexec`), and every other OSC number.
 - **A string with no number.** Before this work `ESC ] foo BEL` set the
@@ -55,7 +56,9 @@ printf '\033]9;backup done\a'
 - **Every request for a reply.** The deck never reports the title back
   (xterm's `CSI 21 t`) and never answers a support query. A reply that
   echoes remote-chosen text into the input stream is a known way to
-  inject commands.
+  inject commands. One exception is proposed: the fixed reply to the
+  `OSC 7501` support query, which echoes nothing
+  ([program-status.md](program-status.md)).
 
 ## Not yet supported
 
@@ -299,8 +302,9 @@ The user gave a verdict on the sketches of the display model
    arrived with stage 2. The steps that check the history
    (`expect-notes:`) and fake a session (`session:up`, `session:drop`)
    arrived with stage 4.
-6. **Later, each on its own:** OSC 99, the title stack, a progress chip
-   from `OSC 9 ; 4`, a detail view for one history entry. tmux needs a
+6. **Later, each on its own:** OSC 99, the title stack, a detail view
+   for one history entry. `OSC 9 ; 4` progress moved to
+   [program-status.md](program-status.md) on 2026-12-02. tmux needs a
    try with a real tmux, not parser work.
 
 ## References

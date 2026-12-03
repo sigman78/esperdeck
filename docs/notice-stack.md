@@ -6,6 +6,13 @@
 > numbers are defaults for a first build; none has been through a
 > play-test. The owner ruled on six questions the same day: see
 > "Decisions" at the end.
+>
+> **2026-12-02: the progress item is withdrawn.** Progress is now part
+> of program status, a separate module with its own display (a bar
+> along the top edge and an island): see
+> [`program-status.md`](program-status.md). Every mention of the
+> progress item below, including stage 2 and its decisions, is
+> superseded. The layer now carries deck and host items only.
 
 **Purpose:** the deck shows two kinds of short message over a live
 session. The deck's own events ("keyboard disconnected") show as a
@@ -156,6 +163,9 @@ These keep the caveats of `host-messages.md`:
    deck item.
 
 ## The progress item
+
+> Withdrawn 2026-12-02; see [`program-status.md`](program-status.md).
+> The text below is kept as the record of the first design.
 
 `OSC 9 ; 4 ; state ; percent` is a progress report that many tools
 send. The parser drops it today, on purpose. With this work the parser
