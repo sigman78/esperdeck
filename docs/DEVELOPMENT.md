@@ -128,6 +128,10 @@ Host-compiled Unity suites (no ESP-IDF required) live under
 - **`vthost`** — the store for host messages: the window title and the
   pending notification ring (cuts between characters, burst overflow,
   session clear)
+- **`pstatus`** — the program status store: the OSC (Operating System
+  Command) 7501 grammar and
+  base64 text, refusals, record ids and subtree clears, OSC 9;4 mapping,
+  lifetimes and the generation counter
 - **`notif`** — the shell's policy for notifications from the remote
   (text cleanup, repeat merging, rate limits, history ring, card state)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight
@@ -220,6 +224,10 @@ cmake --build build-sim
   checks the window title the remote set, and no TEXT means none.
   `expect-notes:K,U,M` checks the notification history: entries kept,
   entries unread, and notifications missed in a burst.
+  `expect-status:S,P,M` checks the most urgent program status record:
+  its state (`working`, or `blocked/auth` when blocked carries a kind),
+  its percent (`-1` for none) and how many more records exist; `none`
+  means no record.
   `session:up` opens a session to the first host with no transport, so
   a script reaches the session screen without a server; `session:drop`
   drops it. A step holds 63 characters at most. `FIXTURE_FILES` in

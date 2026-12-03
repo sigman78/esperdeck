@@ -12,6 +12,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "pstatus.h"
 
 /**
  * Initialize the VT emulator.
@@ -142,6 +143,27 @@ uint32_t vterm_note_seq(void);
  * them, as xterm does on a terminal reset.
  */
 void vterm_session_begin(void);
+
+/*
+ * Program status -- what remote programs report about their state (OSC
+ * 7501, OSC 9;4). The rules live in pstatus; see docs/program-status.md.
+ * The remote writes the text: treat it as untrusted.
+ */
+
+/** Changes whenever what the status display could show changes. One
+ *  lock-free read: poll it each tick. */
+uint32_t vterm_status_gen(void);
+
+/** Copy the most urgent record into @p out, with the app it inherits
+ *  when it sent none. False when there is none. @p more (may be NULL)
+ *  receives how many other records exist. */
+bool vterm_status_top(pstatus_record_t *out, int *more);
+
+/** Advance the status clock (ms). Call once per shell tick. */
+void vterm_status_tick(uint64_t now);
+
+/** A key press in the session: results on screen long enough go. */
+void vterm_status_seen(uint64_t now);
 
 /* ?2026 watchdog incidents since boot (holds force-closed after the
  * timeout). Nonzero means a frame would have frozen without it. */

@@ -75,6 +75,12 @@ def main():
     for n in (1, 63, 64, 65, 127, 128, 129, 255, 256, 257, 1024):
         add(b'A' * n + b'\r\n', f'generated/print-{n}')
         add(esc + b']2;' + b'T' * n + esc + b'\\', f'generated/osc-{n}')
+    for n in (1, 250, 251, 252, 4085, 4086, 4087, 5000):
+        add(esc + b']7501;state=done:msg=' + b'QUJD' * (n // 4) + b'Q' * (n % 4)
+            + esc + b'\\', f'generated/osc7501-{n}')
+    add(esc + b']7501;?' + esc + b'\\' + esc + b']7501; ? \x07'
+        + esc + b']9;4;1;50\x07' + esc + b']133;A;cl=m\x07' + esc + b'c',
+        'generated/program-status')
     for n in (0, 1, 15, 16, 17, 32):
         add(esc + b'[' + b'1;' * n + b'31mX', f'generated/params-{n}')
     for value in (b'0', b'1', b'2147483647', b'2147483648', b'4294967295', b'9' * 128):
@@ -102,8 +108,9 @@ def main():
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     tokens = [esc + x for x in (b'[', b']', b'P', b'\\', b'[?1049h', b'[?1049l',
               b'[!p', b'[!\"p', b'[?12;25h', b'[b', b'[I', b'[Z', b'[38;2;', b'[48;5;', b'[?6h', b'[2;3r', b'[6n', b'[?2026h', b'[?2026l', b'c',
-              b']0;', b']9;', b']9;4;', b']777;notify;')]
-    tokens += [b'2147483647', b'2147483648', b';', b':', b'\x18', b'\x1a', b'\xc2', b'\xe2\x82\xac']
+              b']0;', b']9;', b']9;4;', b']777;notify;', b']7501;', b']7501;?',
+              b']133;A')]
+    tokens += [b'state=', b':id=', b':progress=', b':msg=', b'2147483647', b'2147483648', b';', b':', b'\x18', b'\x1a', b'\xc2', b'\xe2\x82\xac']
     (ROOT / 'vt.dict').write_text(''.join('"' + ''.join(f'\\x{b:02x}' for b in t) + '"\n' for t in tokens), encoding='ascii')
     print(f'{len(manifest)} seeds, {sum(item["bytes"] for item in manifest.values())} bytes')
 

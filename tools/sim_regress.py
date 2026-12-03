@@ -810,6 +810,24 @@ SCENARIOS = {
         "key:esc|wait:500|expect:home|settle|wifi:down|tap:130,64|wait:300"
         "|expect:home|expect-text:wifi not connected yet|wait:3500"
         "|expect-no-text:wifi not connected yet|expect:home|quit",
+    # Program status through the real parser. OSC 9;4 maps onto the root
+    # record. The first OSC 7501 report takes the root over. A blocked
+    # record outranks a working one. A new prompt drops running records,
+    # RIS drops all, and a new session starts empty.
+    "pstatus-feed":
+        "key:esc|wait:400|expect:home|expect-status:none"
+        "|feed:\\e]9;4;1;50\\a|expect-status:working,50,0"
+        "|feed:\\e]9;4;4\\a|expect-status:working,50,0"
+        "|feed:\\e]7501;state=blocked:kind=auth\\a"
+        "|expect-status:blocked/auth,-1,0"
+        "|feed:\\e]7501;state=working:id=a:progress=7\\a"
+        "|expect-status:blocked/auth,-1,1"
+        "|feed:\\e]9;4;1;90\\a|expect-status:blocked/auth,-1,1"
+        "|feed:\\e]133;A\\a|expect-status:none"
+        "|feed:\\e]7501;state=done:id=b\\a|expect-status:done,-1,0"
+        "|feed:\\ec|expect-status:none"
+        "|feed:\\e]7501;state=error\\e\\\\|expect-status:error,-1,0"
+        "|session:up|wait:300|expect-status:none|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).

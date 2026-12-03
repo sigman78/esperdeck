@@ -79,6 +79,9 @@ components/
                      the render column cache
   tsm/               VT100/220/xterm parser + terminal state (cells, SGR)
   vterm/             bridge: tsm grid → display cell buffer
+  pstatus/           program status store (OSC, Operating System Command,
+                     7501 and 9;4): records,
+                     lifetimes, urgency; fed by vterm, no OS headers
   ssh/               libssh2 client (connect, host-key check, PTY, read task)
   wifi/              profile-driven STA (client) + SoftAP (own hotspot) provisioning
   storage/           INI profiles, known-hosts, BLE registry, key blobs,
@@ -355,6 +358,9 @@ diagram traces both pipes; the bullets below it restate each one in words.
   state is touched from the SSH task. A new session clears both
   (`vterm_session_begin()`); "Reset terminal" keeps them. The accepted
   sequences and the reasons are in [`host-messages.md`](host-messages.md).
+  Program status (OSC 7501, OSC 9;4) takes the same callback into a
+  `pstatus` store that `vterm` owns; a new session and "Reset terminal"
+  both empty it ([`program-status.md`](program-status.md)).
 - **Keyboard → remote.** The BLE HID, touch, and UART backends translate
   input into terminal byte sequences and post them to the `input_hal`
   queue. `main_task` drains the queue into the shell. In `STATE_SESSION`
@@ -536,6 +542,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | Edge | What crosses it | Verdict |
 |------|-----------------|---------|
 | `vterm → tsm`, `vterm → display` | the render data plane: cells, cursor, bell, two fx nudges; host messages from `tsm` (title, notifications) stop in `vterm` | fused by design |
+| `vterm → pstatus` | program status reports from `tsm`, stored under the terminal lock | sound |
 | `display → font` | glyph decode, active cell size | sound |
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
@@ -549,7 +556,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `input → esp_hid` | the BLE HID host API | sound — vendored SDK component |
 | `display → esp_lcd`, `input → esp_lcd` | the SDK driver API: RGB panel, touch panel IO over I2C | sound — vendored SDK component |
 
-The sound edges, in one breath: `tsm` and `board` depend on nothing;
+The sound edges, in one breath: `tsm`, `pstatus` and `board` depend on nothing;
 `font → board` supplies only panel constants for cache bounds;
 `vterm → tsm/display` is the deliberate data-plane fusion — the render
 ISR reads the very cells `tsm` produces, byte-compatible by static

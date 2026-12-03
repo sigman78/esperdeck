@@ -66,8 +66,11 @@ OSC 7501 ; state=clear ST
   least 64 records and drops the least recently updated when full.
 - **Rejects.** A report is dropped whole if it has a missing or unknown
   `state`, a malformed `id`, bad base64, a control character in the
-  decoded text, or a sequence over a size limit. Unknown keys are
-  ignored. If a key is repeated, its last value wins.
+  decoded text, or a sequence over a size limit. A pair with a bad key,
+  no `=`, or a byte outside the value set is skipped like an unknown
+  key, except an `id` pair: a broken `id` drops the report, so it never
+  lands on the root record. Unknown keys are ignored. If a key is
+  repeated, its last value wins.
 - **Query.** `OSC 7501 ; ? ST`. The deck answers with one fixed
   string that echoes nothing from the remote:
   `OSC 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ST`.
@@ -113,12 +116,12 @@ leaves open:
 |---|---|
 | `working`, `blocked` | Replaced, cleared, or a new prompt (OSC 133;A) |
 | `idle` | Replaced, cleared, or a new prompt |
-| `done`, `error` | Replaced, cleared, or **seen**: a key press in the session, or a tap on the island |
+| `done`, `error` | Replaced, cleared, or **seen**: a key press in the session, or a tap on the island. A result less than 1.5 s old survives a key press, so typing does not eat it before it is drawn. |
 | Any mapped 9;4 record | As above, or 60 s without a report |
-| Everything | Full reset (RIS), or the end of the session |
+| Everything | Full reset (RIS, Reset to Initial State), "Reset terminal", or a new session |
 
 Over SSH the deck cannot see a process exit. Without OSC 133;A a program
-that crashes mid-`working` leaves its record up until the session ends,
+that crashes mid-`working` leaves its record up until a new session,
 a reset, or the next report. Status has no heartbeat: the specification
 forbids requiring one.
 
@@ -269,11 +272,15 @@ outline from the ISR. It is left out until it proves to be a problem.
   OSC number reads `7501`, the parser switches to a 4 KB buffer in
   PSRAM and validates the whole report, as the specification asks.
   Every other OSC keeps the small buffer.
-- **`status` component.** Portable C, no OS headers, host-tested. It
+- **`pstatus` component.** Portable C, no OS headers, host-tested. It
   holds the records, the 9;4 mapping, the lifetimes and the urgency
-  order. It exposes a summary: the most urgent record, counts by state,
-  and the tree for the page. A generation counter lets the shell poll
-  it with one read per tick, as it does `vterm_title_gen()`.
+  order. It exposes the most urgent record with a count of the others,
+  and indexed access for the tree. A generation counter lets the shell
+  poll it with one read per tick (`vterm_status_gen()`), as it does
+  `vterm_title_gen()`. It has no clock: the shell passes the time in
+  each tick, and a record's age starts at the first tick after it
+  arrives. `vterm` owns the store and feeds it under the terminal lock;
+  "Reset terminal" and a new session both empty it.
 - **Bar.** A new pass in the ISR band renderer, the same shape as the
   visual bell's tag in `render_fx_pass.c`. At the frame tick it latches
   the target width, tone and mode, then fills scanlines 0 to 2 in
@@ -302,7 +309,7 @@ than it receives.
 
 Each stage is one pull request and leaves the deck usable.
 
-1. **Store and parser.** The `status` component and its host suite. The
+1. **Store and parser.** The `pstatus` component and its host suite. The
    tsm kinds, the 7501 buffer and the query reply, plus fuzz cases.
    Drive steps that feed reports and check the summary. Nothing on
    screen.
@@ -326,8 +333,8 @@ Each stage is one pull request and leaves the deck usable.
 
 - [notice-stack.md](notice-stack.md): its progress item is withdrawn in
   favour of this module.
-- [host-messages.md](host-messages.md): OSC 9;4 moves from "ignored" to
-  this module once stage 1 lands.
+- [host-messages.md](host-messages.md): OSC 9;4 is no notification
+  there; this module reads it.
 - The deck toast and the visual bell may one day route through status
   or the notification path. That is not part of this work.
 

@@ -235,7 +235,9 @@ static void touch_tick(uint64_t now)
  * output (\e is ESC, \a is BEL, \xHH is one byte). expect-title:TEXT
  * checks the window title the remote set; no TEXT means none.
  * expect-notes:K,U,M checks the notification history: kept, unread
- * and missed. session:up opens a session with no transport to the
+ * and missed. expect-status:S,P,M checks the most urgent program status
+ * record: state (with /kind when blocked has one), percent (-1 = none)
+ * and how many more records exist; "none" means no record. session:up opens a session with no transport to the
  * first host; session:drop drops it. Touch
  * steps: tap, hold (long press), press and release. Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
@@ -476,6 +478,22 @@ static void drive_tick(uint64_t now)
         if (strcmp(got, step + 13) != 0) {
             fprintf(stderr, "drive: expected notes '%s' (kept,unread,"
                     "missed), got '%s'\n", step + 13, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-status:", 14)) {
+        static const char *const STATE[] =
+            { "idle", "done", "working", "error", "blocked" };
+        static const char *const KIND[] =
+            { "", "/permission", "/question", "/auth" };
+        char got[64] = "none";
+        pstatus_record_t r;
+        int more = 0;
+        if (vterm_status_top(&r, &more))
+            snprintf(got, sizeof got, "%s%s,%d,%d", STATE[r.state],
+                     KIND[r.kind], r.progress, more);
+        if (strcmp(got, step + 14) != 0) {
+            fprintf(stderr, "drive: expected status '%s' (state[/kind],"
+                    "percent,more), got '%s'\n", step + 14, got);
             exit(3);
         }
     } else if (!strncmp(step, "expect-no-text:", 15)) {

@@ -93,6 +93,14 @@ typedef struct {
     uint8_t        osc_buf[VTP_OSC_MAX + 1];
     int            osc_len;
     bool           osc_full;        /* cut: the rest of the string drops     */
+    uint8_t       *osc_dst;         /* osc_buf, or long_buf once it matches  */
+    int            osc_cap;
+
+    /* Optional larger buffer for strings that start with long_prefix. */
+    uint8_t       *long_buf;        /* long_cap + 1 bytes, caller-owned      */
+    int            long_cap;
+    char           long_prefix[8];
+    int            long_prefix_len;
 
     /* Print span buffer */
     uint32_t       print_buf[VTP_PRINT_BUF];
@@ -108,6 +116,17 @@ typedef struct {
  * vtparse_init copies the vtable; the caller's vt_callbacks_t need not
  * remain live. */
 void vtparse_init(vtparse_t *p, const vt_callbacks_t *cb, void *user);
+
+/* Collect OSC strings that start with @p prefix (at most 7 bytes) into
+ * @p buf, which holds @p cap bytes plus a terminator, instead of the
+ * VTP_OSC_MAX buffer. The buffer stays the caller's. vtparse_init forgets
+ * it, so call this again after every init. */
+void vtparse_set_long_osc(vtparse_t *p, uint8_t *buf, int cap,
+                          const char *prefix);
+
+/* True inside the osc callback when the string was longer than its
+ * buffer and arrives cut. */
+bool vtparse_osc_cut(const vtparse_t *p);
 
 /* Feed raw bytes.  May call dispatch zero or more times per byte. */
 void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len);

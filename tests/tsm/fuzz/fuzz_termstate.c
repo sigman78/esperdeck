@@ -11,8 +11,10 @@ static void response(const char *data, size_t len, void *user)
 static void message(const tsm_msg_t *m, void *user)
 {
     trace_t *t = (trace_t *)user;
-    CHECK(m->kind == TSM_MSG_TITLE || m->kind == TSM_MSG_NOTIFY);
-    CHECK(m->title_len <= VTP_OSC_MAX && m->body_len <= VTP_OSC_MAX);
+    CHECK(m->kind >= TSM_MSG_TITLE && m->kind <= TSM_MSG_RESET);
+    CHECK(m->title_len <= VTP_OSC_MAX);
+    CHECK(m->body_len <= (m->kind == TSM_MSG_STATUS ? TSM_OSC_LONG_MAX
+                                                   : VTP_OSC_MAX));
     record(t, 0x100u + (uint32_t)m->kind);
     record(t, (uint32_t)m->title_len);
     for (size_t i = 0; i < m->title_len; ++i) {
