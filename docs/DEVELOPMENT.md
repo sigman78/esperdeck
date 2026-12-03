@@ -132,6 +132,8 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   Command) 7501 grammar and
   base64 text, refusals, record ids and subtree clears, OSC 9;4 mapping,
   lifetimes and the generation counter
+- **`pbar`** — what the progress bar shows for a status record: tone,
+  fill, the moving segment
 - **`notif`** — the shell's policy for notifications from the remote
   (text cleanup, repeat merging, rate limits, history ring, card state)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight
@@ -228,6 +230,8 @@ cmake --build build-sim
   its state (`working`, or `blocked/auth` when blocked carries a kind),
   its percent (`-1` for none) and how many more records exist; `none`
   means no record.
+  `expect-bar:off|TONE,PERMILLE|TONE,moving` checks the progress bar the
+  shell last set (`run`, `pause`, `wait`, `fail`, `done`).
   `session:up` opens a session to the first host with no transport, so
   a script reaches the session screen without a server; `session:drop`
   drops it. A step holds 63 characters at most. `FIXTURE_FILES` in

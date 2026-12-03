@@ -391,27 +391,39 @@ uint32_t vterm_note_seq(void)  { return s_host ? s_host->seq : 0; }
 
 uint32_t vterm_status_gen(void) { return s_status ? s_status->gen : 0; }
 
+static void copy_record(pstatus_record_t *out, const pstatus_record_t *r)
+{
+    *out = *r;
+    const char *app = pstatus_app(s_status, r);
+    memmove(out->app, app, strlen(app) + 1);
+}
+
 bool vterm_status_top(pstatus_record_t *out, int *more)
 {
     if (more) *more = 0;
     if (!s_status) return false;
     vt_lock();
     const pstatus_record_t *r = pstatus_top(s_status, more);
-    if (r) {
-        *out = *r;
-        const char *app = pstatus_app(s_status, r);
-        memmove(out->app, app, strlen(app) + 1);
-    }
+    if (r) copy_record(out, r);
     vt_unlock();
     return r != NULL;
 }
 
-void vterm_status_tick(uint64_t now)
+int vterm_status_poll(uint64_t now, uint32_t hold_ms, pstatus_record_t *out,
+                      bool *got)
 {
-    if (!s_status) return;
+    *got = false;
+    if (!s_status) return 0;
     vt_lock();
     pstatus_tick(s_status, now);
+    const pstatus_record_t *r = pstatus_top_fresh(s_status, now, hold_ms);
+    if (r) {
+        copy_record(out, r);
+        *got = true;
+    }
+    const int n = pstatus_count(s_status);
     vt_unlock();
+    return n;
 }
 
 void vterm_status_seen(uint64_t now)

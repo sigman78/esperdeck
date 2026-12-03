@@ -159,8 +159,13 @@ uint32_t vterm_status_gen(void);
  *  receives how many other records exist. */
 bool vterm_status_top(pstatus_record_t *out, int *more);
 
-/** Advance the status clock (ms). Call once per shell tick. */
-void vterm_status_tick(uint64_t now);
+/** Advance the status clock to @p now (ms). Then copy the most urgent
+ *  record still worth showing (pstatus_top_fresh) into @p out; @p got
+ *  says whether there was one. Returns how many records exist. Takes
+ *  the terminal lock: call it when vterm_status_gen() moves, and now
+ *  and then while records exist. */
+int vterm_status_poll(uint64_t now, uint32_t hold_ms, pstatus_record_t *out,
+                      bool *got);
 
 /** A key press in the session: results on screen long enough go. */
 void vterm_status_seen(uint64_t now);

@@ -92,6 +92,12 @@ uint32_t pstatus_gen(const pstatus_t *s);
  *  @p more (may be NULL) receives how many other records exist. */
 const pstatus_record_t *pstatus_top(const pstatus_t *s, int *more);
 
+/** Like pstatus_top(), but skip results (done, error) shown for
+ *  @p hold_ms or longer, so an old error does not hide live work. A
+ *  record not yet stamped by a tick counts as new. */
+const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
+                                          uint32_t hold_ms);
+
 int pstatus_count(const pstatus_t *s);
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i);
 

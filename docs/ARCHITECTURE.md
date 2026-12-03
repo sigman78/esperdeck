@@ -548,6 +548,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
 | `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
+| `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |
 | `ui → display`, `ui → font` | overlay cells + style table; cell size for touch pixel→cell mapping | sound |
 | `wifi → storage` | profile types + wifi.ini persistence | sound |
 | `input → storage` | the BLE bond registry (`storage_ble_*`) | sound |

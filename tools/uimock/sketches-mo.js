@@ -923,6 +923,7 @@ const MO_SETUP = [
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
     { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
     { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
+    { t: 'toggle', key: 'pbar', label: 'Progress bar', init: true },
     { t: 'act', label: 'Clear host keys', accent: C.RED, danger: true, ask: 'Clear every pinned host key?' },
     { t: 'act', label: 'Factory reset', accent: C.RED, danger: true, ask: 'Erase every host and setting?' }] },
   { name: 'Keystore', note: 'unlocked', stack: true, items: [

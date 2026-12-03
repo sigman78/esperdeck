@@ -30,7 +30,8 @@ ALLOWED = {
                       "storage"},          # controller resolves keys/known hosts
     "ui":            {"display", "font"},
     "cyberdeck_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
-                      "ui"},
+                      "ui",
+                      "pstatus"},          # the bar policy reads its records
     "wifi":          {"storage"},
     "input":         {"storage", "esp_hid",
                       "esp_lcd",           # vendored SDK driver (touch I2C panel IO)

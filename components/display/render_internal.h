@@ -123,5 +123,6 @@ bool render_fx_wobble_offsets(int start_scan, int num_scans, int8_t *out);
 void render_fx_static(color_t *dst, int start_scan, int num_scans);
 void render_fx_bell_tag(color_t *dst, int char_row, int glyph_row0,
                         int num_scans);
+void render_fx_progress_bar(color_t *dst, int start_scan, int num_scans);
 
 #endif /* RENDER_INTERNAL_H */

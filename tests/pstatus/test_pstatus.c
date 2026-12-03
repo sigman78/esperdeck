@@ -526,6 +526,31 @@ void test_conemu_expiry_spares_modern_records(void)
     TEST_ASSERT_NOT_NULL(find("job"));
 }
 
+void test_fresh_top_skips_old_results(void)
+{
+    rep("state=working:id=job:progress=30");
+    rep("state=error:id=bad");
+    pstatus_tick(&S, 1000);
+    TEST_ASSERT_EQUAL_STRING("bad", pstatus_top_fresh(&S, 4999, 4000)->id);
+    TEST_ASSERT_EQUAL_STRING("job", pstatus_top_fresh(&S, 5000, 4000)->id);
+    TEST_ASSERT_EQUAL_STRING("bad", pstatus_top(&S, NULL)->id);
+}
+
+void test_fresh_top_counts_unstamped_results_as_new(void)
+{
+    rep("state=done");
+    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 99999, 4000));
+    pstatus_tick(&S, 99999);
+    TEST_ASSERT_NULL(pstatus_top_fresh(&S, 99999 + 4000, 4000));
+}
+
+void test_fresh_top_keeps_old_blocked(void)
+{
+    rep("state=blocked:kind=auth");
+    pstatus_tick(&S, 1000);
+    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 600000, 4000));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -567,5 +592,8 @@ int main(void)
     RUN_TEST(test_conemu_expires_after_silence);
     RUN_TEST(test_identical_conemu_refreshes_timer_without_gen);
     RUN_TEST(test_conemu_expiry_spares_modern_records);
+    RUN_TEST(test_fresh_top_skips_old_results);
+    RUN_TEST(test_fresh_top_counts_unstamped_results_as_new);
+    RUN_TEST(test_fresh_top_keeps_old_blocked);
     return UNITY_END();
 }

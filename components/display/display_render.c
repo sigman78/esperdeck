@@ -167,6 +167,7 @@ static IRAM_ATTR void render_chunk_body(color_t *dst, int pos_px, int n_bytes)
     render_cursor_pass(&cx, char_row);
 
     render_fx_static(dst, start_scan, num_scans);
+    render_fx_progress_bar(dst, start_scan, num_scans);
     if (clip.active)
         render_fx_clip_apply(dst, start_scan, num_scans, &clip);
     render_fx_bell_tag(dst, char_row, glyph_row0, num_scans);

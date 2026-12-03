@@ -56,6 +56,7 @@ FUNC_PATTERNS = [
     r"read_symbol16",
     r"smear_glyph",
     r"zero_fill",
+    r"bar_(latch|tick|channels|spread)$",
 ]
 
 # ISR-read data: enforced when present (a forgotten DRAM_ATTR on a table
@@ -63,7 +64,7 @@ FUNC_PATTERNS = [
 DATA_PATTERNS = [
     r"s_cc$", r"s_cells$", r"s_overlay$",
     r"s_pal(_refs|_fallback|_fallback_ref)?$", r"s_theme$",
-    r"s_cursor$", r"s_bell$", r"s_fx_noise$", r"g_rs$", r"g_fx_snap$",
+    r"s_cursor$", r"s_bell$", r"s_bar(_in|_gen)?$", r"s_fx_noise$", r"g_rs$", r"g_fx_snap$",
     r"g_fx_cfg", r"g_fx_frame$", r"g_fx_wobble_lut$", r"g_fx_glow_acc$",
     r"g_fx_row_stamp$", r"g_fx_(wipe|collapse|static)_", r"wob_env",
     r"s_simd_(masks|shifts)$", r"s_bounce_seen$",

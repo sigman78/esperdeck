@@ -559,6 +559,18 @@ static void notify_set(intptr_t t, int i, uint64_t now)
     app_settings_notify_set((app_notify_tunable_t)t, i);
 }
 
+static bool bar_on(intptr_t a)
+{
+    (void)a;
+    return app_settings_bar_on();
+}
+
+static void act_bar(intptr_t a, uint64_t now)
+{
+    (void)a; (void)now;
+    app_settings_bar_toggle();
+}
+
 #if CONFIG_INPUT_TOUCH_SCROLL
 static bool touch_on(intptr_t a)
 {
@@ -608,6 +620,8 @@ static const menu_item_t system_items[] = {
     { .kind = MENU_PICK, .label = "Popup time", .arg = APP_NOTIFY_TIME,
       .count = notify_n, .index = notify_ix, .option = notify_opt,
       .set = notify_set },
+    { .kind = MENU_SWITCH, .label = "Progress bar", .action = act_bar,
+      .on = bar_on },
     { .label = "Clear host keys", .accent = OVERLAY_COL_RED, .danger = true,
       .action = act_clearhosts, .ask = "Clear every pinned host key?" },
     { .label = "Factory reset", .accent = OVERLAY_COL_RED, .danger = true,

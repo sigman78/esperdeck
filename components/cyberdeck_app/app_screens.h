@@ -64,6 +64,18 @@ void notify_mark_read(void);
 /** The Clear action: forget every entry and the missed count. */
 void notify_clear(void);
 
+/* ---- progress bar (app_progress.c) ---- */
+
+/** Load the [status] settings. */
+void progress_init(void);
+/** Poll program status and set the bar, on every shell tick. */
+void progress_tick(uint64_t now);
+/** A key press: in the session it marks results as seen. */
+void progress_key(uint64_t now);
+/** The [status] settings. A set applies at the next tick. */
+void progress_cfg_get(app_status_cfg_t *c);
+void progress_cfg_set(const app_status_cfg_t *c);
+
 /* ---- notification history page (app_notes.c) ---- */
 
 extern const nav_screen_t notes_screen;

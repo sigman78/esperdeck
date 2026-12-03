@@ -237,7 +237,9 @@ static void touch_tick(uint64_t now)
  * expect-notes:K,U,M checks the notification history: kept, unread
  * and missed. expect-status:S,P,M checks the most urgent program status
  * record: state (with /kind when blocked has one), percent (-1 = none)
- * and how many more records exist; "none" means no record. session:up
+ * and how many more records exist; "none" means no record.
+ * expect-bar:off|TONE,PERMILLE|TONE,moving checks the progress bar the
+ * shell last set. session:up
  * opens a session with no transport to the first host; session:drop
  * drops it. Touch
  * steps: tap, hold (long press), press and release. Expectations
@@ -495,6 +497,14 @@ static void drive_tick(uint64_t now)
         if (strcmp(got, step + 14) != 0) {
             fprintf(stderr, "drive: expected status '%s' (state[/kind],"
                     "percent,more), got '%s'\n", step + 14, got);
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-bar:", 11)) {
+        char got[48];
+        cyberdeck_app_debug_bar(got, sizeof got);
+        if (strcmp(got, step + 11) != 0) {
+            fprintf(stderr, "drive: expected bar '%s', got '%s'\n",
+                    step + 11, got);
             exit(3);
         }
     } else if (!strncmp(step, "expect-no-text:", 15)) {

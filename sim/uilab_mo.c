@@ -871,7 +871,7 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "0.2 s", "0.5 s" } },
         { IT_PICK, "Static", .init = 1, .nset = 3,
           .set = { "off", "light", "heavy" } } } },
-    { "System", "saver, reset", 7, {
+    { "System", "saver, reset", 8, {
         { IT_PICK, "Font size", .init = 2, .nset = 3,
           .set = { "8x16", "10x20", "12x24" } },
         { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
@@ -881,6 +881,7 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "quiet", "popup" } },
         { IT_PICK, "Popup time", .init = 1, .nset = 4,
           .set = { "4 s", "8 s", "15 s", "stay" } },
+        { IT_TOGGLE, "Progress bar", .init = 1 },
         { IT_ACT, "Clear host keys", .accent = OVERLAY_COL_RED,
           .danger = true },
         { IT_ACT, "Factory reset", .accent = OVERLAY_COL_RED,
@@ -911,7 +912,7 @@ static void scr_setup(void)
 
 typedef struct { int n; struct { int it, w; } c[5]; } sec_row_t;
 
-#define LAB_SEC_ROWS 7
+#define LAB_SEC_ROWS 8   /* MENU_ITEM_MAX: one row per item at most */
 
 #define LAB_STACK_MIN_W 24   /* MENU_STACK_MIN_W in app_menu_defs.h */
 

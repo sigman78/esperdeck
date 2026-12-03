@@ -301,6 +301,7 @@ esp_err_t cyberdeck_app_init(const cyberdeck_app_config_t *cfg, uint64_t now_ms)
     app_settings_register_reset();
     session_guard_init(now_ms);   /* [saver] load + idle timer starts at boot */
     notify_init(now_ms);
+    progress_init();
 
     esp_err_t err = ui_init();
     if (err != ESP_OK) return err;
@@ -375,6 +376,7 @@ void cyberdeck_app_tick(uint64_t now)
     app_settings_idle_flush();   /* deferred settings saves, once held pages close */
     session_guard_tick(now);     /* idle + walk-away lock, saver or not */
     notify_tick(now);            /* notifications from the remote */
+    progress_tick(now);          /* program status: the top-edge bar */
 
     for (int i = 0; i < cyberdeck_plugin_count; i++) {
         const cyberdeck_plugin_t *p = cyberdeck_plugins[i];
@@ -427,9 +429,10 @@ void cyberdeck_app_handle_input(const cyberdeck_input_t *ev, uint64_t now)
     if (touch_dropped(ev, now)) return;
 
     char ch = 0;
-    ui_key_t k = (ev->type == CYBERDECK_INPUT_KEY ||
-                  ev->type == CYBERDECK_INPUT_HIDKEY)
-                 ? decode_key(ev, &ch) : K_NONE;
+    const bool key = ev->type == CYBERDECK_INPUT_KEY ||
+                     ev->type == CYBERDECK_INPUT_HIDKEY;
+    ui_key_t k = key ? decode_key(ev, &ch) : K_NONE;
+    if (key) progress_key(now);
 
     nav_dispatch_input(ev, k, ch, now);
 }

@@ -15,6 +15,7 @@ endif()
 cyberdeck_component_register(
     SRCS         cyberdeck_app.c app_nav.c app_widgets.c
                  app_statusbar.c session_guard.c notif.c app_notify.c app_notes.c
+                 pbar.c app_progress.c
                  app_menu_defs.c app_settings.c plugin_table.c
                  app_boot.c app_home.c app_host.c app_ask.c app_pacman.c app_pairing.c
                  app_saver.c saver_rain.c saver_fire.c saver_life.c saver_sparks.c
@@ -23,5 +24,5 @@ cyberdeck_component_register(
                  app_wifiprov.c app_wifinet.c app_kbddev.c app_wifiadd.c app_wifi.c app_wifi_list.c
                  app_sshimport.c ${UNLOCK_SRC}
     INCLUDE_DIRS include
-    REQUIRES     storage ssh wifi display vterm font ui
+    REQUIRES     storage ssh wifi display vterm pstatus font ui
 )

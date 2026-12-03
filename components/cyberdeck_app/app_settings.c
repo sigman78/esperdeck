@@ -17,6 +17,7 @@ const char cyberdeck_font_section[] = "font";
 const char app_fx_section[]         = "fx";
 const char app_saver_section[]      = "saver";
 const char app_touch_section[]      = "touch";
+const char app_status_section[]     = "status";
 const char app_wifi_section[]       = "wifi";
 
 const storage_kv_field_t app_fx_fields[] = {
@@ -51,6 +52,11 @@ const storage_kv_field_t app_notify_fields[] = {
     { NULL, 0, 0, 0, 0, 0 },
 };
 
+const storage_kv_field_t app_status_fields[] = {
+    { "bar", offsetof(app_status_cfg_t, bar), STORAGE_KV_BOOL, 0, 0, 0 },
+    { NULL, 0, 0, 0, 0, 0 },
+};
+
 const storage_kv_field_t app_touch_fields[] = {
     { "scroll", offsetof(app_touch_cfg_t, scroll), STORAGE_KV_BOOL, 0, 0, 0 },
     { NULL, 0, 0, 0, 0, 0 },
@@ -73,7 +79,7 @@ void app_settings_register_reset(void)
 }
 
 enum { DIRTY_FX = 1 << 0, DIRTY_SAVER = 1 << 1, DIRTY_TOUCH = 1 << 2,
-       DIRTY_NOTIFY = 1 << 3 };
+       DIRTY_NOTIFY = 1 << 3, DIRTY_STATUS = 1 << 4 };
 static uint8_t s_dirty, s_hold;
 
 /* fx presets use one ordered table per tunable. The table carries UI
@@ -298,6 +304,22 @@ void app_settings_touch_toggle(void)
 }
 #endif
 
+void app_settings_bar_toggle(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    c.bar = !c.bar;
+    progress_cfg_set(&c);
+    s_dirty |= DIRTY_STATUS;
+}
+
+bool app_settings_bar_on(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    return c.bar;
+}
+
 void app_settings_hold(uint8_t mask)
 {
     s_hold = mask;
@@ -330,6 +352,13 @@ void app_settings_idle_flush(void)
         notify_cfg_get(&nc);
         storage_kv_save(cyberdeck_settings_ini, app_notify_section,
                         app_notify_fields, &nc);
+    }
+    if ((s_dirty & DIRTY_STATUS) && !(s_hold & APP_SETTINGS_HOLD_SYS)) {
+        s_dirty &= (uint8_t)~DIRTY_STATUS;
+        app_status_cfg_t sc;
+        progress_cfg_get(&sc);
+        storage_kv_save(cyberdeck_settings_ini, app_status_section,
+                        app_status_fields, &sc);
     }
     if ((s_dirty & DIRTY_TOUCH) && !(s_hold & APP_SETTINGS_HOLD_SYS)) {
         s_dirty &= (uint8_t)~DIRTY_TOUCH;

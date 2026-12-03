@@ -471,6 +471,27 @@ const pstatus_record_t *pstatus_top(const pstatus_t *s, int *more)
     return best;
 }
 
+static bool stale_result(const pstatus_record_t *r, uint64_t now,
+                         uint32_t hold_ms)
+{
+    if (r->state != PSTATUS_DONE && r->state != PSTATUS_ERROR) return false;
+    return r->since != 0 && now - r->since >= hold_ms;
+}
+
+const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
+                                          uint32_t hold_ms)
+{
+    const pstatus_record_t *best = NULL;
+    for (int i = 0; i < s->count; i++) {
+        const pstatus_record_t *r = &s->rec[i];
+        if (stale_result(r, now, hold_ms)) continue;
+        if (!best || r->state > best->state
+            || (r->state == best->state && r->order > best->order))
+            best = r;
+    }
+    return best;
+}
+
 int pstatus_count(const pstatus_t *s) { return s->count; }
 
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i)

@@ -137,16 +137,27 @@ without one.
 
 | Record | Bar |
 |---|---|
-| `working`, percent | Filled to the percent, gradient |
+| `working`, percent | Filled to the percent |
 | `working`, no percent | A moving segment |
-| paused (from 9;4) | Filled, dimmed, still |
-| `blocked` | Filled, attention tone, still |
-| `error` | Full width, alert tone, for as long as the result shows |
-| `done` | Runs to full and leaves with the result |
+| paused (from 9;4) | Filled to the percent, dimmed, still |
+| `blocked` | Filled to the percent, attention tone, still |
+| `error` | Filled to the percent, alert tone |
+| `done` | Runs to full |
 
-The drawn width eases towards the reported one, so a 1% step (8 px)
-slides rather than jumps. The bar covers the top pixels of terminal row
-0 and nothing else.
+A record with no percent fills the full width, except a working one,
+which moves. In OSC 7501 only `working` and `blocked` carry a percent;
+an `error` mapped from 9;4 keeps the last one. A result (`done`,
+`error`) keeps the bar for 4 s, then the bar shows the next record that
+still has something to show: an old error does not hide live work.
+
+The bar is 3 px tall. Its gradient runs from the dim to the full tone
+of one accent over the drawn part, so the leading edge is the brightest.
+The tones are the kit's accent pairs: teal while working, ochre when the
+program needs you, terracotta for an error, sage when done. The drawn
+width eases towards the reported one, so a 1% step (8 px) slides rather
+than jumps. The bar covers the top pixels of terminal row 0 and nothing
+else, and only while the session is in front: any page on top of it,
+the saver and the lock pad included, hides it.
 
 ### 2. The island
 
@@ -300,7 +311,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 |---|---|---|
 | 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
 | 7501 assembly buffer | PSRAM | 4 KB |
-| Bar state, latched per frame | DRAM | a few dozen bytes |
+| Bar state, latched per frame | DRAM | about 70 bytes |
 
 The specification lets a terminal shorten `msg`. The deck keeps less
 than it receives.
@@ -323,6 +334,14 @@ Each stage is one pull request and leaves the deck usable.
    first stage.
 2. **The bar.** The ISR pass and the `Progress bar` setting. Useful at
    once with tools that already send OSC 9;4.
+
+   Built as: `display_bar_set()` with the ISR pass in
+   `render_fx_pass.c`; the policy in `pbar.c` (host suite `pbar`); the
+   shell glue in `app_progress.c`, which polls the store when its
+   generation moves and every 0.5 s while records exist; `Progress bar`
+   on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
+   1). System is now at the menu's eight-item cap, so the later
+   presentation controls live on the status page.
 3. **The island.** Status line, prefix vocabulary, held and brief
    states, seen-on-key-or-tap, moving aside. uimock frames first.
 4. **The tree peek.**

@@ -99,6 +99,10 @@
 int  ui_cols(void);
 int  ui_rows(void);
 
+/** The well (dim) and bar (full) tones of an accent (OVERLAY_COL_*).
+ *  For a gradient outside the overlay, such as the progress bar. */
+void ui_accent_tones(int accent, color_t *well, color_t *bar);
+
 /** Set the accent color (OVERLAY_COL_*) for subsequent draws; reset to
  *  default by ui_clear()/ui_dim(). */
 void ui_pen(uint8_t color);

@@ -37,6 +37,12 @@ typedef struct { uint8_t mode; uint8_t popup_s; } app_notify_cfg_t;
 extern const char app_notify_section[];
 extern const storage_kv_field_t app_notify_fields[];
 
+/* [status] — program status display. bar: the progress bar along the
+ * top edge. */
+typedef struct { bool bar; } app_status_cfg_t;
+extern const char app_status_section[];
+extern const storage_kv_field_t app_status_fields[];
+
 /* [touch] — gesture toggles. */
 typedef struct { bool scroll; } app_touch_cfg_t;
 extern const char app_touch_section[];
@@ -94,6 +100,10 @@ int         app_settings_notify_count(app_notify_tunable_t t);
 int         app_settings_notify_index(app_notify_tunable_t t);
 const char *app_settings_notify_label(app_notify_tunable_t t, int idx);
 void        app_settings_notify_set(app_notify_tunable_t t, int idx);
+
+/* The progress bar switch: flips [status] bar. */
+void        app_settings_bar_toggle(void);
+bool        app_settings_bar_on(void);
 
 enum { APP_SETTINGS_HOLD_FX = 1 << 0, APP_SETTINGS_HOLD_SYS = 1 << 1 };
 /* Defer dirty writes for the given groups (the menu sets this while the

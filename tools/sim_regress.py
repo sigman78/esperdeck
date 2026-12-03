@@ -161,12 +161,13 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:right|key:right|key:enter"
         "|wait:300|expect-text:Setup / System|key:down|key:down|key:down"
-        "|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
+        "|key:down|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
         "|expect-text:Clear every pinned host key?|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System"
         "|key:enter|wait:300|expect:ask|key:right|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System|expect-text:host keys"
-        "|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300|expect:menu"
+        "|key:up|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300"
+        "|expect:menu"
         "|key:right|key:enter|wait:300|expect:ask"
         "|expect-text:Restart with the 10x20 font?|key:esc|wait:300"
         "|expect:menu|expect-text:Font size"
@@ -828,6 +829,36 @@ SCENARIOS = {
         "|feed:\\ec|expect-status:none"
         "|feed:\\e]7501;state=error\\e\\\\|expect-status:error,-1,0"
         "|session:up|wait:300|expect-status:none|quit",
+    # The progress bar follows the most urgent record while the session
+    # is in front. Paused and blocked stand still. A result shows for
+    # 4 s. Any page on top hides the bar, and so does the session's end.
+    "pbar-feed":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|expect-bar:off"
+        "|feed:\\e]9;4;1;50\\a|wait:100|expect-bar:run,500"
+        "|feed:\\e]9;4;4\\a|wait:100|expect-bar:pause,500"
+        "|feed:\\e]7501;state=working\\a|wait:100|expect-bar:run,moving"
+        "|feed:\\e]7501;state=blocked:progress=60\\a|wait:100"
+        "|expect-bar:wait,600|key:f12|wait:300|expect-stack:session,menu"
+        "|expect-bar:off|key:esc|wait:300|expect-bar:wait,600"
+        "|feed:\\e]7501;state=error\\a|wait:100"
+        "|expect-bar:fail,1000|feed:\\e]7501;state=done\\a|wait:100"
+        "|expect-bar:done,1000|wait:4600|expect-bar:off"
+        "|feed:\\e]7501;state=working:progress=20\\a|wait:100"
+        "|expect-bar:run,200|session:drop|wait:300|expect-bar:off|quit",
+    # A result goes once seen: a key in the session after 1.5 s.
+    "pbar-seen":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]7501;state=done\\a|wait:100|expect-bar:done,1000"
+        "|key:x|wait:100|expect-bar:done,1000|wait:2000|key:x|wait:100"
+        "|expect-bar:off|expect-status:none|quit",
+    # Setup > System turns the bar off, and settings.ini keeps it.
+    "pbar-setting":
+        HUB + "|key:down|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / System|expect-text:Progress bar"
+        "|key:down|key:down|key:down|key:down|key:down|key:left|key:enter"
+        "|wait:300|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|session:up|wait:3500|feed:\\e]9;4;1;50\\a|wait:100"
+        "|expect-bar:off|expect-status:working,50,0|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).
@@ -923,6 +954,7 @@ FIXTURE_WROTE = {
     "notes-quiet": ("notify", "mode=1"),
     "notes-off": ("notify", "mode=0"),
     "saver-tick": ("saver", "on=fire"),
+    "pbar-setting": ("status", "bar=0"),
 }
 
 
