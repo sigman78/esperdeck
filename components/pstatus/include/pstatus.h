@@ -109,6 +109,9 @@ const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
 /** Drop every result (done, error), seen or not. */
 void pstatus_clear_results(pstatus_t *s);
 
+/** Drop the record with id @p id, if there is one: a tap saw it. */
+void pstatus_drop(pstatus_t *s, const char *id);
+
 int pstatus_count(const pstatus_t *s);
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i);
 

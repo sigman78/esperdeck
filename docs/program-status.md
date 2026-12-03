@@ -187,8 +187,9 @@ line:
 - **Several records.** The island shows the most urgent: blocked, then
   error, then working, then done, then idle. A tie goes to the most
   recently updated. A count such as `+2` shows how many more exist.
-- **Width.** It grows to fit, up to a cap (start: half the screen),
-  one cell per frame.
+- **Width.** It fits its content, up to half the screen. A new island
+  appears whole. When the content changes, the width eases a third of
+  the gap per frame (at least one cell); frames are 100 ms.
 - **Touch.** A tap dismisses. A record that is done or failed counts as
   seen and goes. Any other record keeps its place on the status page,
   and the island stays hidden until that record's state, kind or text
@@ -198,8 +199,12 @@ line:
 - **Moving aside.** When the cursor enters a cell the island covers,
   the island moves to the next free slot in this order: top centre,
   top right, top left. It stays there at least 2 s before trying top
-  centre again, so it does not bounce while you type. The bar stays at
-  the top edge whatever the island does.
+  centre again, so it does not bounce while you type. With no free
+  slot it hides. The bar stays at the top edge whatever the island
+  does.
+- **Around it.** The deck's toast holds the top row: the island hides
+  while one shows. A notification card starts on the row under the
+  island. A page over the terminal hides the island.
 
 ### 3. The tree peek
 
@@ -227,9 +232,13 @@ It shows no history; records that ended are gone.
   segment at a time, so `deploy-old` comes after the whole `deploy/`
   subtree, not inside it. A row is indented by depth. It starts with
   the deck's prefix in the state colour, then the remote's app (in the
-  label hue), title (bold) and message, cut to fit. At the right is an
-  8-cell bar with the percent while the record runs with one, else the
-  record's age. Rows are text, not touch targets.
+  label hue), title (bold) and message, cut to fit. At the right is the
+  percent while the record runs with one, else the record's age. Rows
+  are text, not touch targets.
+- **Progress fill.** A running record with a percent fills its own row
+  from the left edge, that share of the row wide, in the cyan well.
+  A paused record fills in the neutral well. Text over the fill takes
+  the fill's ink. A row is about 60 cells, so one cell is under 2 %.
 - **Header.** "N records", a **Clear finished** button while a result
   exists, and a pager when the tree runs past one page. The count
   gives way to the pager. PgUp and PgDn turn the page.
@@ -254,7 +263,7 @@ On the status page, and in Setup under the `[status]` section of
 | Control | Choices | Default | `settings.ini` |
 |---|---|---|---|
 | Progress bar | On / Off | On | `bar` = 1 or 0 |
-| Status line | Off / While working / Always | While working | with stage 4 |
+| Status line ("Top line" on the page) | Off / Working / Always | Working | `line` = 0, 1, 2 |
 | Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
 | Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
 | Tree peek | On / Off | On | with stage 5 |
@@ -265,14 +274,17 @@ On the status page, and in Setup under the `[status]` section of
 - **Brief.** A result 4 s; a blocked record 10 s.
 - **Silent.** The record stays on the status page and draws nothing
   over the terminal.
+- **Working.** The island shows any record but an idle one. **Always**
+  shows idle records too. **Off** never shows it. Needs you and Result
+  hold the island exactly as they hold the bar.
 
 With Result at Stay, an error outranks live work until a key press, so
 the bar shows the error and not the job still running beside it. Brief
 is the default for that reason.
 
-The status page carries Needs you, Result and Progress bar. Progress
-bar is also on Setup, System. A control appears only once it has an
-effect, so Status line and Tree peek arrive with their stages.
+The status page carries Needs you, Result, Progress bar and Status
+line. Progress bar is also on Setup, System. A control appears only
+once it has an effect, so Tree peek arrives with its stage.
 
 ## Trust
 
@@ -391,6 +403,15 @@ Each stage is one pull request and leaves the deck usable.
    touch driver, mirrored in the simulator.
 4. **The island.** Status line, prefix vocabulary, held and brief
    states, seen-on-key-or-tap, moving aside. uimock frames first.
+
+   Built as: the kit part `ui_island` and gate frames `mo-island`,
+   `-allow`, `-done`, `-spin`, `-fail`, `-right`, `-left`, `-grow` and
+   `-card`; the pure policy `island.c` (show, slot, width, dismissal)
+   with its host suite; `app_progress.c` drives it and the session
+   chrome draws it; `pstatus_drop` sees a tapped result;
+   `display_cursor_at` feeds the dodge. The status page gained the Top
+   line row and the progress fill (`ui_tint`) in place of the 8-cell
+   bar. The island remembers the last 4 dismissed records.
 5. **The tree peek.**
 
 ## Other documents

@@ -182,6 +182,9 @@ void vterm_status_counts(int *total, int *blocked, int *results);
 /** Drop every result (done, error): the status page's Clear finished. */
 void vterm_status_clear_results(void);
 
+/** Drop the record with id @p id: a tap on the island saw it. */
+void vterm_status_drop(const char *id);
+
 /* ?2026 watchdog incidents since boot (holds force-closed after the
  * timeout). Nonzero means a frame would have frozen without it. */
 uint32_t vterm_sync_timeouts(void);

@@ -2267,7 +2267,7 @@ static void draw_status(lab_st_t which)
     lab_status_t all[24];
     const int count = lab_status_recs(which, all);
     ui_slate_t pg = ui_slate_page();
-    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 6);
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 9);
     ui_cut_bottom(&pg.body, 1);
     const ui_rect_t rail = ui_cut_right(&pg.body, 1);
     ui_cut_right(&pg.body, 1);
@@ -2304,13 +2304,17 @@ static void draw_status(lab_st_t which)
     }
 
     static const char *const SHOW[] = { "Stay", "Brief", "Silent" };
+    static const char *const LINE[] = { "Off", "Working", "Always" };
     const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
                                           ui_caption_w("Bar"));
+    const int wide = ctl.x + ctl.w - g.x1;
     int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
     ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, SHOW, 3, 0, 0);
     ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 8, true, 0);
     y = ui_form_row(ctl, &g, 1, "Result", NULL);
-    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    y = ui_form_row(ctl, &g, 2, "Top line", NULL);
+    ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 12, LINE, 3, 1, 0);
     mo_bar(pg.status, "A change applies at once.", "PgUp PgDn page  Esc back",
            NULL);
 }
@@ -2319,6 +2323,42 @@ static void scr_status(void)       { draw_status(LAB_ST_SHORT); }
 static void scr_status_calm(void)  { draw_status(LAB_ST_CALM); }
 static void scr_status_long(void)  { draw_status(LAB_ST_LONG); }
 static void scr_status_empty(void) { draw_status(LAB_ST_NONE); }
+
+/* The island over the session. A frame names a record and a slot.
+ * w is a width while it grows; 0 means all of it, up to half the screen. */
+typedef enum { LAB_IS_RUN, LAB_IS_ALLOW, LAB_IS_DONE, LAB_IS_SPIN, LAB_IS_FAIL } lab_is_t;
+typedef enum { LAB_AT_CENTRE, LAB_AT_RIGHT, LAB_AT_LEFT } lab_at_t;
+
+static const ui_island_t LAB_ISLANDS[] = {
+    [LAB_IS_RUN]   = { UI_MARK_RUN, 40, "rsync", "photos/2026 " UI_S_RIGHT " nas", 0 },
+    [LAB_IS_ALLOW] = { UI_MARK_ALLOW, -1, "claude-code", "Run `make flash`?", 2 },
+    [LAB_IS_DONE]  = { UI_MARK_DONE, -1, "terraform", "", 0 },
+    [LAB_IS_SPIN]  = { UI_MARK_SPIN, -1, "cargo",
+                       "build --release --target xtensa-esp32s3-espidf --features full", 1 },
+    [LAB_IS_FAIL]  = { UI_MARK_FAIL, -1, "make", "link failed: 3 undefined symbols", 0 },
+};
+
+static void draw_island(lab_is_t which, lab_at_t at, int w, bool card)
+{
+    const ui_island_t *s = &LAB_ISLANDS[which];
+    const int cols = ui_cols(), cap = cols >> 1;
+    if (!w) w = ui_island_w(s);
+    if (w > cap) w = cap;
+    const int x = at == LAB_AT_RIGHT ? cols - 1 - w : at == LAB_AT_LEFT ? 0
+                                                    : (cols - w) >> 1;
+    ui_island(x, 0, w, s, lab_frame);
+    if (card) lab_card(1, "homelab", "Build", "finished, 3 warnings", 0);
+}
+
+static void scr_island(void)       { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 0, false); }
+static void scr_island_allow(void) { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, false); }
+static void scr_island_done(void)  { draw_island(LAB_IS_DONE, LAB_AT_CENTRE, 0, false); }
+static void scr_island_spin(void)  { draw_island(LAB_IS_SPIN, LAB_AT_CENTRE, 0, false); }
+static void scr_island_fail(void)  { draw_island(LAB_IS_FAIL, LAB_AT_CENTRE, 0, false); }
+static void scr_island_right(void) { draw_island(LAB_IS_ALLOW, LAB_AT_RIGHT, 0, false); }
+static void scr_island_left(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_LEFT, 0, false); }
+static void scr_island_grow(void)  { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 9, false); }
+static void scr_island_card(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, true); }
 
 static const lab_screen_t MO_SCREENS[] = {
     { "mo-parts",       scr_parts,       .slate = true },
@@ -2438,6 +2478,15 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_BTN },
     { "mo-menu-empty",  scr_menu_empty,  .slate = true, .term = true },
     { "mo-menu-long",   scr_menu_long,   .slate = true, .term = true },
+    { "mo-island",       scr_island,       .slate = true, .term = true },
+    { "mo-island-allow", scr_island_allow, .slate = true, .term = true },
+    { "mo-island-done",  scr_island_done,  .slate = true, .term = true },
+    { "mo-island-spin",  scr_island_spin,  .slate = true, .term = true },
+    { "mo-island-fail",  scr_island_fail,  .slate = true, .term = true },
+    { "mo-island-right", scr_island_right, .slate = true, .term = true },
+    { "mo-island-left",  scr_island_left,  .slate = true, .term = true },
+    { "mo-island-grow",  scr_island_grow,  .slate = true, .term = true },
+    { "mo-island-card",  scr_island_card,  .slate = true, .term = true },
     { "mo-status",      scr_status,      .slate = true },
     { "mo-status-calm", scr_status_calm, .slate = true },
     { "mo-status-long", scr_status_long, .slate = true },

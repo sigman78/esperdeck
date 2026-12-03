@@ -439,6 +439,14 @@ void pstatus_clear_results(pstatus_t *s)
     drop_states(s, 1u << PSTATUS_DONE | 1u << PSTATUS_ERROR, 0, false);
 }
 
+void pstatus_drop(pstatus_t *s, const char *id)
+{
+    const pstatus_record_t *r = lookup(s, id, strlen(id));
+    if (!r) return;
+    drop_at(s, (int)(r - s->rec));
+    bump(s);
+}
+
 void pstatus_tick(pstatus_t *s, uint64_t now)
 {
     if (s->stamp) {

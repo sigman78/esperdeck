@@ -352,6 +352,16 @@ export class Ui {
     for (let y = r.y; y < r.y + r.h; y++)
       for (let x = r.x; x < r.x + r.w; x++) this.putch(x, y, cp, style);
   }
+  // Re-colour the cells of r in style and the pen, keeping each glyph
+  // and its bold face. An empty cell becomes a space.
+  tint(r, style) {
+    for (let y = r.y; y < r.y + r.h; y++)
+      for (let x = r.x; x < r.x + r.w; x++) {
+        if (x < 0 || x >= this.cols || y < 0 || y >= this.rows) continue;
+        const i = y * this.cols + x;
+        this.putch(x, y, this.frame.cp[i] || 0x20, style | (this.frame.bold[i] ? BOLD : 0));
+      }
+  }
   // Text in a one-row rect; an overlong string ends in an ellipsis.
   text(r, s, style, align = LEFT) {
     if (empty(r) || s == null) return;

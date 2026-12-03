@@ -172,6 +172,13 @@ bool display_cursor_shown(void)
            s_cursor.x >= 0 && s_cursor.y >= 0;
 }
 
+bool display_cursor_at(int *x, int *y)
+{
+    *x = s_cursor.x;
+    *y = s_cursor.y;
+    return display_cursor_shown();
+}
+
 void display_set_cursor(int x, int y, cursor_mode_t mode)
 {
     if (x != s_cursor.x || y != s_cursor.y) {

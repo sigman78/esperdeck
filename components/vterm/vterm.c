@@ -471,6 +471,14 @@ void vterm_status_clear_results(void)
     vt_unlock();
 }
 
+void vterm_status_drop(const char *id)
+{
+    if (!s_status) return;
+    vt_lock();
+    pstatus_drop(s_status, id);
+    vt_unlock();
+}
+
 /* Scrollback */
 
 int vterm_scroll(int delta)
