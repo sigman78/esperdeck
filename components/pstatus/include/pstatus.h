@@ -92,14 +92,33 @@ uint32_t pstatus_gen(const pstatus_t *s);
  *  @p more (may be NULL) receives how many other records exist. */
 const pstatus_record_t *pstatus_top(const pstatus_t *s, int *more);
 
-/** Like pstatus_top(), but skip results (done, error) shown for
- *  @p hold_ms or longer, so an old error does not hide live work. A
- *  record not yet stamped by a tick counts as new. */
+/* How long a record stays worth showing after it arrives, in ms. 0 never
+ * shows it; PSTATUS_HOLD_STAY never ages it. */
+#define PSTATUS_HOLD_STAY UINT32_MAX
+typedef struct {
+    uint32_t result_ms;    /* done, error */
+    uint32_t wait_ms;      /* blocked */
+} pstatus_hold_t;
+
+/** Like pstatus_top(), but skip records held for their time or longer,
+ *  so an old error does not hide live work. A record not yet stamped by
+ *  a tick counts as new. Working and idle records never age. */
 const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
-                                          uint32_t hold_ms);
+                                          pstatus_hold_t hold);
+
+/** Drop every result (done, error), seen or not. */
+void pstatus_clear_results(pstatus_t *s);
 
 int pstatus_count(const pstatus_t *s);
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i);
+
+/** Fill @p order with record indices in tree order: a parent before its
+ *  children, siblings by id. Returns the count. @p order holds
+ *  PSTATUS_RECORDS. */
+int pstatus_tree(const pstatus_t *s, uint8_t *order);
+
+/** Tree depth of an id: 0 for the root record "", else its segments. */
+int pstatus_depth(const char *id);
 
 /** The record's app, or the nearest ancestor's when it sent none. */
 const char *pstatus_app(const pstatus_t *s, const pstatus_record_t *r);

@@ -164,11 +164,23 @@ bool vterm_status_top(pstatus_record_t *out, int *more);
  *  says whether there was one. Returns how many records exist. Takes
  *  the terminal lock: call it when vterm_status_gen() moves, and now
  *  and then while records exist. */
-int vterm_status_poll(uint64_t now, uint32_t hold_ms, pstatus_record_t *out,
-                      bool *got);
+int vterm_status_poll(uint64_t now, pstatus_hold_t hold,
+                      pstatus_record_t *out, bool *got);
 
 /** A key press in the session: results on screen long enough go. */
 void vterm_status_seen(uint64_t now);
+
+/** Copy up to @p max records into @p out, in tree order from position
+ *  @p first. Each gets the app it inherits. Returns how many it copied.
+ *  @p total (may be NULL) receives how many exist. */
+int vterm_status_list(int first, pstatus_record_t *out, int max, int *total);
+
+/** Count the records: all, the blocked ones, and the results (done,
+ *  error). */
+void vterm_status_counts(int *total, int *blocked, int *results);
+
+/** Drop every result (done, error): the status page's Clear finished. */
+void vterm_status_clear_results(void);
 
 /* ?2026 watchdog incidents since boot (holds force-closed after the
  * timeout). Nonzero means a frame would have frozen without it. */

@@ -38,8 +38,10 @@ extern const char app_notify_section[];
 extern const storage_kv_field_t app_notify_fields[];
 
 /* [status] — program status display. bar: the progress bar along the
- * top edge. */
-typedef struct { bool bar; } app_status_cfg_t;
+ * top edge. wait and result: how long a blocked record and a result
+ * keep the bar, an app_show_t. */
+typedef enum { APP_SHOW_STAY, APP_SHOW_BRIEF, APP_SHOW_SILENT, APP_SHOW_N } app_show_t;
+typedef struct { bool bar; uint8_t wait; uint8_t result; } app_status_cfg_t;
 extern const char app_status_section[];
 extern const storage_kv_field_t app_status_fields[];
 
@@ -104,6 +106,11 @@ void        app_settings_notify_set(app_notify_tunable_t t, int idx);
 /* The progress bar switch: flips [status] bar. */
 void        app_settings_bar_toggle(void);
 bool        app_settings_bar_on(void);
+
+/* The two Stay / Brief / Silent picks on the status page. */
+typedef enum { APP_STATUS_WAIT, APP_STATUS_RESULT } app_status_pick_t;
+int         app_settings_status_get(app_status_pick_t p);
+void        app_settings_status_set(app_status_pick_t p, int show);
 
 enum { APP_SETTINGS_HOLD_FX = 1 << 0, APP_SETTINGS_HOLD_SYS = 1 << 1 };
 /* Defer dirty writes for the given groups (the menu sets this while the

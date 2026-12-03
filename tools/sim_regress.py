@@ -258,7 +258,7 @@ SCENARIOS = {
         "|expect-text:none|feed:\\e]0;deck@lab: ~/src\\a|wait:300"
         "|expect-text:deck@lab: ~/src|expect-no-text:not set"
         "|feed:\\e]9;one\\a\\e]777;notify;Build;done\\a|wait:300"
-        "|expect-text:2 new|key:enter|wait:300"
+        "|expect-text:2 new|key:right|key:enter|wait:300"
         "|expect-stack:session,menu,notes"
         "|expect-text:Session / Notifications|expect-text:Build"
         "|expect-text:done|expect-text:one|expect-notes:2,2,0"
@@ -271,7 +271,7 @@ SCENARIOS = {
     "notes-clear":
         "key:esc|wait:400|expect:home|session:up|wait:300"
         "|feed:\\e]9;a\\a\\e]9;b\\a\\e]9;c\\a\\e]9;d\\a\\e]9;e\\a\\e]9;f\\a"
-        "|wait:300|expect-notes:4,4,2|key:f12|wait:300|key:enter|wait:300"
+        "|wait:300|expect-notes:4,4,2|key:f12|wait:300|key:right|key:enter|wait:300"
         "|expect-stack:session,menu,notes"
         "|expect-text:2 more came too fast to keep.|expect-text:Clear"
         "|key:enter|wait:300|expect-stack:session,menu"
@@ -302,7 +302,7 @@ SCENARIOS = {
     "notes-quiet":
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]9;cardup\\a|wait:200|expect-text:cardup|key:f12"
-        "|wait:300|key:right|key:enter|wait:500|key:down|key:right"
+        "|wait:300|key:down|key:enter|wait:500|key:down|key:right"
         "|key:right|key:enter|wait:300|expect-text:Setup / System"
         "|key:down|key:down|key:down|key:right|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:300|key:esc|wait:300"
@@ -334,7 +334,7 @@ SCENARIOS = {
     "notes-lock-deck":
         PAD_MAKE + "|key:esc|wait:300|key:esc|wait:500|expect:home"
         "|session:up|wait:3500|feed:\\e]9;one\\a|wait:300"
-        "|expect-notes:1,1,0|key:f12|wait:300|key:right|key:enter"
+        "|expect-notes:1,1,0|key:f12|wait:300|key:down|key:enter"
         "|wait:500|key:left|key:down|key:down|key:enter|wait:300"
         "|expect-text:Lock deck|key:enter|wait:500|expect-stack:unlock"
         "|expect-notes:0,0,0|quit",
@@ -362,8 +362,9 @@ SCENARIOS = {
     # The history goes with the session.
     "notes-drop":
         "key:esc|wait:400|expect:home|session:up|wait:300"
-        "|feed:\\e]9;one\\a|wait:200|key:f12|wait:300|key:enter|wait:300"
-        "|expect-stack:session,menu,notes|expect-notes:1,1,0|session:drop"
+        "|feed:\\e]9;one\\a|wait:200|key:f12|wait:300|key:right|key:enter"
+        "|wait:300|expect-stack:session,menu,notes|expect-notes:1,1,0"
+        "|session:drop"
         "|sleep:300|wait:700|expect:home|expect-notes:0,0,0|quit",
     # Setup > System turns notifications off: the history keeps nothing,
     # and the sheet and the page say so.
@@ -373,7 +374,8 @@ SCENARIOS = {
         "|key:down|key:down|key:down|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:500|expect:home|session:up|wait:300"
         "|feed:\\e]9;one\\a|wait:200|expect-notes:0,0,0|key:f12|wait:300"
-        "|expect-text:off|key:enter|wait:300|expect-stack:session,menu,notes"
+        "|expect-text:off|key:right|key:enter|wait:300"
+        "|expect-stack:session,menu,notes"
         "|expect-text:Notifications are off: Setup, System.|quit",
     # The history stays through the retries of a connect. A lock ends it.
     "notes-lock":
@@ -859,6 +861,106 @@ SCENARIOS = {
         "|wait:300|key:esc|wait:300|key:esc|wait:500|expect:home"
         "|session:up|wait:3500|feed:\\e]9;4;1;50\\a|wait:100"
         "|expect-bar:off|expect-status:working,50,0|quit",
+    # The status page from the sheet: the tree with the deck's prefixes,
+    # and the count. Clear finished drops the results only.
+    "status-page":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]7501;state=blocked:kind=permission:app=agent\\a"
+        "|feed:\\e]7501;state=working:id=job:progress=40:app=rsync\\a"
+        "|feed:\\e]7501;state=done:id=job/a\\a|wait:300|key:f12|wait:300"
+        "|expect-text:1 need you|key:enter|wait:300"
+        "|expect-stack:session,menu,status|expect-text:Session / Status"
+        "|expect-text:3 records|expect-text:ALLOW|expect-text:agent"
+        "|expect-text:40 %|expect-text:DONE|expect-text:Clear finished"
+        "|key:up|key:enter|wait:300|expect-text:Cleared"
+        "|expect-no-text:DONE|expect-text:2 records"
+        "|expect-no-text:Clear finished|key:esc|wait:300"
+        "|expect-stack:session,menu|quit",
+    # Result: Silent, picked on the page, reaches settings.ini and keeps
+    # results off the bar. Live work still shows.
+    "status-setting":
+        "key:esc|wait:400|expect:home|session:up|wait:300|key:f12|wait:300"
+        "|key:enter|wait:300|expect-stack:session,menu,status"
+        "|expect-text:No program has reported a status."
+        "|key:down|key:right|key:right|key:enter|wait:300|key:esc|wait:300"
+        "|key:esc|wait:300|expect-stack:session"
+        "|feed:\\e]7501;state=done\\a|wait:200|expect-bar:off"
+        "|feed:\\e]7501;state=working:id=w\\a|wait:200"
+        "|expect-bar:run,moving|quit",
+    # A drop under the status page ends the session, as under the sheet.
+    "status-drop":
+        "key:esc|wait:400|expect:home|session:up|wait:300|key:f12|wait:300"
+        "|key:enter|wait:300|expect-stack:session,menu,status"
+        "|session:drop|sleep:300|wait:700|expect:home|quit",
+    # A swipe down from the top edge opens the status page over the
+    # session; Esc goes back. A short drag stays a tap. Off the session
+    # (HOME here) the swipe is not armed.
+    "status-swipe":
+        "key:esc|wait:400|expect:home|drag:400,4,400,120|wait:300"
+        "|expect:home|session:up|wait:300|drag:400,4,400,30|wait:300"
+        "|expect-stack:session|drag:400,4,400,120|wait:300"
+        "|expect-stack:session,status|expect-text:Session / Status"
+        "|key:esc|wait:300|expect-stack:session|quit",
+    # 25 records run past one page. PgDn turns to the last page, which
+    # holds the last record and not the first. A clear from the remote
+    # empties the store, and the page falls back to the first.
+    "status-paging":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]7501;state=done:id=d00:app=d00\\a"
+        "|feed:\\e]7501;state=done:id=d01:app=d01\\a"
+        "|feed:\\e]7501;state=done:id=d02:app=d02\\a"
+        "|feed:\\e]7501;state=done:id=d03:app=d03\\a"
+        "|feed:\\e]7501;state=done:id=d04:app=d04\\a"
+        "|feed:\\e]7501;state=working:id=j05:app=j05\\a"
+        "|feed:\\e]7501;state=working:id=j06:app=j06\\a"
+        "|feed:\\e]7501;state=working:id=j07:app=j07\\a"
+        "|feed:\\e]7501;state=working:id=j08:app=j08\\a"
+        "|feed:\\e]7501;state=working:id=j09:app=j09\\a"
+        "|feed:\\e]7501;state=working:id=j10:app=j10\\a"
+        "|feed:\\e]7501;state=working:id=j11:app=j11\\a"
+        "|feed:\\e]7501;state=working:id=j12:app=j12\\a"
+        "|feed:\\e]7501;state=working:id=j13:app=j13\\a"
+        "|feed:\\e]7501;state=working:id=j14:app=j14\\a"
+        "|feed:\\e]7501;state=working:id=j15:app=j15\\a"
+        "|feed:\\e]7501;state=working:id=j16:app=j16\\a"
+        "|feed:\\e]7501;state=working:id=j17:app=j17\\a"
+        "|feed:\\e]7501;state=working:id=j18:app=j18\\a"
+        "|feed:\\e]7501;state=working:id=j19:app=j19\\a"
+        "|feed:\\e]7501;state=working:id=j20:app=j20\\a"
+        "|feed:\\e]7501;state=working:id=j21:app=j21\\a"
+        "|feed:\\e]7501;state=working:id=j22:app=j22\\a"
+        "|feed:\\e]7501;state=working:id=j23:app=j23\\a"
+        "|feed:\\e]7501;state=working:id=j24:app=j24\\a"
+        "|wait:300|drag:400,4,400,120|wait:300|expect-stack:session,status"
+        "|expect-text:d00|expect-no-text:j24|key:sbdn|key:sbdn|key:sbdn"
+        "|key:sbdn|wait:300|expect-text:j24|expect-no-text:d00"
+        "|feed:\\e]7501;state=clear\\a|wait:300"
+        "|expect-text:No program has reported a status.|quit",
+    # An older settings.ini has only bar=1. Result keeps its default,
+    # Brief, so a done record leaves the bar after 4 s.
+    "status-old-ini":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|feed:\\e]7501;state=done\\a|wait:300|expect-bar:done,1000"
+        "|wait:4500|expect-bar:off|quit",
+    # Needs you: Silent, picked on a page the swipe opened. The page
+    # opened by touch, so the first arrow only shows the focus. A blocked
+    # record leaves the bar to the job still running.
+    "status-wait-silent":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        "|drag:400,4,400,120|wait:300|expect-stack:session,status"
+        "|key:right|key:right|key:right|key:enter|wait:300|key:esc"
+        "|wait:300"
+        "|expect-stack:session|feed:\\e]7501;state=working:id=w\\a"
+        "|feed:\\e]7501;state=blocked:kind=auth\\a|wait:300"
+        "|expect-bar:run,moving|expect-status:blocked/auth,-1,1|quit",
+    # A swipe that starts on a notification card opens the page; it is
+    # no tap on the card. The page takes the card down, as F12 does.
+    "status-swipe-card":
+        "key:esc|wait:400|expect:home|session:up|wait:3500"
+        "|feed:\\e]9;cardup\\a|wait:300|expect-text:cardup"
+        "|drag:700,10,700,140|wait:300|expect-stack:session,status"
+        "|key:esc|wait:300|expect-stack:session|expect-no-text:cardup"
+        "|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).
@@ -943,6 +1045,7 @@ FIXTURE_FILES["setup-wifi-add-esc"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
 FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
+FIXTURE_FILES["status-old-ini"] = {"settings.ini": "[status]\nbar=1\n"}
 FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
 FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
@@ -955,6 +1058,8 @@ FIXTURE_WROTE = {
     "notes-off": ("notify", "mode=0"),
     "saver-tick": ("saver", "on=fire"),
     "pbar-setting": ("status", "bar=0"),
+    "status-setting": ("status", "result=2"),
+    "status-wait-silent": ("status", "wait=2"),
 }
 
 

@@ -7,6 +7,7 @@
 #include <string.h>
 
 static pstatus_t S;
+static const pstatus_hold_t BRIEF = { 4000, PSTATUS_HOLD_STAY };
 
 void setUp(void)    { pstatus_init(&S); }
 void tearDown(void) {}
@@ -531,24 +532,91 @@ void test_fresh_top_skips_old_results(void)
     rep("state=working:id=job:progress=30");
     rep("state=error:id=bad");
     pstatus_tick(&S, 1000);
-    TEST_ASSERT_EQUAL_STRING("bad", pstatus_top_fresh(&S, 4999, 4000)->id);
-    TEST_ASSERT_EQUAL_STRING("job", pstatus_top_fresh(&S, 5000, 4000)->id);
+    TEST_ASSERT_EQUAL_STRING("bad", pstatus_top_fresh(&S, 4999, BRIEF)->id);
+    TEST_ASSERT_EQUAL_STRING("job", pstatus_top_fresh(&S, 5000, BRIEF)->id);
     TEST_ASSERT_EQUAL_STRING("bad", pstatus_top(&S, NULL)->id);
 }
 
 void test_fresh_top_counts_unstamped_results_as_new(void)
 {
     rep("state=done");
-    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 99999, 4000));
+    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 99999, BRIEF));
     pstatus_tick(&S, 99999);
-    TEST_ASSERT_NULL(pstatus_top_fresh(&S, 99999 + 4000, 4000));
+    TEST_ASSERT_NULL(pstatus_top_fresh(&S, 99999 + 4000, BRIEF));
 }
 
 void test_fresh_top_keeps_old_blocked(void)
 {
     rep("state=blocked:kind=auth");
     pstatus_tick(&S, 1000);
-    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 600000, 4000));
+    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, 600000, BRIEF));
+}
+
+void test_fresh_top_silent_skips_even_unstamped(void)
+{
+    rep("state=working:id=job");
+    rep("state=blocked:id=ask");
+    rep("state=error:id=bad");
+    const pstatus_hold_t silent = { 0, 0 };
+    TEST_ASSERT_EQUAL_STRING("job", pstatus_top_fresh(&S, 0, silent)->id);
+}
+
+void test_fresh_top_brief_wait_ages_blocked(void)
+{
+    rep("state=working:id=job");
+    rep("state=blocked:id=ask");
+    pstatus_tick(&S, 1000);
+    const pstatus_hold_t h = { 4000, 10000 };
+    TEST_ASSERT_EQUAL_STRING("ask", pstatus_top_fresh(&S, 10999, h)->id);
+    TEST_ASSERT_EQUAL_STRING("job", pstatus_top_fresh(&S, 11000, h)->id);
+}
+
+void test_fresh_top_stay_never_ages(void)
+{
+    rep("state=error:id=bad");
+    pstatus_tick(&S, 1000);
+    const pstatus_hold_t stay = { PSTATUS_HOLD_STAY, PSTATUS_HOLD_STAY };
+    TEST_ASSERT_NOT_NULL(pstatus_top_fresh(&S, UINT32_MAX * 2ull, stay));
+}
+
+void test_clear_results_keeps_live_records(void)
+{
+    rep("state=done:id=a");
+    rep("state=error:id=b");
+    rep("state=working:id=c");
+    rep("state=blocked:id=d");
+    const uint32_t g = pstatus_gen(&S);
+    pstatus_clear_results(&S);
+    TEST_ASSERT_EQUAL_INT(2, pstatus_count(&S));
+    TEST_ASSERT_NOT_EQUAL(g, pstatus_gen(&S));
+    for (int i = 0; i < pstatus_count(&S); i++)
+        TEST_ASSERT_TRUE(pstatus_at(&S, i)->state >= PSTATUS_WORKING);
+}
+
+void test_tree_order_keeps_subtrees_together(void)
+{
+    rep("state=working:id=deploy-old");
+    rep("state=working:id=deploy/web/assets");
+    rep("state=working:id=deploy");
+    rep("state=working");
+    rep("state=working:id=deploy/db");
+    rep("state=working:id=deploy/web");
+    rep("state=working:id=build");
+    static const char *const want[] = {
+        "", "build", "deploy", "deploy/db", "deploy/web", "deploy/web/assets",
+        "deploy-old",
+    };
+    uint8_t order[PSTATUS_RECORDS];
+    TEST_ASSERT_EQUAL_INT(7, pstatus_tree(&S, order));
+    for (int i = 0; i < 7; i++)
+        TEST_ASSERT_EQUAL_STRING(want[i], pstatus_at(&S, order[i])->id);
+}
+
+void test_depth_counts_segments(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, pstatus_depth(""));
+    TEST_ASSERT_EQUAL_INT(1, pstatus_depth("deploy"));
+    TEST_ASSERT_EQUAL_INT(3, pstatus_depth("deploy/web/assets"));
 }
 
 int main(void)
@@ -595,5 +663,11 @@ int main(void)
     RUN_TEST(test_fresh_top_skips_old_results);
     RUN_TEST(test_fresh_top_counts_unstamped_results_as_new);
     RUN_TEST(test_fresh_top_keeps_old_blocked);
+    RUN_TEST(test_fresh_top_silent_skips_even_unstamped);
+    RUN_TEST(test_fresh_top_brief_wait_ages_blocked);
+    RUN_TEST(test_fresh_top_stay_never_ages);
+    RUN_TEST(test_clear_results_keeps_live_records);
+    RUN_TEST(test_tree_order_keeps_subtrees_together);
+    RUN_TEST(test_depth_counts_segments);
     return UNITY_END();
 }

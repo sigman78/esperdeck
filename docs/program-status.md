@@ -222,21 +222,57 @@ It shows:
 
 It shows no history; records that ended are gone.
 
+- **Rows.** One row for each record, in tree order: a parent comes
+  before its children, and siblings sort by id. The id is compared one
+  segment at a time, so `deploy-old` comes after the whole `deploy/`
+  subtree, not inside it. A row is indented by depth. It starts with
+  the deck's prefix in the state colour, then the remote's app (in the
+  label hue), title (bold) and message, cut to fit. At the right is an
+  8-cell bar with the percent while the record runs with one, else the
+  record's age. Rows are text, not touch targets.
+- **Header.** "N records", a **Clear finished** button while a result
+  exists, and a pager when the tree runs past one page. The count
+  gives way to the pager. PgUp and PgDn turn the page.
+- **Seen.** Opening the page marks nothing as seen. Only Clear
+  finished drops results from it.
+- **Ways in.** The **Status** part of the session sheet, which reads
+  "N need you" while records are blocked. And the swipe: a press in
+  the top 32 px that moves 48 px down. It is armed only while the
+  session is in front. The press gets its release at once, and the
+  lift that follows does nothing, so the finger never taps the page
+  that opens under it. Where the swipe strip meets the right-edge
+  scroll strip, the scroll strip wins. A press that does not travel
+  far enough is still a tap, so a tap on a notification card at the
+  top works as before. The touch panel is polled every 50 ms, so a
+  flick shorter than that can read as a tap.
+
 ## Presentation controls
 
 On the status page, and in Setup under the `[status]` section of
 `settings.ini`:
 
-| Control | Choices | Default |
-|---|---|---|
-| Progress bar | On / Off | On |
-| Status line | Off / While working / Always | While working |
-| Needs you (`blocked`) | Stay / Brief / Silent | Stay |
-| Result (`done`, `error`) | Until seen / Brief / Silent | Brief |
-| Tree peek | On / Off | On |
+| Control | Choices | Default | `settings.ini` |
+|---|---|---|---|
+| Progress bar | On / Off | On | `bar` = 1 or 0 |
+| Status line | Off / While working / Always | While working | with stage 4 |
+| Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
+| Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
+| Tree peek | On / Off | On | with stage 5 |
 
-Brief means about 4 s. Silent keeps the record on the status page and
-draws nothing over the terminal.
+- **Stay.** For a blocked record, as long as it is blocked. For a
+  result, until it is seen: a key press in the session once it is
+  1.5 s old.
+- **Brief.** A result 4 s; a blocked record 10 s.
+- **Silent.** The record stays on the status page and draws nothing
+  over the terminal.
+
+With Result at Stay, an error outranks live work until a key press, so
+the bar shows the error and not the job still running beside it. Brief
+is the default for that reason.
+
+The status page carries Needs you, Result and Progress bar. Progress
+bar is also on Setup, System. A control appears only once it has an
+effect, so Status line and Tree peek arrive with their stages.
 
 ## Trust
 
@@ -312,6 +348,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 | 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
 | 7501 assembly buffer | PSRAM | 4 KB |
 | Bar state, latched per frame | DRAM | about 70 bytes |
+| Status page: one page of record copies, only while it is open | PSRAM | about 12.5 KB |
 
 The specification lets a terminal shorten `msg`. The deck keeps less
 than it receives.
@@ -342,11 +379,19 @@ Each stage is one pull request and leaves the deck usable.
    on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
    1). System is now at the menu's eight-item cap, so the later
    presentation controls live on the status page.
-3. **The island.** Status line, prefix vocabulary, held and brief
+3. **The status page and the top swipe**, with the presentation
+   controls. Moved ahead of the island on 2026-12-02: it needs only the
+   store, and the controls need a home.
+
+   Built as: `app_status.c` (SCR_STATUS) on the kit row
+   `ui_prog_row`; gate frames `mo-status`, `-calm`, `-long` and
+   `-empty`; the sheet's Status part; `pstatus_tree`,
+   `pstatus_clear_results` and per-state holds (`pstatus_hold_t`) in
+   the store; `input_hal_set_top_swipe` and `INPUT_EVENT_SWIPE` in the
+   touch driver, mirrored in the simulator.
+4. **The island.** Status line, prefix vocabulary, held and brief
    states, seen-on-key-or-tap, moving aside. uimock frames first.
-4. **The tree peek.**
-5. **The status page and the top swipe**, with the presentation
-   controls.
+5. **The tree peek.**
 
 ## Other documents
 

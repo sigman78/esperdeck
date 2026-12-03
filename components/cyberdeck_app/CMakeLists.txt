@@ -15,7 +15,7 @@ endif()
 cyberdeck_component_register(
     SRCS         cyberdeck_app.c app_nav.c app_widgets.c
                  app_statusbar.c session_guard.c notif.c app_notify.c app_notes.c
-                 pbar.c app_progress.c
+                 pbar.c app_progress.c app_status.c
                  app_menu_defs.c app_settings.c plugin_table.c
                  app_boot.c app_home.c app_host.c app_ask.c app_pacman.c app_pairing.c
                  app_saver.c saver_rain.c saver_fire.c saver_life.c saver_sparks.c

@@ -320,17 +320,18 @@ ui_rect_t ui_card(ui_rect_t area, ui_id_t id, const ui_card_t *c);
 int ui_card_w(int room, const ui_card_t *c);
 
 /* The session sheet. title is the title the remote set; NULL or "" shows
- * "not set". notes is the right text of the Notifications part. */
+ * "not set". status and notes are the right texts of those parts. */
 typedef struct {
-    const char *host, *title, *notes, *uptime, *session;
-    bool        notes_bold;
-    ui_id_t     id_notes, id_setup, id_reset, id_disconnect;
+    const char *host, *title, *status, *notes, *uptime, *session;
+    bool        status_bold, notes_bold;
+    ui_id_t     id_status, id_notes, id_setup, id_reset, id_disconnect;
 } ui_sheet_t;
 
 /** The session sheet: a slate sheet centred over the dimmed terminal,
  *  above the status row. The title line is the first under the header.
- *  The four actions are in two columns and the clocks share the last
- *  line. Returns the sheet's rect: a tap outside it goes back. */
+ *  The actions are in two columns, Disconnect alone on the last row, and
+ *  the clocks share the last line. Returns the sheet's rect: a tap
+ *  outside it goes back. */
 ui_rect_t ui_sheet(const ui_sheet_t *s);
 
 /* One entry of the notification history. right is the repeat count and
@@ -346,6 +347,34 @@ typedef struct {
  *  row of a page. Text that does not fit ends in an ellipsis. Not a
  *  touch target. */
 void ui_note_row(ui_rect_t r, const ui_note_t *e, int right_w);
+
+/* The deck's own prefix of a program status record. The mark and the
+ * label come from a fixed vocabulary, never from the remote. */
+typedef enum {
+    UI_MARK_RUN,      /* working with a percent */
+    UI_MARK_SPIN,     /* working, no percent: the spinner */
+    UI_MARK_HOLD,     /* working, paused */
+    UI_MARK_ALLOW, UI_MARK_ASK, UI_MARK_AUTH, UI_MARK_WAIT,   /* blocked */
+    UI_MARK_DONE, UI_MARK_FAIL, UI_MARK_IDLE,
+} ui_mark_t;
+
+/* One program status record. progress -1 is none. right is the age. */
+typedef struct {
+    uint8_t     mark;        /* ui_mark_t */
+    uint8_t     depth;       /* tree depth, 0 = root */
+    int8_t      progress;
+    const char *app, *title, *msg, *right;
+} ui_prog_t;
+
+#define UI_PROG_RIGHT_W 14  /* cells of the right column */
+
+/** A row of the status page in the one-row rect @p r. Its indent
+ *  shows the depth. The prefix comes first, in its state colour. Then the
+ *  remote's app (label hue), title (bold) and msg. At the right: a bar
+ *  and the percent while it runs with one, else @p e->right. @p frame
+ *  turns the spinner. Text that does not fit ends in an ellipsis. Not
+ *  a touch target. */
+void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame);
 
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */

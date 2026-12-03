@@ -409,14 +409,14 @@ bool vterm_status_top(pstatus_record_t *out, int *more)
     return r != NULL;
 }
 
-int vterm_status_poll(uint64_t now, uint32_t hold_ms, pstatus_record_t *out,
-                      bool *got)
+int vterm_status_poll(uint64_t now, pstatus_hold_t hold,
+                      pstatus_record_t *out, bool *got)
 {
     *got = false;
     if (!s_status) return 0;
     vt_lock();
     pstatus_tick(s_status, now);
-    const pstatus_record_t *r = pstatus_top_fresh(s_status, now, hold_ms);
+    const pstatus_record_t *r = pstatus_top_fresh(s_status, now, hold);
     if (r) {
         copy_record(out, r);
         *got = true;
@@ -431,6 +431,43 @@ void vterm_status_seen(uint64_t now)
     if (!s_status) return;
     vt_lock();
     pstatus_seen(s_status, now);
+    vt_unlock();
+}
+
+int vterm_status_list(int first, pstatus_record_t *out, int max, int *total)
+{
+    if (total) *total = 0;
+    if (!s_status) return 0;
+    uint8_t order[PSTATUS_RECORDS];
+    int got = 0;
+    vt_lock();
+    const int n = pstatus_tree(s_status, order);
+    for (int i = first < 0 ? 0 : first; i < n && got < max; i++)
+        copy_record(&out[got++], pstatus_at(s_status, order[i]));
+    vt_unlock();
+    if (total) *total = n;
+    return got;
+}
+
+void vterm_status_counts(int *total, int *blocked, int *results)
+{
+    *total = *blocked = *results = 0;
+    if (!s_status) return;
+    vt_lock();
+    *total = pstatus_count(s_status);
+    for (int i = 0; i < *total; i++) {
+        const uint8_t st = pstatus_at(s_status, i)->state;
+        if (st == PSTATUS_BLOCKED) (*blocked)++;
+        if (st == PSTATUS_DONE || st == PSTATUS_ERROR) (*results)++;
+    }
+    vt_unlock();
+}
+
+void vterm_status_clear_results(void)
+{
+    if (!s_status) return;
+    vt_lock();
+    pstatus_clear_results(s_status);
     vt_unlock();
 }
 

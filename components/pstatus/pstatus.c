@@ -434,6 +434,11 @@ void pstatus_seen(pstatus_t *s, uint64_t now)
     drop_states(s, 1u << PSTATUS_DONE | 1u << PSTATUS_ERROR, now, true);
 }
 
+void pstatus_clear_results(pstatus_t *s)
+{
+    drop_states(s, 1u << PSTATUS_DONE | 1u << PSTATUS_ERROR, 0, false);
+}
+
 void pstatus_tick(pstatus_t *s, uint64_t now)
 {
     if (s->stamp) {
@@ -471,20 +476,24 @@ const pstatus_record_t *pstatus_top(const pstatus_t *s, int *more)
     return best;
 }
 
-static bool stale_result(const pstatus_record_t *r, uint64_t now,
-                         uint32_t hold_ms)
+static bool stale(const pstatus_record_t *r, uint64_t now, pstatus_hold_t h)
 {
-    if (r->state != PSTATUS_DONE && r->state != PSTATUS_ERROR) return false;
-    return r->since != 0 && now - r->since >= hold_ms;
+    uint32_t ms;
+    if (r->state == PSTATUS_DONE || r->state == PSTATUS_ERROR) ms = h.result_ms;
+    else if (r->state == PSTATUS_BLOCKED) ms = h.wait_ms;
+    else return false;
+    if (ms == 0) return true;
+    if (ms == PSTATUS_HOLD_STAY) return false;
+    return r->since != 0 && now - r->since >= ms;
 }
 
 const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
-                                          uint32_t hold_ms)
+                                          pstatus_hold_t hold)
 {
     const pstatus_record_t *best = NULL;
     for (int i = 0; i < s->count; i++) {
         const pstatus_record_t *r = &s->rec[i];
-        if (stale_result(r, now, hold_ms)) continue;
+        if (stale(r, now, hold)) continue;
         if (!best || r->state > best->state
             || (r->state == best->state && r->order > best->order))
             best = r;
@@ -493,6 +502,39 @@ const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
 }
 
 int pstatus_count(const pstatus_t *s) { return s->count; }
+
+/* Compare ids a segment at a time. '/' sorts before every name byte.
+ * So "a/b" stays with "a", and "a-b" comes after the whole subtree. */
+static int id_cmp(const char *a, const char *b)
+{
+    for (;; a++, b++) {
+        const int ca = *a == '/' ? 1 : (unsigned char)*a;
+        const int cb = *b == '/' ? 1 : (unsigned char)*b;
+        if (ca != cb || ca == 0) return ca - cb;
+    }
+}
+
+int pstatus_tree(const pstatus_t *s, uint8_t *order)
+{
+    for (int i = 0; i < s->count; i++) {
+        int j = i;
+        while (j > 0 && id_cmp(s->rec[order[j - 1]].id, s->rec[i].id) > 0) {
+            order[j] = order[j - 1];
+            j--;
+        }
+        order[j] = (uint8_t)i;
+    }
+    return s->count;
+}
+
+int pstatus_depth(const char *id)
+{
+    if (!id[0]) return 0;
+    int n = 1;
+    for (; *id; id++)
+        if (*id == '/') n++;
+    return n;
+}
 
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i)
 {

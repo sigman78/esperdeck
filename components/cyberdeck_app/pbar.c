@@ -49,6 +49,23 @@ pbar_view_t pbar_view(const pstatus_record_t *r)
     return v;
 }
 
+pbar_mark_t pbar_mark(const pstatus_record_t *r)
+{
+    if (!r) return PBAR_MARK_IDLE;
+    switch (r->state) {
+    case PSTATUS_WORKING:
+        return r->paused ? PBAR_MARK_HOLD
+             : r->progress < 0 ? PBAR_MARK_SPIN : PBAR_MARK_RUN;
+    case PSTATUS_BLOCKED:
+        return r->kind == PSTATUS_KIND_PERMISSION ? PBAR_MARK_ALLOW
+             : r->kind == PSTATUS_KIND_QUESTION ? PBAR_MARK_ASK
+             : r->kind == PSTATUS_KIND_AUTH ? PBAR_MARK_AUTH : PBAR_MARK_WAIT;
+    case PSTATUS_DONE:  return PBAR_MARK_DONE;
+    case PSTATUS_ERROR: return PBAR_MARK_FAIL;
+    default:            return PBAR_MARK_IDLE;
+    }
+}
+
 const char *pbar_tone_name(int tone)
 {
     static const char *const NAME[] = { "run", "pause", "wait", "fail", "done" };

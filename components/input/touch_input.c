@@ -53,6 +53,8 @@ static const char *TAG = "touch_input";
  * a press still counts as a tap. Fingers wobble, so a 2 px twitch must not
  * swallow the intended tap. */
 #define SCROLL_START_PX     12
+/* Travel down that turns a top-edge press into a swipe. */
+#define SWIPE_START_PX      48
 
 /* Touch state machine states */
 typedef enum {
@@ -72,6 +74,15 @@ static volatile int s_scroll_edge_px = 0;
 void input_hal_set_scroll_edge(int width_px)
 {
     s_scroll_edge_px = width_px < 0 ? 0 : width_px;
+}
+
+/* Top-edge strip height in pixels; 0 = gesture off. Same threading as
+ * s_scroll_edge_px. */
+static volatile int s_top_swipe_px = 0;
+
+void input_hal_set_top_swipe(int edge_px)
+{
+    s_top_swipe_px = edge_px < 0 ? 0 : edge_px;
 }
 
 /* Did a press at @p x start inside the armed right-edge strip? */
@@ -134,6 +145,14 @@ static void touch_poll_task(void *arg)
                     post_touch(INPUT_EVENT_RELEASE, touch_x, touch_y);
                     break;
                 }
+            }
+            if (pressed && (int)touch_y < s_top_swipe_px
+                && (int)pt.y - (int)touch_y >= SWIPE_START_PX) {
+                ESP_LOGD(TAG, "top swipe x=%u y=%u", touch_x, touch_y);
+                post_touch(INPUT_EVENT_SWIPE, touch_x, touch_y);
+                post_touch(INPUT_EVENT_RELEASE, touch_x, touch_y);
+                state = STATE_WAITING_LIFT;
+                break;
             }
 
             if (elapsed >= LONG_PRESS_MS) {

@@ -281,6 +281,8 @@ void app_main(void)
 #if CONFIG_INPUT_TOUCH_SCROLL
         .set_scroll_edge = input_hal_set_scroll_edge,
         .scroll_edge_px  = CONFIG_INPUT_TOUCH_SCROLL_EDGE_PX,
+        .set_top_swipe   = input_hal_set_top_swipe,
+        .top_swipe_px    = CYBERDECK_TOP_SWIPE_PX,
 #endif
     };
     ESP_ERROR_CHECK(cyberdeck_app_init(&app_cfg, now_ms()));

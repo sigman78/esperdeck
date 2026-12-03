@@ -103,9 +103,36 @@ void test_tone_names(void)
     TEST_ASSERT_EQUAL_STRING("?", pbar_tone_name(99));
 }
 
+static pbar_mark_t mark_of(const char *report)
+{
+    TEST_ASSERT_TRUE(pstatus_report(&S, report, strlen(report)));
+    return pbar_mark(pstatus_top(&S, NULL));
+}
+
+void test_mark_vocabulary(void)
+{
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_RUN, mark_of("state=working:progress=5"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_SPIN, mark_of("state=working"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_ALLOW, mark_of("state=blocked:kind=permission"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_ASK, mark_of("state=blocked:kind=question"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_AUTH, mark_of("state=blocked:kind=auth"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_WAIT, mark_of("state=blocked"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_DONE, mark_of("state=done"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_FAIL, mark_of("state=error"));
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_IDLE, mark_of("state=idle"));
+}
+
+void test_mark_paused_is_hold(void)
+{
+    pstatus_progress(&S, "4;4;30", 6);
+    TEST_ASSERT_EQUAL_INT(PBAR_MARK_HOLD, pbar_mark(pstatus_top(&S, NULL)));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_mark_vocabulary);
+    RUN_TEST(test_mark_paused_is_hold);
     RUN_TEST(test_no_record_hides);
     RUN_TEST(test_idle_hides);
     RUN_TEST(test_working_with_percent_fills);

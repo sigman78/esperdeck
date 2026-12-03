@@ -22,7 +22,7 @@
 /* Region ids. An item has ID_OPT + item * MENU_PICK_MAX + option. */
 enum {
     ID_PREV = 1, ID_NEXT,
-    ID_RESET = 10, ID_SETUP, ID_DISCONNECT, ID_NOTES,
+    ID_RESET = 10, ID_SETUP, ID_DISCONNECT, ID_NOTES, ID_STATUS,
     ID_HUB = 20,
     ID_OPT = 100,
     ID_ROW = 200,
@@ -398,14 +398,14 @@ static void draw_hub(void)
     }
 }
 
-/* The session sheet (ui_sheet): the title the remote set, the four
+/* The session sheet (ui_sheet): the title the remote set, the five
  * actions and the clocks. */
 static void draw_sheet(void)
 {
     const conn_profile_t *cp = conn_active();
     const uint64_t now_ms = (uint64_t)app.anim_frame * ANIM_PERIOD_MS;
     const uint64_t ss = conn_session_start();
-    char up[32], span[32], title[VTERM_TITLE_MAX], notes[24];
+    char up[32], span[32], title[VTERM_TITLE_MAX], notes[24], status[24];
     app_fmt_span(up, sizeof up, now_ms / 1000);
     app_fmt_span(span, sizeof span, now_ms > ss ? (now_ms - ss) / 1000 : 0);
     vterm_title(title, sizeof title);
@@ -421,12 +421,23 @@ static void draw_sheet(void)
     else
         snprintf(notes, sizeof notes, "none " UI_S_CHEVRON);
 
+    /* What needs you, else how many records exist. */
+    int records = 0, blocked = 0, results = 0;
+    vterm_status_counts(&records, &blocked, &results);
+    if (blocked)
+        snprintf(status, sizeof status, "%d need you " UI_S_CHEVRON, blocked);
+    else if (records)
+        snprintf(status, sizeof status, "%d " UI_S_CHEVRON, records);
+    else
+        snprintf(status, sizeof status, "none " UI_S_CHEVRON);
+
     s_menu.sheet = ui_sheet(&(ui_sheet_t){
         .host = cp && cp->name[0] ? cp->name : "Connected",
-        .title = title, .notes = notes, .notes_bold = unread > 0,
+        .title = title, .status = status, .status_bold = blocked > 0,
+        .notes = notes, .notes_bold = unread > 0,
         .uptime = up, .session = span,
-        .id_notes = ID_NOTES, .id_setup = ID_SETUP, .id_reset = ID_RESET,
-        .id_disconnect = ID_DISCONNECT });
+        .id_status = ID_STATUS, .id_notes = ID_NOTES, .id_setup = ID_SETUP,
+        .id_reset = ID_RESET, .id_disconnect = ID_DISCONNECT });
 }
 
 static void render_menu(uint64_t now)
@@ -626,6 +637,7 @@ static void menu_press(ui_id_t id, uint64_t now)
     case ID_SETUP:        menu_goto(MS_CONFIG);           return;
     case ID_DISCONNECT:   menu_act_disconnect(now);       return;
     case ID_NOTES:        notes_open(now);                return;
+    case ID_STATUS:       status_open(now);               return;
     default: break;
     }
     if (id >= ID_ROW) {

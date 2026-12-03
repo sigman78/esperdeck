@@ -23,6 +23,9 @@
 /* The press ended as no gesture: a slow lift, or a drag that became a
  * scroll. */
 #define INPUT_EVENT_RELEASE    6
+/* A press at the top edge dragged down: x,y = the press. RELEASE ends
+ * the press right after it, and the lift that follows posts nothing. */
+#define INPUT_EVENT_SWIPE      7
 
 #define INPUT_EVENT_MAX_LEN  8
 
@@ -73,3 +76,12 @@ bool input_hal_read(input_event_t *ev, uint32_t timeout_ms);
  * @param width_px  Strip width in pixels; 0 disables the gesture entirely.
  */
 void input_hal_set_scroll_edge(int width_px);
+
+/**
+ * Arm the top-edge swipe. A press within @p edge_px of the top edge can
+ * move down far enough. Then it posts INPUT_EVENT_SWIPE in place of its
+ * tap or long-press. The right-edge strip wins where the two meet.
+ *
+ * @param edge_px  Strip height in pixels; 0 disables the gesture.
+ */
+void input_hal_set_top_swipe(int edge_px);

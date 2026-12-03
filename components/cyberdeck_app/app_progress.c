@@ -30,11 +30,17 @@ static struct {
 } s_pg;
 
 void progress_cfg_get(app_status_cfg_t *c) { *c = s_pg.cfg; }
-void progress_cfg_set(const app_status_cfg_t *c) { s_pg.cfg = *c; }
+void progress_cfg_set(const app_status_cfg_t *c)
+{
+    s_pg.cfg = *c;
+    s_pg.next_poll = 0;     /* a new hold applies at the next tick */
+    s_pg.gen = vterm_status_gen() - 1;
+}
 
 void progress_init(void)
 {
-    s_pg.cfg = (app_status_cfg_t){ .bar = true };
+    s_pg.cfg = (app_status_cfg_t){ .bar = true, .wait = APP_SHOW_STAY,
+                                   .result = APP_SHOW_BRIEF };
     storage_kv_load(cyberdeck_settings_ini, app_status_section,
                     app_status_fields, &s_pg.cfg);
 }
@@ -66,6 +72,12 @@ static void tones(int tone, color_t *from, color_t *to)
     }
 }
 
+static uint32_t hold_ms(uint8_t show, uint32_t brief)
+{
+    return show == APP_SHOW_STAY ? PSTATUS_HOLD_STAY
+         : show == APP_SHOW_BRIEF ? brief : 0;
+}
+
 static display_bar_t bar_of(const pbar_view_t *v)
 {
     display_bar_t b = { 0 };
@@ -82,8 +94,11 @@ void progress_tick(uint64_t now)
     const uint32_t gen = vterm_status_gen();
     if (gen != s_pg.gen || (s_pg.count > 0 && now >= s_pg.next_poll)) {
         s_pg.gen = gen;
-        s_pg.count = vterm_status_poll(now, PBAR_RESULT_MS, &s_pg.top,
-                                       &s_pg.have);
+        const pstatus_hold_t hold = {
+            .result_ms = hold_ms(s_pg.cfg.result, PBAR_RESULT_MS),
+            .wait_ms   = hold_ms(s_pg.cfg.wait, PBAR_WAIT_MS),
+        };
+        s_pg.count = vterm_status_poll(now, hold, &s_pg.top, &s_pg.have);
         s_pg.next_poll = now + POLL_MS;
     }
 

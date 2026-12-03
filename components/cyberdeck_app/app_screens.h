@@ -21,7 +21,7 @@ typedef enum {
     SCR_BOOT, SCR_HOME, SCR_POWEROFF, SCR_PAIRING, SCR_HOSTKEY,
     SCR_CONNECTING, SCR_SESSION, SCR_MENU, SCR_WIFIPROV,
     SCR_PROFILE, SCR_SSHIMPORT, SCR_UNLOCK, SCR_SAVER, SCR_HOST, SCR_ASK,
-    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES,
+    SCR_WIFINET, SCR_WIFIADD, SCR_KBDDEV, SCR_NOTES, SCR_STATUS,
     SCR_COUNT
 } scr_id_t;
 
@@ -79,7 +79,11 @@ void progress_cfg_set(const app_status_cfg_t *c);
 /* ---- notification history page (app_notes.c) ---- */
 
 extern const nav_screen_t notes_screen;
+extern const nav_screen_t status_screen;
 void notes_open(uint64_t now);
+
+/* The program status page (app_status.c). */
+void status_open(uint64_t now);
 
 /* ---- host page (app_host.c) ---- */
 extern const nav_screen_t host_screen;

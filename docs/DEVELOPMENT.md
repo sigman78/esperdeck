@@ -131,9 +131,9 @@ Host-compiled Unity suites (no ESP-IDF required) live under
 - **`pstatus`** — the program status store: the OSC (Operating System
   Command) 7501 grammar and
   base64 text, refusals, record ids and subtree clears, OSC 9;4 mapping,
-  lifetimes and the generation counter
+  lifetimes, the generation counter, hold times and tree order
 - **`pbar`** — what the progress bar shows for a status record: tone,
-  fill, the moving segment
+  fill, the moving segment; and the prefix the status page shows
 - **`notif`** — the shell's policy for notifications from the remote
   (text cleanup, repeat merging, rate limits, history ring, card state)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight
@@ -218,6 +218,9 @@ cmake --build build-sim
 - **`--drive "tap:x,y|key:enter|expect:home|expect-text:HOME|wait:800|..."`**
   scripts input and screen/overlay assertions for demos and tests. Touch
   steps are `tap`, `hold` (long press), `press` and `release`.
+  `drag:X,Y,X1,Y1` presses at X,Y, moves to X1,Y1 and lifts, through the
+  same gesture logic as the mouse: the right-edge scroll and the
+  top-edge swipe.
   `expect-no-text:TEXT` fails while the overlay shows TEXT.
   `expect-stack:a,b` checks the whole nav stack, bottom first, by screen name.
   `expect-cursor:on|off` checks whether the terminal cursor would draw.
