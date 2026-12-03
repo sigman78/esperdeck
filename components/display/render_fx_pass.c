@@ -8,6 +8,7 @@
 
 #include "render_internal.h"
 #include "display_fx_internal.h"
+#include "bar_comet.h"
 
 /* The renderer's per-frame view of g_fx_cfg (see render_internal.h). */
 DRAM_ATTR display_fx_cfg_t g_fx_snap = {};   /* set_font seeds it pre-scan */
@@ -34,23 +35,36 @@ static DRAM_ATTR struct {
 
 void display_bell(void) { s_bell.frames = BELL_TOTAL; }
 
-/* Progress bar. The shell writes s_bar_in under a seqlock, like
- * g_fx_cfg; the frame tick copies a consistent version and eases the
- * width. The gradient runs over the drawn part, so its leading edge is
- * always the brightest. It steps every BAR_STEP px and carries its
- * colour in 8.8 fixed point per channel, without a table. */
-#define BAR_STEP   8                        /* px per gradient step */
-#define BAR_SWEEP  160                      /* moving segment, px   */
-#define BAR_SPEED  6                        /* moving px per frame  */
+/* Progress bar: a comet. The shell writes s_bar_in under a seqlock,
+ * like g_fx_cfg; the frame tick copies a consistent version and runs the
+ * motion in bar_comet.h, timed in ms of the panel's frame. The pass
+ * shades it in BAR_STEP px steps, opaque, and paints nothing where the
+ * tail has faded out. */
+#define BAR_STEP   4                        /* px per shade step */
+#define BAR_DARK   10                       /* Q8: fainter is not painted */
+#define BAR_GLINT_WHITE 150                 /* Q8 */
+#ifdef BUILD_SIMULATOR
+#define BAR_FRAME_MS 16                     /* a frame per 16 ms step */
+#else
+#define BAR_FRAME_MS 26                     /* 16 MHz / (820 x 500): 39 Hz */
+#endif
 
 static DRAM_ATTR volatile display_bar_t s_bar_in;
 static DRAM_ATTR volatile uint8_t       s_bar_gen;
 
+/* m moves the head, g times the glint; gx is the glint's head, -1 for
+ * none. c0 and c1 are the tail and head colours, 5, 6, 5 bit. */
 static DRAM_ATTR struct {
-    uint8_t gen;                 /* s_bar_gen of the copy in use */
-    bool    show, moving;
-    int     target, drawn, head; /* px; head = segment's right edge */
-    int32_t c0[3], c1[3], dc[3]; /* 8.8 per channel */
+    uint8_t      gen;            /* s_bar_gen of the copy in use */
+    bool         show, moving, glint, finish;
+    int          hot, target;
+    uint32_t     done_ms;        /* since a finished bar came to rest */
+    int          fade, floor_lv; /* Q8 */
+    bar_motion_t m, g;
+    int          gx;
+    int32_t      inv;            /* (256 << 16) / trail */
+    color_t      floor;
+    int          c0[3], c1[3];
 } s_bar = {};
 
 void display_bar_set(const display_bar_t *b)
@@ -61,14 +75,17 @@ void display_bar_set(const display_bar_t *b)
     s_bar_in.width  = b->width > DISPLAY_WIDTH ? DISPLAY_WIDTH : b->width;
     s_bar_in.from   = b->from;
     s_bar_in.to     = b->to;
+    s_bar_in.hot    = b->hot;
+    s_bar_in.glint  = b->glint;
+    s_bar_in.finish = b->finish;
     s_bar_gen++;                 /* even: consistent */
 }
 
-static IRAM_ATTR void bar_channels(color_t c, int32_t out[3])
+static IRAM_ATTR void bar_channels(color_t c, int out[3])
 {
-    out[0] = (int32_t)((c >> 11) & 0x1F) << 8;
-    out[1] = (int32_t)((c >> 5) & 0x3F) << 8;
-    out[2] = (int32_t)(c & 0x1F) << 8;
+    out[0] = (c >> 11) & 0x1F;
+    out[1] = (c >> 5) & 0x3F;
+    out[2] = c & 0x1F;
 }
 
 static IRAM_ATTR void bar_latch(void)
@@ -78,43 +95,54 @@ static IRAM_ATTR void bar_latch(void)
     const display_bar_t in = {
         .show = s_bar_in.show, .moving = s_bar_in.moving,
         .width = s_bar_in.width, .from = s_bar_in.from, .to = s_bar_in.to,
+        .hot = s_bar_in.hot, .glint = s_bar_in.glint,
+        .finish = s_bar_in.finish,
     };
     if (g1 != s_bar_gen) return;         /* torn: try next frame */
     s_bar.gen = g1;
-    if (in.show && !s_bar.show) s_bar.drawn = 0;
+    const bool faded = s_bar.finish && s_bar.fade == 0;
+    if (in.show && (!s_bar.show || (faded && !in.finish))) {
+        bar_reset(&s_bar.m);             /* a new bar starts at the left */
+        bar_reset(&s_bar.g);
+    } else if (s_bar.moving && !in.moving) {
+        bar_handoff(&s_bar.m, in.width);
+    } else if (!s_bar.moving && in.moving) {
+        s_bar.m.clock = 0;
+        s_bar.m.lit = false;
+    }
     s_bar.show   = in.show;
     s_bar.moving = in.moving;
+    s_bar.glint  = in.glint;
+    if (in.finish != s_bar.finish) s_bar.done_ms = 0;
+    s_bar.finish = in.finish;
+    s_bar.hot    = in.hot;
     s_bar.target = in.width;
     bar_channels(in.from, s_bar.c0);
     bar_channels(in.to, s_bar.c1);
-}
-
-/* Spread the gradient over @p span px. One divide per channel, once a
- * frame. */
-static IRAM_ATTR void bar_spread(int span)
-{
-    int steps = (span + BAR_STEP - 1) / BAR_STEP - 1;
-    if (steps < 1) steps = 1;
-    for (int i = 0; i < 3; i++)
-        s_bar.dc[i] = (s_bar.c1[i] - s_bar.c0[i]) / steps;
 }
 
 static IRAM_ATTR void bar_tick(void)
 {
     bar_latch();
     if (!s_bar.show) return;
+    s_bar.gx = -1;
     if (s_bar.moving) {
-        s_bar.head += BAR_SPEED;
-        if (s_bar.head >= DISPLAY_WIDTH + BAR_SWEEP) s_bar.head = 0;
-        bar_spread(BAR_SWEEP);
-        return;
+        bar_sweep(&s_bar.m, DISPLAY_WIDTH, BAR_FRAME_MS);
+    } else {
+        bar_seek(&s_bar.m, s_bar.target, BAR_FRAME_MS);
+        if (s_bar.glint)
+            s_bar.gx = bar_glint(&s_bar.g, s_bar.m.x >> 8, s_bar.m.v == 0,
+                                 BAR_FRAME_MS);
     }
-    /* Ease: a quarter of the gap per frame, at least one pixel. */
-    const int gap = s_bar.target - s_bar.drawn;
-    int step = gap / 4;
-    if (step == 0) step = gap > 0 ? 1 : (gap < 0 ? -1 : 0);
-    s_bar.drawn += step;
-    bar_spread(s_bar.drawn);
+    s_bar.fade = 256;
+    if (s_bar.finish && !s_bar.moving && s_bar.m.v == 0) {
+        if (s_bar.done_ms < BAR_DONE_HOLD + BAR_DONE_FADE)
+            s_bar.done_ms += BAR_FRAME_MS;
+        s_bar.fade = bar_fade(s_bar.done_ms);
+    }
+    s_bar.inv = (256 << 16) / s_bar.m.trail;
+    s_bar.floor_lv = (BAR_FLOOR * s_bar.fade) >> 8;
+    s_bar.floor = bar_rgb(s_bar.c0, s_bar.c1, 0, s_bar.floor_lv, 0);
 }
 
 /* Tick per-frame counters — called once per frame (scanline 0). */
@@ -302,31 +330,69 @@ IRAM_ATTR void render_fx_static(color_t *dst, int start_scan, int num_scans)
     }
 }
 
-/* Progress bar: paint scanlines 0 .. DISPLAY_BAR_H-1 of the first band. */
+static IRAM_ATTR void bar_fill(color_t *dst, int rows, int a, int b,
+                               color_t col)
+{
+    for (int r = 0; r < rows; r++) {
+        color_t *p = dst + r * DISPLAY_WIDTH;
+        for (int i = a; i < b; i++) p[i] = col;
+    }
+}
+
+/* The comet with no percent glows over what is below it. A tail that
+ * fades to black would cut a dark notch into a coloured row. */
+static IRAM_ATTR void bar_mix(color_t *dst, int rows, int a, int b,
+                              color_t col, int alpha)
+{
+    if (alpha >= 32) {
+        bar_fill(dst, rows, a, b, col);
+        return;
+    }
+    for (int r = 0; r < rows; r++) {
+        color_t *p = dst + r * DISPLAY_WIDTH;
+        for (int i = a; i < b; i++) p[i] = bar_blend(col, p[i], alpha);
+    }
+}
+
+/* Progress bar: paint scanlines 0 .. DISPLAY_BAR_H-1 of the first band.
+ * A step's distance behind the head sets its shade. The tip takes the
+ * head colour and white; the shade fades to the tail colour and the
+ * floor. */
 IRAM_ATTR void render_fx_progress_bar(color_t *dst, int start_scan,
                                       int num_scans)
 {
-    if (start_scan != 0 || !s_bar.show) return;
-    /* x0 is where the gradient starts; the moving segment may begin
-     * off the left edge, so painting starts at max(x0, 0). */
-    int x0 = 0, x1 = s_bar.drawn;
-    if (s_bar.moving) {
-        x0 = s_bar.head - BAR_SWEEP;
-        x1 = s_bar.head < DISPLAY_WIDTH ? s_bar.head : DISPLAY_WIDTH;
-    }
-    if (x1 <= 0 || x1 <= x0) return;
+    if (start_scan != 0 || !s_bar.show || !s_bar.m.lit || !s_bar.fade) return;
+    const int head = s_bar.m.x >> 8, trail = s_bar.m.trail;
+    const int floor = s_bar.moving ? 0 : BAR_FLOOR;
+    int x0 = s_bar.moving ? head - trail : 0;
+    const int x1 = head < DISPLAY_WIDTH ? head : DISPLAY_WIDTH;
+    if (x0 < 0) x0 = 0;
+    if (x1 <= x0) return;
     const int rows = num_scans < DISPLAY_BAR_H ? num_scans : DISPLAY_BAR_H;
-    int32_t c[3] = { s_bar.c0[0], s_bar.c0[1], s_bar.c0[2] };
     for (int x = x0; x < x1; x += BAR_STEP) {
-        const color_t col = (color_t)(((c[0] >> 8) << 11)
-                                    | ((c[1] >> 8) << 5) | (c[2] >> 8));
-        c[0] += s_bar.dc[0]; c[1] += s_bar.dc[1]; c[2] += s_bar.dc[2];
-        const int a = x > 0 ? x : 0;
         const int b = x + BAR_STEP < x1 ? x + BAR_STEP : x1;
-        for (int r = 0; r < rows; r++) {
-            color_t *p = dst + r * DISPLAY_WIDTH;
-            for (int i = a; i < b; i++) p[i] = col;
+        const int dist = head - b;
+        const int gd = s_bar.gx - b;
+        if (floor && dist >= trail && (gd < 0 || gd >= BAR_GLINT_TRAIL)) {
+            if (s_bar.floor_lv >= BAR_DARK)
+                bar_fill(dst, rows, x, b, s_bar.floor);   /* most of a fill */
+            continue;
         }
+        int level = (bar_level(dist, trail, s_bar.inv, floor) * s_bar.fade) >> 8;
+        int white = (bar_hot(dist, s_bar.hot) * s_bar.fade) >> 8;
+        if (s_bar.gx >= 0) {
+            const int gl = bar_level(gd, BAR_GLINT_TRAIL, BAR_GLINT_INV, 0);
+            if (gl > level) level = gl;
+            white += (gl * BAR_GLINT_WHITE) >> 8;
+        }
+        if (level < BAR_DARK) continue;
+        const int hue = dist >= trail ? 0 : 256 - ((dist * s_bar.inv) >> 16);
+        if (s_bar.moving)
+            bar_mix(dst, rows, x, b, bar_rgb(s_bar.c0, s_bar.c1, hue, 256, white),
+                    (level + 4) >> 3);
+        else
+            bar_fill(dst, rows, x, b,
+                     bar_rgb(s_bar.c0, s_bar.c1, hue, level, white));
     }
 }
 

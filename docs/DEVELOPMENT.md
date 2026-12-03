@@ -137,7 +137,11 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   toast, dismissal until the record changes, the width cap and easing,
   and the cursor dodge with its 2 s return
 - **`pbar`** — what the progress bar shows for a status record: tone,
-  fill, the moving segment; and the prefix the status page shows
+  fill, the moving comet, the head's heat and the glint; and the prefix
+  the status page shows
+- **`bar`** — the progress bar's motion and shading in the render ISR:
+  the eased sweep, the springs that never pass the target, the hand-off
+  from a sweep to a percent, the trail and the glint
 - **`notif`** — the shell's policy for notifications from the remote
   (text cleanup, repeat merging, rate limits, history ring, card state)
 - **`esp_hid`** — the HID report-map parser (descriptor bytes straight

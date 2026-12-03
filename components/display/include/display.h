@@ -143,16 +143,19 @@ void display_get_text_size(int *cols, int *rows);
 /** Trigger the visual bell (a speakerless BEL). Safe from any task. */
 void display_bell(void);
 
-/** The progress bar: a gradient line along the top edge of the panel.
- *  The render ISR draws it over the first text row. The caller chooses
- *  the look; the ISR eases the drawn width towards @p width. See
- *  docs/program-status.md. */
+/** The progress bar: a comet along the top edge of the panel. It has a
+ *  bright head and a fading trail over a dim filled part. The render ISR
+ *  draws it over the first text row and springs the head to @p width.
+ *  See docs/program-status.md. */
 #define DISPLAY_BAR_H 3              /* px */
 typedef struct {
     bool     show;
-    bool     moving;                 /* no percent: a segment sweeps across */
+    bool     moving;                 /* no percent: the comet sweeps across */
     uint16_t width;                  /* px, 0..DISPLAY_WIDTH                */
-    color_t  from, to;               /* gradient ends, left to right        */
+    color_t  from, to;               /* tail colour, head colour            */
+    uint8_t  hot;                    /* white in the head, 0..255           */
+    bool     glint;                  /* a glint runs up the bar now and then */
+    bool     finish;                 /* at rest, fade out                   */
 } display_bar_t;
 
 /** Set the bar from one task (the shell); the ISR picks it up at the

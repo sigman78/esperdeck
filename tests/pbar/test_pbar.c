@@ -96,6 +96,43 @@ void test_done_runs_full(void)
     TEST_ASSERT_EQUAL_INT(1000, v.permille);
 }
 
+void test_head_heat_and_glint_by_state(void)
+{
+    pbar_view_t v = view_of("state=working:progress=40");
+    TEST_ASSERT_GREATER_THAN_UINT8(200, v.hot);
+    TEST_ASSERT_TRUE(v.glint);
+    pstatus_init(&S);
+    v = view_of("state=working");                       /* the comet */
+    TEST_ASSERT_GREATER_THAN_UINT8(200, v.hot);
+    TEST_ASSERT_FALSE(v.glint);
+    pstatus_init(&S);
+    view_of_progress("4;1;30");
+    v = view_of_progress("4;4");                        /* paused: still */
+    TEST_ASSERT_EQUAL_UINT8(0, v.hot);
+    TEST_ASSERT_FALSE(v.glint);
+    pstatus_init(&S);
+    v = view_of("state=blocked");
+    TEST_ASSERT_TRUE(v.hot > 0 && v.hot < 200);
+    TEST_ASSERT_FALSE(v.glint);
+    pstatus_init(&S);
+    v = view_of("state=error");
+    TEST_ASSERT_TRUE(v.hot > 0 && v.hot < 200);
+    TEST_ASSERT_FALSE(v.glint);
+    pstatus_init(&S);
+    v = view_of("state=done");
+    TEST_ASSERT_FALSE(v.glint);
+    TEST_ASSERT_TRUE(v.finish);
+}
+
+void test_only_done_fades_out(void)
+{
+    TEST_ASSERT_FALSE(view_of("state=working:progress=40").finish);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=blocked").finish);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=error").finish);
+}
+
 void test_tone_names(void)
 {
     TEST_ASSERT_EQUAL_STRING("run", pbar_tone_name(PBAR_RUN));
@@ -142,6 +179,8 @@ int main(void)
     RUN_TEST(test_blocked_is_still_and_waits);
     RUN_TEST(test_error_keeps_percent_or_fills);
     RUN_TEST(test_done_runs_full);
+    RUN_TEST(test_head_heat_and_glint_by_state);
+    RUN_TEST(test_only_done_fades_out);
     RUN_TEST(test_tone_names);
     return UNITY_END();
 }

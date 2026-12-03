@@ -223,6 +223,8 @@ extern const nav_screen_t menu_screen;
 void menu_open(uint64_t now);
 /** Open the config hub directly from HOME (no session behind it). */
 void menu_open_config(uint64_t now);
+/** Open Setup's Status page; Back returns to the caller. */
+void menu_open_status(uint64_t now);
 /** Switch to menu screen @p sc (menu_screen_t), resetting selection/arm. */
 void menu_goto(int sc);
 /** Post an action-feedback line under the menu tiles (0 ms = sticky). */

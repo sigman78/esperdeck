@@ -131,33 +131,69 @@ Four parts, from least to most screen:
 
 ### 1. The progress bar
 
-A gradient line 2 or 3 px tall along the top edge of the panel. It
-shows while the most urgent record has a percent, or is working
+A comet 3 px tall along the top edge of the panel: a bright head with a
+fading trail. It shows while the most urgent record has a percent, or is working
 without one.
 
 | Record | Bar |
 |---|---|
-| `working`, percent | Filled to the percent |
-| `working`, no percent | A moving segment |
-| paused (from 9;4) | Filled to the percent, dimmed, still |
-| `blocked` | Filled to the percent, attention tone, still |
-| `error` | Filled to the percent, alert tone |
-| `done` | Runs to full |
+| `working`, percent | Filled to the percent, white-hot head, a glint now and then |
+| `working`, no percent | The comet sweeps across, again and again |
+| paused (from 9;4) | Filled to the percent, dimmed, no head |
+| `blocked` | Filled to the percent, attention tone, warm head |
+| `error` | Filled to the percent, alert tone, warm head |
+| `done` | Zips to full with a white-hot head, rests 0.3 s, then fades out over 0.7 s |
 
 A record with no percent fills the full width, except a working one,
 which moves. In OSC 7501 only `working` and `blocked` carry a percent;
 an `error` mapped from 9;4 keeps the last one. A result (`done`,
 `error`) keeps the bar for 4 s, then the bar shows the next record that
 still has something to show: an old error does not hide live work.
+A done bar has faded out by then. The island keeps its DONE for as long
+as Result says. A record that takes the bar after a faded one starts
+from the left.
 
-The bar is 3 px tall. Its gradient runs from the dim to the full tone
-of one accent over the drawn part, so the leading edge is the brightest.
+The look, in the order the eye reads it:
+
+- **Head.** The full tone of one accent, mixed towards white over its
+  last 12 px. How much white says how alive the record is: most while
+  work runs or has just finished, less while it waits or failed, none
+  while paused.
+- **Trail.** Behind the head the brightness falls off as the square of
+  the distance, and the colour slides from the full to the dim tone.
+  The trail is 96 px at rest and stretches with speed, up to 480 px, as
+  a streak does.
+- **Floor.** Past the trail, the filled part stays at about a quarter
+  of the dim tone, so the width still reads as the percent at 90%.
+  The comet with no percent has no floor: its tail fades to nothing.
+- **Glint.** While a percent bar is running and its head is at rest, a
+  pale glint runs up the fill every 2.8 s, so a long job that reports
+  rarely still looks alive.
+
 The tones are the kit's accent pairs: teal while working, ochre when the
-program needs you, terracotta for an error, sage when done. The drawn
-width eases towards the reported one, so a 1% step (8 px) slides rather
-than jumps. The bar covers the top pixels of terminal row 0 and nothing
-else, and only while the session is in front: any page on top of it,
-the saver and the lock pad included, hides it.
+program needs you, terracotta for an error, sage when done.
+
+The motion eases in and out everywhere:
+
+- **A new percent.** The head follows it through two critically damped
+  springs in a row. From rest it starts slow, zips through the middle
+  and lands softly: a jump across the panel peaks at about 2,800 px/s
+  after 0.17 s, is within a few pixels by 0.75 s and at rest by 1.05 s. A percent that moves while
+  the head is still on the way bends the motion instead of restarting
+  it, so a job reporting every 100 ms does not stutter. It never passes
+  the target, also when the percent goes down.
+- **No percent.** The comet starts off the left edge and runs, on a
+  smootherstep curve, until its tail has left the right edge: 1.5 s.
+  Then 0.35 s dark, and again.
+- **A percent arrives mid-sweep.** A head short of the new fill springs
+  on with its speed. A head past it is dropped, and the fill grows from
+  the left.
+
+Times are in milliseconds of the panel's frame, so the deck at 39 Hz
+and the simulator at 60 Hz move alike. The bar covers the top pixels of
+terminal row 0 and nothing else, and only while the session is in
+front: any page on top of it, the saver and the lock pad included,
+hides it.
 
 ### 2. The island
 
@@ -269,7 +305,8 @@ rows need, up to the full line less a cell each side.
   odd half row ends the panel in upper half blocks. The rows draw once
   the height is nearly there.
 - **Touch.** A tap or a long press on its rows opens the status page.
-- **Setting.** Peek, On or Off, on the status page beside Result.
+- **Setting.** Peek, On or Off, on the status page and as Tree peek on
+  Setup's Status page.
 
 ### 4. The status page
 
@@ -278,8 +315,12 @@ in-session menu, because everything must work from the keyboard too.
 It shows:
 
 - the active record tree, with progress;
-- the presentation controls below, applied at once;
+- one row of controls below: the Bar and Peek switches, and
+  **Settings**, which opens Setup's Status page;
 - a way to clear records that are done or failed.
+
+The page has no status row, so the tree takes that row too. The row of
+controls fits at every font.
 
 It shows no history; records that ended are gone.
 
@@ -313,16 +354,16 @@ It shows no history; records that ended are gone.
 
 ## Presentation controls
 
-On the status page, and in Setup under the `[status]` section of
-`settings.ini`:
+On Setup's Status page (Setup, System, Status), stored in the
+`[status]` section of `settings.ini`:
 
 | Control | Choices | Default | `settings.ini` |
 |---|---|---|---|
 | Progress bar | On / Off | On | `bar` = 1 or 0 |
-| Status line ("Top line" on the page) | Off / Working / Always | Working | `line` = 0, 1, 2 |
+| Top line | Off / Working / Always | Working | `line` = 0, 1, 2 |
 | Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
 | Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
-| Tree peek ("Peek" on the page) | On / Off | On | `peek` = 1 or 0 |
+| Tree peek | On / Off | On | `peek` = 1 or 0 |
 
 - **Stay.** For a blocked record, as long as it is blocked. For a
   result, until it is seen: a key press in the session once it is
@@ -338,8 +379,11 @@ With Result at Stay, an error outranks live work until a key press, so
 the bar shows the error and not the job still running beside it. Brief
 is the default for that reason.
 
-The status page carries all five. Progress bar is also on Setup,
-System.
+Setup's Status page is not on the Setup hub: the hub has room for 8
+tiles at the 12x24 font. System reaches it through a **Status** row,
+and the status page through **Settings**. Back returns to where it was
+opened. The status page keeps the two switches used most: Progress bar
+("Bar") and Tree peek ("Peek").
 
 ## Trust
 
@@ -361,7 +405,8 @@ also where the deck's own toasts appear. So:
 4. **A flood costs little.**
    - The island redraws only when its visible content changes.
    - The tree peek is rate-limited.
-   - The bar redraws only on a whole-pixel width change.
+   - The bar's target changes only on a whole-pixel width change; the
+     ISR animates it, so a flood of percents costs the shell nothing.
    - The store keeps its record cap and drops the least recently
      updated record.
 
@@ -397,10 +442,15 @@ outline from the ISR. It is left out until it proves to be a problem.
   "Reset terminal" and a new session both empty it.
 - **Bar.** A new pass in the ISR band renderer, the same shape as the
   visual bell's tag in `render_fx_pass.c`. At the frame tick it latches
-  the target width, tone and mode, then fills scanlines 0 to 2 in
-  bands that cover them. Gradient colours come from a short table or
-  are computed per pixel; an 800-entry table costs DRAM for no gain.
-  The new ISR code joins `tools/check_iram.py`'s patterns.
+  the target width, tone and mode, steps the motion, then fills
+  scanlines 0 to 2 in bands that cover them. Built as: the motion and
+  shading in `components/display/bar_comet.h`, integer only and with no
+  tables (the ISR runs through flash writes), host suite `bar`; the
+  pass shades 4 px steps over the head and trail and fills the floor
+  with one colour. A percent bar is opaque. The comet with no percent
+  blends over the row below, in 32 levels, so its fading tail does not
+  cut a dark notch into a coloured row 0. Its functions join `tools/check_iram.py`'s
+  patterns.
 - **Island, peek and page.** Overlay cells drawn with kit parts and the
   style palette ([overlay-style.md](overlay-style.md)). Sketched first
   as `mo-*` frames in uimock, then built in C to match.
@@ -414,7 +464,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 |---|---|---|
 | 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
 | 7501 assembly buffer | PSRAM | 4 KB |
-| Bar state, latched per frame | DRAM | about 70 bytes |
+| Bar state, latched per frame | DRAM | 115 bytes |
 | Status page: one page of record copies, only while it is open | PSRAM | about 12.5 KB |
 | Tree peek: 5 record copies, taken at the first tree change with Peek on | PSRAM | about 2 KB |
 
@@ -441,12 +491,15 @@ Each stage is one pull request and leaves the deck usable.
    once with tools that already send OSC 9;4.
 
    Built as: `display_bar_set()` with the ISR pass in
-   `render_fx_pass.c`; the policy in `pbar.c` (host suite `pbar`); the
+   `render_fx_pass.c` (the comet look and motion came after, on
+   2026-12-03, in `bar_comet.h`); the policy in `pbar.c` (host suite
+   `pbar`); the
    shell glue in `app_progress.c`, which polls the store when its
    generation moves and every 0.5 s while records exist; `Progress bar`
    on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
    1). System is now at the menu's eight-item cap, so the later
-   presentation controls live on the status page.
+   presentation controls first lived on the status page. On
+   2026-12-03 they moved to Setup's Status page; see stage 5.
 3. **The status page and the top swipe**, with the presentation
    controls. Moved ahead of the island on 2026-12-02: it needs only the
    store, and the controls need a home.
@@ -483,6 +536,14 @@ Each stage is one pull request and leaves the deck usable.
    its rows, a refresh keeps them up: a wider target snaps in whole
    cells. Peek sits beside
    Result on the status page (`[status] peek`).
+
+   After stage 5, on the user's ask, the status page lost its form of
+   controls. It keeps one row (Bar, Peek, Settings) and no status row.
+   The five settings live on Setup's Status page (`MS_STATUS`), off
+   the hub. System's Progress bar switch gave way to a **Status** row,
+   a new item kind `MENU_LINK`: a caption-grid row whose control opens
+   another section, so arrow keys reach it like any other row. Gate
+   frame `mo-section-status`.
 
 ## Other documents
 
