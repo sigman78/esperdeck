@@ -226,7 +226,10 @@ static void put(pstatus_t *s, const pstatus_record_t *next)
 
     pstatus_record_t *r = lookup(s, next->id, strlen(next->id));
     const bool changed = !r || !same_content(r, next);
-    if (!r) r = slot_for(s, next->id, strlen(next->id));
+    if (!r) {
+        r = slot_for(s, next->id, strlen(next->id));
+        s->tree++;
+    }
     *r = *next;
     r->order = ++s->order;
     r->since = 0;
@@ -249,7 +252,10 @@ static void clear_ids(pstatus_t *s, span_t id)
     root[id.n] = '\0';
     for (int i = s->count - 1; i >= 0; i--)
         if (!id.set || in_subtree(s->rec[i].id, root, id.n)) drop_at(s, i);
-    if (s->count != before) bump(s);
+    if (s->count != before) {
+        bump(s);
+        s->tree++;
+    }
 }
 
 void pstatus_init(pstatus_t *s)
@@ -390,6 +396,7 @@ void pstatus_progress(pstatus_t *s, const char *text, size_t len)
         if (root) {
             drop_at(s, (int)(root - s->rec));
             bump(s);
+            s->tree++;
         }
         return;
     }
@@ -425,8 +432,10 @@ static void drop_states(pstatus_t *s, uint32_t mask, uint64_t now,
 
 void pstatus_prompt(pstatus_t *s)
 {
+    const int before = s->count;
     drop_states(s, 1u << PSTATUS_WORKING | 1u << PSTATUS_BLOCKED
                    | 1u << PSTATUS_IDLE, 0, false);
+    if (s->count != before) s->tree++;
 }
 
 void pstatus_seen(pstatus_t *s, uint64_t now)
@@ -437,6 +446,14 @@ void pstatus_seen(pstatus_t *s, uint64_t now)
 void pstatus_clear_results(pstatus_t *s)
 {
     drop_states(s, 1u << PSTATUS_DONE | 1u << PSTATUS_ERROR, 0, false);
+}
+
+void pstatus_drop(pstatus_t *s, const char *id)
+{
+    const pstatus_record_t *r = lookup(s, id, strlen(id));
+    if (!r) return;
+    drop_at(s, (int)(r - s->rec));
+    bump(s);
 }
 
 void pstatus_tick(pstatus_t *s, uint64_t now)
@@ -462,6 +479,7 @@ void pstatus_tick(pstatus_t *s, uint64_t now)
 /* Readers */
 
 uint32_t pstatus_gen(const pstatus_t *s) { return s->gen; }
+uint32_t pstatus_tree_gen(const pstatus_t *s) { return s->tree; }
 
 const pstatus_record_t *pstatus_top(const pstatus_t *s, int *more)
 {
@@ -525,6 +543,16 @@ int pstatus_tree(const pstatus_t *s, uint8_t *order)
         order[j] = (uint8_t)i;
     }
     return s->count;
+}
+
+int pstatus_window(const pstatus_t *s, const uint8_t *order, int n, int max)
+{
+    int latest = 0;
+    for (int i = 1; i < n; i++)
+        if (s->rec[order[i]].order > s->rec[order[latest]].order) latest = i;
+    int first = latest - max / 2;
+    if (first > n - max) first = n - max;
+    return first < 0 ? 0 : first;
 }
 
 int pstatus_depth(const char *id)

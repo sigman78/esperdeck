@@ -2267,7 +2267,7 @@ static void draw_status(lab_st_t which)
     lab_status_t all[24];
     const int count = lab_status_recs(which, all);
     ui_slate_t pg = ui_slate_page();
-    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 6);
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 9);
     ui_cut_bottom(&pg.body, 1);
     const ui_rect_t rail = ui_cut_right(&pg.body, 1);
     ui_cut_right(&pg.body, 1);
@@ -2304,13 +2304,18 @@ static void draw_status(lab_st_t which)
     }
 
     static const char *const SHOW[] = { "Stay", "Brief", "Silent" };
+    static const char *const LINE[] = { "Off", "Working", "Always" };
     const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
-                                          ui_caption_w("Bar"));
+                                          ui_caption_w("Peek"));
+    const int wide = ctl.x + ctl.w - g.x1;
     int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
     ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, SHOW, 3, 0, 0);
     ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 8, true, 0);
-    y = ui_form_row(ctl, &g, 1, "Result", NULL);
+    y = ui_form_row(ctl, &g, 1, "Result", "Peek");
     ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 9, true, 0);
+    y = ui_form_row(ctl, &g, 2, "Top line", NULL);
+    ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 12, LINE, 3, 1, 0);
     mo_bar(pg.status, "A change applies at once.", "PgUp PgDn page  Esc back",
            NULL);
 }
@@ -2319,6 +2324,93 @@ static void scr_status(void)       { draw_status(LAB_ST_SHORT); }
 static void scr_status_calm(void)  { draw_status(LAB_ST_CALM); }
 static void scr_status_long(void)  { draw_status(LAB_ST_LONG); }
 static void scr_status_empty(void) { draw_status(LAB_ST_NONE); }
+
+/* The island over the session, as sketches-mo.js moIslandScreen draws
+ * it. A frame names a record, a slot and a form. The forms: unfolded to
+ * the full line, compact (state and app, up to half the screen), or
+ * folding. w8 is a width in eighths while the spring runs; 0 is rest. */
+typedef enum { LAB_IS_RUN, LAB_IS_ALLOW, LAB_IS_DONE, LAB_IS_SPIN, LAB_IS_FAIL } lab_is_t;
+typedef enum { LAB_AT_CENTRE, LAB_AT_RIGHT, LAB_AT_LEFT } lab_at_t;
+typedef enum { LAB_WIDE, LAB_COMPACT, LAB_FOLD } lab_form_t;
+
+static const ui_island_t LAB_ISLANDS[] = {
+    [LAB_IS_RUN]   = { UI_MARK_RUN, 40, "rsync", "photos/2026 " UI_S_RIGHT " nas", 0 },
+    [LAB_IS_ALLOW] = { UI_MARK_ALLOW, -1, "claude-code", "Run `make flash`?", 2 },
+    [LAB_IS_DONE]  = { UI_MARK_DONE, -1, "terraform", "", 0 },
+    [LAB_IS_SPIN]  = { UI_MARK_SPIN, -1, "cargo",
+                       "build --release --target xtensa-esp32s3-espidf --features full", 1 },
+    [LAB_IS_FAIL]  = { UI_MARK_FAIL, -1, "make", "link failed: 3 undefined symbols", 0 },
+};
+
+static void draw_island_as(lab_is_t which, lab_at_t at, lab_form_t form,
+                           int w8, bool card)
+{
+    ui_island_t s = LAB_ISLANDS[which];
+    if (form != LAB_WIDE) s.text = NULL;
+    const int cols = ui_cols(), cap = form == LAB_WIDE ? cols - 2 : cols >> 1;
+    int w = ui_island_w(&s);
+    if (w > cap) w = cap;
+    const int x = at == LAB_AT_RIGHT ? cols - 1 - w : at == LAB_AT_LEFT ? 0
+                                                    : (cols - w) >> 1;
+    const int c8 = x * 8 + w * 4;
+    if (w8 && form == LAB_FOLD)
+        ui_island_at((c8 - (w8 >> 1) + 4) & ~7, 0, w8, &s, lab_frame, true);
+    else if (w8)
+        ui_island_at(c8 - (w8 >> 1), 0, w8, &s, lab_frame, false);
+    else
+        ui_island(x, 0, w, &s, lab_frame, true);
+    if (card) lab_card(1, "homelab", "Build", "finished, 3 warnings", 0);
+}
+
+static void draw_island(lab_is_t which, lab_at_t at, int w8, bool card)
+{
+    draw_island_as(which, at, LAB_WIDE, w8, card);
+}
+
+static void scr_island(void)       { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 0, false); }
+static void scr_island_compact(void) { draw_island_as(LAB_IS_RUN, LAB_AT_CENTRE, LAB_COMPACT, 0, false); }
+static void scr_island_fold(void)  { draw_island_as(LAB_IS_RUN, LAB_AT_CENTRE, LAB_FOLD, 230, false); }
+static void scr_island_allow(void) { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, false); }
+static void scr_island_done(void)  { draw_island(LAB_IS_DONE, LAB_AT_CENTRE, 0, false); }
+static void scr_island_spin(void)  { draw_island(LAB_IS_SPIN, LAB_AT_CENTRE, 0, false); }
+static void scr_island_fail(void)  { draw_island(LAB_IS_FAIL, LAB_AT_CENTRE, 0, false); }
+static void scr_island_right(void) { draw_island_as(LAB_IS_ALLOW, LAB_AT_RIGHT, LAB_COMPACT, 0, false); }
+static void scr_island_left(void)  { draw_island_as(LAB_IS_ALLOW, LAB_AT_LEFT, LAB_COMPACT, 0, false); }
+static void scr_island_grow(void)  { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 75, false); }
+static void scr_island_seed(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 21, false); }
+static void scr_island_card(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, true); }
+
+/* The tree peek, as sketches-mo.js moPeekScreen draws it. The island
+ * takes the first row's record and the rows' width. run lists the last
+ * three records, else the first five. h2 is a height in half rows while
+ * it springs open; 0 means at rest. */
+static void draw_peek(bool run, int h2)
+{
+    const int first = run ? 5 : 0, n = run ? (int)NELEM(MO_STATUS_LIST) - 5 : 5;
+    ui_prog_t rows[8];
+    int need = 0;
+    for (int i = 0; i < n; i++) {
+        const lab_status_t *e = &MO_STATUS_LIST[first + i];
+        rows[i] = (ui_prog_t){ .mark = e->mark, .depth = e->depth,
+                               .progress = e->progress, .app = e->app,
+                               .title = e->title, .msg = e->msg };
+        const int w = ui_prog_w(&rows[i]);
+        if (w > need) need = w;
+    }
+    const lab_status_t *t = &MO_STATUS_LIST[first];
+    const ui_island_t s = { t->mark, t->progress, t->app,
+                            t->title[0] ? t->title : t->msg,
+                            (int)NELEM(MO_STATUS_LIST) - 1 };
+    if (ui_island_w(&s) > need) need = ui_island_w(&s);
+    const int cols = ui_cols(), w = need < cols - 2 ? need : cols - 2;
+    const int x = (cols - w) >> 1;
+    ui_island(x, 0, w, &s, lab_frame, true);
+    ui_peek_at(x * 8, 1, w * 8, h2 ? h2 : n * 2, rows, n, lab_frame, !h2);
+}
+
+static void scr_peek(void)      { draw_peek(false, 0); }
+static void scr_peek_run(void)  { draw_peek(true, 0); }
+static void scr_peek_open(void) { draw_peek(false, 5); }
 
 static const lab_screen_t MO_SCREENS[] = {
     { "mo-parts",       scr_parts,       .slate = true },
@@ -2438,6 +2530,21 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_BTN },
     { "mo-menu-empty",  scr_menu_empty,  .slate = true, .term = true },
     { "mo-menu-long",   scr_menu_long,   .slate = true, .term = true },
+    { "mo-island",       scr_island,       .slate = true, .term = true },
+    { "mo-island-allow", scr_island_allow, .slate = true, .term = true },
+    { "mo-island-done",  scr_island_done,  .slate = true, .term = true },
+    { "mo-island-spin",  scr_island_spin,  .slate = true, .term = true },
+    { "mo-island-fail",  scr_island_fail,  .slate = true, .term = true },
+    { "mo-island-compact", scr_island_compact, .slate = true, .term = true },
+    { "mo-island-fold",  scr_island_fold,  .slate = true, .term = true },
+    { "mo-island-right", scr_island_right, .slate = true, .term = true },
+    { "mo-island-left",  scr_island_left,  .slate = true, .term = true },
+    { "mo-island-grow",  scr_island_grow,  .slate = true, .term = true },
+    { "mo-island-seed",  scr_island_seed,  .slate = true, .term = true },
+    { "mo-island-card",  scr_island_card,  .slate = true, .term = true },
+    { "mo-peek",         scr_peek,         .slate = true, .term = true },
+    { "mo-peek-run",     scr_peek_run,     .slate = true, .term = true },
+    { "mo-peek-open",    scr_peek_open,    .slate = true, .term = true },
     { "mo-status",      scr_status,      .slate = true },
     { "mo-status-calm", scr_status_calm, .slate = true },
     { "mo-status-long", scr_status_long, .slate = true },

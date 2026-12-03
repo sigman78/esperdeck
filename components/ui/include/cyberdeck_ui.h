@@ -128,6 +128,9 @@ void ui_printf(int col, int row, uint8_t style, const char *fmt, ...);
 
 /** Fill a rectangle with spaces (opaque background). */
 void ui_fill(int col, int row, int w, int h, uint8_t style);
+/* Re-colour cells in @p style and the pen, keeping each glyph and its
+ * bold face. An empty cell becomes a space. */
+void ui_tint(int col, int row, int w, int h, uint8_t style);
 
 /** Chip: optional caps around a " text " bar in the current pen.
  *  @p style adds to the bar (UI_BOLD, or UI_FOCUS to replace it).

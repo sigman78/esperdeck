@@ -56,6 +56,8 @@ const storage_kv_field_t app_status_fields[] = {
     { "bar",    offsetof(app_status_cfg_t, bar),    STORAGE_KV_BOOL, 0, 0, 0 },
     { "wait",   offsetof(app_status_cfg_t, wait),   STORAGE_KV_U8, 0, 0, APP_SHOW_N - 1 },
     { "result", offsetof(app_status_cfg_t, result), STORAGE_KV_U8, 0, 0, APP_SHOW_N - 1 },
+    { "line",   offsetof(app_status_cfg_t, line),   STORAGE_KV_U8, 0, 0, 2 },
+    { "peek",   offsetof(app_status_cfg_t, peek),   STORAGE_KV_BOOL, 0, 0, 0 },
     { NULL, 0, 0, 0, 0, 0 },
 };
 
@@ -322,20 +324,37 @@ bool app_settings_bar_on(void)
     return c.bar;
 }
 
+void app_settings_peek_toggle(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    c.peek = !c.peek;
+    progress_cfg_set(&c);
+    s_dirty |= DIRTY_STATUS;
+}
+
+bool app_settings_peek_on(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    return c.peek;
+}
+
 int app_settings_status_get(app_status_pick_t p)
 {
     app_status_cfg_t c;
     progress_cfg_get(&c);
-    return p == APP_STATUS_WAIT ? c.wait : c.result;
+    return p == APP_STATUS_WAIT ? c.wait : p == APP_STATUS_RESULT ? c.result : c.line;
 }
 
 void app_settings_status_set(app_status_pick_t p, int show)
 {
-    if (show < 0 || show >= APP_SHOW_N) return;
+    if (show < 0 || show > 2) return;
     app_status_cfg_t c;
     progress_cfg_get(&c);
     if (p == APP_STATUS_WAIT) c.wait = (uint8_t)show;
-    else c.result = (uint8_t)show;
+    else if (p == APP_STATUS_RESULT) c.result = (uint8_t)show;
+    else c.line = (uint8_t)show;
     progress_cfg_set(&c);
     s_dirty |= DIRTY_STATUS;
 }

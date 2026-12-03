@@ -9,6 +9,7 @@
 #include "app_settings.h"
 #include "app_widgets.h"
 #include "esp_heap_caps.h"
+#include "island.h"
 #include "pbar.h"
 #include "ssh_client.h"
 #include "vterm.h"
@@ -20,9 +21,10 @@ _Static_assert((int)PBAR_MARK_RUN == (int)UI_MARK_RUN
                "pbar_mark_t follows ui_mark_t");
 
 enum {
-    ID_CLEAR = 1, ID_PREV, ID_NEXT, ID_BAR,
+    ID_CLEAR = 1, ID_PREV, ID_NEXT, ID_BAR, ID_PEEK,
     ID_WAIT = 10,                      /* + APP_SHOW_*                  */
     ID_RESULT = 20,
+    ID_LINE = 30,                      /* + island_mode_t               */
 };
 
 /* Rows the page can hold at the smallest font, and the age clock step. */
@@ -37,6 +39,7 @@ static struct {
 } s_st;
 
 static const char *const SHOW[APP_SHOW_N] = { "Stay", "Brief", "Silent" };
+static const char *const LINE[ISLAND_MODE_N] = { "Off", "Working", "Always" };
 
 void status_open(uint64_t now)
 {
@@ -87,20 +90,25 @@ static void spage_tick(uint64_t now)
 static void spage_controls(ui_rect_t ctl)
 {
     const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
-                                          ui_caption_w("Bar"));
+                                          ui_caption_w("Peek"));
+    const int wide = ctl.x + ctl.w - g.x1;
     int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
     ui_chips(ui_rect(g.x1, y, g.a, 3), ID_WAIT, SHOW, APP_SHOW_N,
              app_settings_status_get(APP_STATUS_WAIT), 0);
     ui_switch(ui_rect(g.x2, y, g.b, 3), ID_BAR, app_settings_bar_on(), 0);
-    y = ui_form_row(ctl, &g, 1, "Result", NULL);
+    y = ui_form_row(ctl, &g, 1, "Result", "Peek");
     ui_chips(ui_rect(g.x1, y, g.a, 3), ID_RESULT, SHOW, APP_SHOW_N,
              app_settings_status_get(APP_STATUS_RESULT), 0);
+    ui_switch(ui_rect(g.x2, y, g.b, 3), ID_PEEK, app_settings_peek_on(), 0);
+    y = ui_form_row(ctl, &g, 2, "Top line", NULL);
+    ui_chips(ui_rect(g.x1, y, wide, 3), ID_LINE, LINE, ISLAND_MODE_N,
+             app_settings_status_get(APP_STATUS_LINE), 0);
 }
 
 static void spage_render(uint64_t now)
 {
     ui_slate_t pg = ui_slate_page();
-    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 6);
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 9);
     ui_cut_bottom(&pg.body, 1);
     const ui_rect_t rail = ui_cut_right(&pg.body, 1);
     ui_cut_right(&pg.body, 1);
@@ -184,10 +192,14 @@ static void spage_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
         toast(now, "Cleared");
     } else if (a.id == ID_BAR) {
         app_settings_bar_toggle();
+    } else if (a.id == ID_PEEK) {
+        app_settings_peek_toggle();
     } else if (a.id >= ID_WAIT && a.id < ID_WAIT + APP_SHOW_N) {
         app_settings_status_set(APP_STATUS_WAIT, a.id - ID_WAIT);
     } else if (a.id >= ID_RESULT && a.id < ID_RESULT + APP_SHOW_N) {
         app_settings_status_set(APP_STATUS_RESULT, a.id - ID_RESULT);
+    } else if (a.id >= ID_LINE && a.id < ID_LINE + ISLAND_MODE_N) {
+        app_settings_status_set(APP_STATUS_LINE, a.id - ID_LINE);
     }
 }
 

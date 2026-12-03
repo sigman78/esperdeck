@@ -187,28 +187,89 @@ line:
 - **Several records.** The island shows the most urgent: blocked, then
   error, then working, then done, then idle. A tie goes to the most
   recently updated. A count such as `+2` shows how many more exist.
-- **Width.** It grows to fit, up to a cap (start: half the screen),
-  one cell per frame.
-- **Touch.** A tap dismisses. A record that is done or failed counts as
-  seen and goes. Any other record keeps its place on the status page,
-  and the island stays hidden until that record's state, kind or text
-  changes. A long press opens the status page (long press is the deck's
-  "alternative" gesture everywhere). The island offers no action for
-  the program: the deck cannot answer for it.
+- **Two sizes.** At rest the island is **compact**: the prefix and the
+  app, up to half the screen. **News** unfolds it to fit the title or
+  message too, up to the full line less a cell each side. News is a
+  new record, or a new state, kind or text; a percent alone is not.
+  - It folds back to compact after 4 s, or at the next key press.
+  - A record that needs attention (`blocked`, or `error`) stays
+    unfolded until a key press or a tap.
+  - While the cursor is on the top row, the island stays compact so it
+    can step aside. It unfolds again when the cursor leaves, if the
+    news still holds it.
+- **Motion.** A spring drives the width and the position, after the
+  iOS Dynamic Island:
+  - A new island opens from a 2-cell pill about its centre. It settles
+    in about 0.3 s, a cell or so past its width first on a wide
+    island.
+  - The shape leads: the mark and the label draw as soon as they fit,
+    and the text once the width is within half a cell of its target.
+  - Unfolding, folding and a move aside run on the same spring. The
+    island slides rather than jumps. While it folds, it shows the
+    compact text.
+  - Shutting (a tap, the toast, Off) is a stiffer spring without
+    overshoot.
+  - While it moves, the edges step in eighths of a cell: the right
+    edge as a left block in eighths, the left edge as a half block.
+    With its text up it moves in whole cells and never draws narrower
+    than the text.
+  - While the spring runs, the shell ticks every 16 ms instead of
+    every 50 ms (`cyberdeck_app_wait_ms`).
+- **Touch.** The island takes taps 2 cells to each side, and on the row
+  below while no peek or card is there: a finger is wider than a cell.
+  - A tap on the island once it has folded unfolds it for 4 s. With 2
+    records or more (and Peek on) the tree peek opens with it, whatever
+    the 5 s limit or the cursor.
+  - A tap on the unfolded island dismisses. That includes news shown
+    compact because the cursor is on the top row. A record that is done or
+    failed counts as seen and goes. Any other record keeps its place on
+    the status page, and the island stays hidden until that record's
+    state, kind or text changes.
+  - A long press opens the status page (long press is the deck's
+    "alternative" gesture everywhere).
+  - The island offers no action for the program: the deck cannot answer
+    for it.
 - **Moving aside.** When the cursor enters a cell the island covers,
   the island moves to the next free slot in this order: top centre,
   top right, top left. It stays there at least 2 s before trying top
-  centre again, so it does not bounce while you type. The bar stays at
-  the top edge whatever the island does.
+  centre again, so it does not bounce while you type. With no free
+  slot it hides. The bar stays at the top edge whatever the island
+  does.
+- **Around it.** The deck's toast holds the top row: the island hides
+  while one shows. A notification card starts on the row under the
+  island. A page over the terminal hides the island.
 
 ### 3. The tree peek
 
-When a record is added or removed, a compact panel unfolds down from
-the island. It shows up to 5 rows of the record tree, indented by
-depth, each with its prefix and progress. It folds back after about
-3 s. It unfolds at most once every 5 s, and a change made while it is
-open just refreshes it. The panel moves in whole rows, one per frame;
-overlay cells cannot move by pixels.
+When the remote adds or removes records, a panel unfolds down from the
+island. The island and the panel read as one shape, as wide as the
+rows need, up to the full line less a cell each side.
+
+- **Rows.** Up to 5 rows of the record tree, as on the status page:
+  indented by depth, the deck's prefix, the remote's text, and the
+  percent as the row's background fill. The age is left out. With more
+  than 5 records, the rows show the part of the tree around the record
+  updated last. A tree change picks that part; while the peek is open,
+  a percent or a new state refreshes the same rows, so they hold still.
+- **What opens it.** A new id, a `clear`, a prompt mark, or the end of
+  OSC 9;4: changes the remote makes to the tree. The deck's own drops
+  (a tap, Clear finished, a result seen or aged out, the cap) do not
+  open it. A percent or a new state on a record already there does
+  not open it either; that is the island's news.
+- **Timing.** It folds back after 3 s, or at the next key press. It
+  opens at most once every 5 s. A change made while it is open only
+  refreshes its rows. A change made during the 5 s wait opens it when
+  the wait ends.
+- **When it stays shut.** It needs the island on screen and at least 2
+  records. It does not open while a notification card is up, or while
+  the cursor is on the top row or in a cell the panel would cover; that
+  change is dropped, not kept for later. It folds if the cursor moves
+  into it.
+- **Motion.** Its height runs on the island's spring, in half rows: an
+  odd half row ends the panel in upper half blocks. The rows draw once
+  the height is nearly there.
+- **Touch.** A tap or a long press on its rows opens the status page.
+- **Setting.** Peek, On or Off, on the status page beside Result.
 
 ### 4. The status page
 
@@ -227,9 +288,13 @@ It shows no history; records that ended are gone.
   segment at a time, so `deploy-old` comes after the whole `deploy/`
   subtree, not inside it. A row is indented by depth. It starts with
   the deck's prefix in the state colour, then the remote's app (in the
-  label hue), title (bold) and message, cut to fit. At the right is an
-  8-cell bar with the percent while the record runs with one, else the
-  record's age. Rows are text, not touch targets.
+  label hue), title (bold) and message, cut to fit. At the right is the
+  percent while the record runs with one, else the record's age. Rows
+  are text, not touch targets.
+- **Progress fill.** A running record with a percent fills its own row
+  from the left edge, that share of the row wide, in the cyan well.
+  A paused record fills in the neutral well. Text over the fill takes
+  the fill's ink. A row is about 60 cells, so one cell is under 2 %.
 - **Header.** "N records", a **Clear finished** button while a result
   exists, and a pager when the tree runs past one page. The count
   gives way to the pager. PgUp and PgDn turn the page.
@@ -254,10 +319,10 @@ On the status page, and in Setup under the `[status]` section of
 | Control | Choices | Default | `settings.ini` |
 |---|---|---|---|
 | Progress bar | On / Off | On | `bar` = 1 or 0 |
-| Status line | Off / While working / Always | While working | with stage 4 |
+| Status line ("Top line" on the page) | Off / Working / Always | Working | `line` = 0, 1, 2 |
 | Needs you (`blocked`) | Stay / Brief / Silent | Stay | `wait` = 0, 1, 2 |
 | Result (`done`, `error`) | Stay / Brief / Silent | Brief | `result` = 0, 1, 2 |
-| Tree peek | On / Off | On | with stage 5 |
+| Tree peek ("Peek" on the page) | On / Off | On | `peek` = 1 or 0 |
 
 - **Stay.** For a blocked record, as long as it is blocked. For a
   result, until it is seen: a key press in the session once it is
@@ -265,14 +330,16 @@ On the status page, and in Setup under the `[status]` section of
 - **Brief.** A result 4 s; a blocked record 10 s.
 - **Silent.** The record stays on the status page and draws nothing
   over the terminal.
+- **Working.** The island shows any record but an idle one. **Always**
+  shows idle records too. **Off** never shows it. Needs you and Result
+  hold the island exactly as they hold the bar.
 
 With Result at Stay, an error outranks live work until a key press, so
 the bar shows the error and not the job still running beside it. Brief
 is the default for that reason.
 
-The status page carries Needs you, Result and Progress bar. Progress
-bar is also on Setup, System. A control appears only once it has an
-effect, so Status line and Tree peek arrive with their stages.
+The status page carries all five. Progress bar is also on Setup,
+System.
 
 ## Trust
 
@@ -349,6 +416,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 | 7501 assembly buffer | PSRAM | 4 KB |
 | Bar state, latched per frame | DRAM | about 70 bytes |
 | Status page: one page of record copies, only while it is open | PSRAM | about 12.5 KB |
+| Tree peek: 5 record copies, taken at the first tree change with Peek on | PSRAM | about 2 KB |
 
 The specification lets a terminal shorten `msg`. The deck keeps less
 than it receives.
@@ -391,7 +459,30 @@ Each stage is one pull request and leaves the deck usable.
    touch driver, mirrored in the simulator.
 4. **The island.** Status line, prefix vocabulary, held and brief
    states, seen-on-key-or-tap, moving aside. uimock frames first.
+
+   Built as: the kit part `ui_island` and gate frames `mo-island`,
+   `-allow`, `-done`, `-spin`, `-fail`, `-right`, `-left`, `-grow` and
+   `-card`; the pure policy `island.c` (show, slot, width, dismissal)
+   with its host suite; `app_progress.c` drives it and the session
+   chrome draws it; `pstatus_drop` sees a tapped result;
+   `display_cursor_at` feeds the dodge. The spring and the sub-cell
+   edges (`ui_island_at`, gate frames `mo-island-grow` and `-seed`)
+   followed on the user's ask for iOS-like motion. The status page
+   gained the Top line row and the progress fill (`ui_tint`) in place of the 8-cell
+   bar. The island remembers the last 4 dismissed records.
 5. **The tree peek.**
+
+   Built as: the kit part `ui_peek_at` with gate frames `mo-peek`,
+   `-run` and `-open`; `ui_prog_row` takes the panel's styles through
+   the same code. The policy is in `island.c` (open, rate limit, fold,
+   height spring) with host tests, including a flood. The store's
+   `pstatus_tree_gen` moves only on the remote's adds and removes, and
+   `pstatus_window` picks the rows around the latest record.
+   `app_progress.c` copies up to 5 records into a PSRAM buffer, only
+   when the tree changes or while the peek is open. Once the peek shows
+   its rows, a refresh keeps them up: a wider target snaps in whole
+   cells. Peek sits beside
+   Result on the status page (`[status] peek`).
 
 ## Other documents
 
@@ -410,7 +501,7 @@ The owner's answers to the first draft's questions:
 |---|---|
 | Answer `OSC 7501 ; ?`? | Yes, with the fixed string. |
 | Which program drives it first? | None known. A Python script (`tools/status_demo.py`) drives the tests, and the tree is in from stage 1. |
-| What does a tap on the island do? | It dismisses. A long press opens the status page. |
+| What does a tap on the island do? | It dismisses. A long press opens the status page. Amended 2026-12-03: a tap on the folded island unfolds it, with the tree peek. |
 | Status history? | None. |
 | Spoofing defences? | The no-secrets rule, the deck's prefix and the flood limits. Nothing more until a problem is seen. |
 | The deck toast and the bell? | Unchanged for now; maybe re-routed one day. |

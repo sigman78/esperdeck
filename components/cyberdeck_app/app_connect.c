@@ -200,16 +200,21 @@ static ui_rect_t s_card_hit;
 
 static ui_slide_t s_card_slide;
 
+/* What the last chrome pass drew while the island was alone; 0 = redraw. */
+static uint32_t s_chrome_sig;
+
 /* Another screen covered the terminal. A card that went down under it
  * shows no way out. */
 static void card_slide_reset(void)
 {
     s_card_slide = (ui_slide_t){ 0 };
+    s_chrome_sig = 0;
 }
 
-/* Toast, notification card and scrollback indicator share the overlay,
- * so one clear/present pass draws them all. The toast keeps the top row
- * and the card starts under it. */
+/* Toast, island, notification card and scrollback indicator share the
+ * overlay, so one clear/present pass draws them all. The toast or the
+ * island keeps the top row and the card starts under it. An island
+ * alone redraws only when it changes. */
 static void render_session_chrome(uint64_t now)
 {
     const bool toast_on = now < app.toast_until && app.toast[0];
@@ -224,10 +229,15 @@ static void render_session_chrome(uint64_t now)
                           vterm_scroll_len() > 0;
     if (!s_scrollbar_until || now >= s_scrollbar_until) s_scrollbar_until = 0;
 
-    if (!toast_on && !bar_on && !card) {
+    const bool island = !toast_on && progress_island_on();
+    if (!toast_on && !bar_on && !card && !island) {
         if (nav_current() == SCR_SESSION) ui_hide();
+        s_chrome_sig = 0;
         return;
     }
+    const uint32_t sig = toast_on || bar_on || card ? 0 : progress_island_sig();
+    if (sig && sig == s_chrome_sig && ui_visible()) return;
+    s_chrome_sig = sig;
 
     ui_colors(UI_FG, UI_BG);
     ui_clear();
@@ -239,10 +249,11 @@ static void render_session_chrome(uint64_t now)
     if (toast_on)
         ui_toast(ui_rect(0, 0, ui_cols() - 1, 1), app.toast,
                  app.toast_ok ? UI_NOTE_GOOD : UI_NOTE_PLAIN);
+    if (island) progress_island_draw();
     if (card) {
         const conn_profile_t *cp = conn_active();
         const char *host = cp && cp->name[0] ? cp->name : "Connected";
-        const int top = toast_on ? 1 : 0;
+        const int top = toast_on || island ? 1 : 0;
         const ui_card_t c = { .host = host, .title = card->title,
                               .body = card->body, .extra = extra,
                               .accent = prof_accent(host) };
@@ -564,6 +575,22 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
 {
     (void)ch;
     /* Every key goes to SSH except the menu triggers. */
+    const bool touch = ev->type == CYBERDECK_INPUT_TAP ||
+                       ev->type == CYBERDECK_INPUT_LONG_PRESS;
+    const int col = ev->x / font_width(), row = ev->y / font_height();
+    if (touch && progress_peek_hit(col, row)) {     /* the tree: its page */
+        status_open(now);
+        return;
+    }
+    if (touch && progress_island_hit(col, row)) {
+        if (ev->type == CYBERDECK_INPUT_LONG_PRESS) {
+            status_open(now);
+        } else {
+            progress_island_tap(now);
+            render_session_chrome(now);
+        }
+        return;
+    }
     if (ev->type == CYBERDECK_INPUT_LONG_PRESS || k == K_F12) {
         menu_open(now);
         return;
@@ -571,7 +598,6 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     /* A tap on the card takes it down and marks it read. Keys never
      * reach the card: they belong to the remote. */
     if (ev->type == CYBERDECK_INPUT_TAP && !ui_rect_empty(s_card_hit)) {
-        const int col = ev->x / font_width(), row = ev->y / font_height();
         if (col >= s_card_hit.x && col < s_card_hit.x + s_card_hit.w &&
             row >= s_card_hit.y && row < s_card_hit.y + s_card_hit.h) {
             notify_dismiss(true);

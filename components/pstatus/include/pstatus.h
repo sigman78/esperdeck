@@ -60,6 +60,7 @@ typedef struct {
     int      count;
     uint32_t order;        /* last order handed out */
     uint32_t gen;          /* bumps on every visible change */
+    uint32_t tree;         /* bumps when the remote adds or removes records */
     bool     modern;       /* a 7501 report arrived; drop 9;4 until reset */
     bool     stamp;        /* records wait for their first tick */
     uint64_t legacy_at;    /* ms of the last 9;4 report, 0 = none */
@@ -109,6 +110,14 @@ const pstatus_record_t *pstatus_top_fresh(const pstatus_t *s, uint64_t now,
 /** Drop every result (done, error), seen or not. */
 void pstatus_clear_results(pstatus_t *s);
 
+/** Drop the record with id @p id, if there is one: a tap saw it. */
+void pstatus_drop(pstatus_t *s, const char *id);
+
+/** Moves when the remote adds or removes records. That is a new id, a
+ *  clear, a prompt mark or the end of OSC 9;4. The deck's own drops leave
+ *  it alone: seen, Clear finished, a tap, ageing, eviction, a reset. */
+uint32_t pstatus_tree_gen(const pstatus_t *s);
+
 int pstatus_count(const pstatus_t *s);
 const pstatus_record_t *pstatus_at(const pstatus_t *s, int i);
 
@@ -116,6 +125,10 @@ const pstatus_record_t *pstatus_at(const pstatus_t *s, int i);
  *  children, siblings by id. Returns the count. @p order holds
  *  PSTATUS_RECORDS. */
 int pstatus_tree(const pstatus_t *s, uint8_t *order);
+
+/** Where @p max rows of tree order @p order (@p n long) start. They keep
+ *  the record updated last in view, near the middle. */
+int pstatus_window(const pstatus_t *s, const uint8_t *order, int n, int max);
 
 /** Tree depth of an id: 0 for the root record "", else its segments. */
 int pstatus_depth(const char *id);

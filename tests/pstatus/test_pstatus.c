@@ -612,6 +612,62 @@ void test_tree_order_keeps_subtrees_together(void)
         TEST_ASSERT_EQUAL_STRING(want[i], pstatus_at(&S, order[i])->id);
 }
 
+void test_tree_gen_moves_only_on_remote_membership(void)
+{
+    uint32_t t = pstatus_tree_gen(&S);
+    rep("state=working:id=a");
+    TEST_ASSERT_NOT_EQUAL(t, pstatus_tree_gen(&S));       /* a new id */
+    t = pstatus_tree_gen(&S);
+    rep("state=working:id=a:progress=50");
+    rep("state=done:id=a");
+    TEST_ASSERT_EQUAL_UINT32(t, pstatus_tree_gen(&S));    /* same id */
+    rep("state=working:id=b");
+    t = pstatus_tree_gen(&S);
+    pstatus_drop(&S, "a");
+    pstatus_seen(&S, 100000);
+    pstatus_clear_results(&S);
+    TEST_ASSERT_EQUAL_UINT32(t, pstatus_tree_gen(&S));    /* the deck's own */
+    rep("state=clear:id=b");
+    TEST_ASSERT_NOT_EQUAL(t, pstatus_tree_gen(&S));       /* a clear */
+    rep("state=working:id=c");
+    t = pstatus_tree_gen(&S);
+    pstatus_prompt(&S);
+    TEST_ASSERT_NOT_EQUAL(t, pstatus_tree_gen(&S));       /* a prompt mark */
+    t = pstatus_tree_gen(&S);
+    pstatus_prompt(&S);
+    TEST_ASSERT_EQUAL_UINT32(t, pstatus_tree_gen(&S));    /* nothing to drop */
+}
+
+void test_window_keeps_the_latest_record_in_view(void)
+{
+    char buf[48];
+    for (int i = 0; i < 9; i++) {
+        snprintf(buf, sizeof buf, "state=working:id=r%d", i);
+        rep(buf);
+    }
+    uint8_t order[PSTATUS_RECORDS];
+    const int n = pstatus_tree(&S, order);
+    TEST_ASSERT_EQUAL_INT(4, pstatus_window(&S, order, n, 5));   /* r8: last */
+    rep("state=working:id=r4:progress=10");
+    TEST_ASSERT_EQUAL_INT(2, pstatus_window(&S, order, n, 5));   /* centred */
+    rep("state=working:id=r0:progress=10");
+    TEST_ASSERT_EQUAL_INT(0, pstatus_window(&S, order, n, 5));
+    TEST_ASSERT_EQUAL_INT(0, pstatus_window(&S, order, 3, 5));   /* all fit */
+}
+
+void test_drop_removes_one_record(void)
+{
+    rep("state=done:id=a");
+    rep("state=done:id=a/b");
+    const uint32_t g = pstatus_gen(&S);
+    pstatus_drop(&S, "a");
+    TEST_ASSERT_EQUAL_INT(1, pstatus_count(&S));
+    TEST_ASSERT_EQUAL_STRING("a/b", pstatus_at(&S, 0)->id);
+    TEST_ASSERT_NOT_EQUAL(g, pstatus_gen(&S));
+    pstatus_drop(&S, "missing");
+    TEST_ASSERT_EQUAL_INT(1, pstatus_count(&S));
+}
+
 void test_depth_counts_segments(void)
 {
     TEST_ASSERT_EQUAL_INT(0, pstatus_depth(""));
@@ -668,6 +724,9 @@ int main(void)
     RUN_TEST(test_fresh_top_stay_never_ages);
     RUN_TEST(test_clear_results_keeps_live_records);
     RUN_TEST(test_tree_order_keeps_subtrees_together);
+    RUN_TEST(test_tree_gen_moves_only_on_remote_membership);
+    RUN_TEST(test_window_keeps_the_latest_record_in_view);
+    RUN_TEST(test_drop_removes_one_record);
     RUN_TEST(test_depth_counts_segments);
     return UNITY_END();
 }
