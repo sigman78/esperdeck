@@ -131,18 +131,18 @@ Four parts, from least to most screen:
 
 ### 1. The progress bar
 
-A gradient line 2 or 3 px tall along the top edge of the panel. It
-shows while the most urgent record has a percent, or is working
+A comet 3 px tall along the top edge of the panel: a bright head with a
+fading trail. It shows while the most urgent record has a percent, or is working
 without one.
 
 | Record | Bar |
 |---|---|
-| `working`, percent | Filled to the percent |
-| `working`, no percent | A moving segment |
-| paused (from 9;4) | Filled to the percent, dimmed, still |
-| `blocked` | Filled to the percent, attention tone, still |
-| `error` | Filled to the percent, alert tone |
-| `done` | Runs to full |
+| `working`, percent | Filled to the percent, white-hot head, a glint now and then |
+| `working`, no percent | The comet sweeps across, again and again |
+| paused (from 9;4) | Filled to the percent, dimmed, no head |
+| `blocked` | Filled to the percent, attention tone, warm head |
+| `error` | Filled to the percent, alert tone, warm head |
+| `done` | Zips to full, white-hot head |
 
 A record with no percent fills the full width, except a working one,
 which moves. In OSC 7501 only `working` and `blocked` carry a percent;
@@ -150,14 +150,47 @@ an `error` mapped from 9;4 keeps the last one. A result (`done`,
 `error`) keeps the bar for 4 s, then the bar shows the next record that
 still has something to show: an old error does not hide live work.
 
-The bar is 3 px tall. Its gradient runs from the dim to the full tone
-of one accent over the drawn part, so the leading edge is the brightest.
+The look, in the order the eye reads it:
+
+- **Head.** The full tone of one accent, mixed towards white over its
+  last 12 px. How much white says how alive the record is: most while
+  work runs or has just finished, less while it waits or failed, none
+  while paused.
+- **Trail.** Behind the head the brightness falls off as the square of
+  the distance, and the colour slides from the full to the dim tone.
+  The trail is 56 px at rest and stretches with speed, up to 320 px, as
+  a streak does.
+- **Floor.** Past the trail, the filled part stays at about a quarter
+  of the dim tone, so the width still reads as the percent at 90%.
+  The comet with no percent has no floor: its tail fades to nothing.
+- **Glint.** While a percent bar is running and its head is at rest, a
+  pale glint runs up the fill every 2.8 s, so a long job that reports
+  rarely still looks alive.
+
 The tones are the kit's accent pairs: teal while working, ochre when the
-program needs you, terracotta for an error, sage when done. The drawn
-width eases towards the reported one, so a 1% step (8 px) slides rather
-than jumps. The bar covers the top pixels of terminal row 0 and nothing
-else, and only while the session is in front: any page on top of it,
-the saver and the lock pad included, hides it.
+program needs you, terracotta for an error, sage when done.
+
+The motion eases in and out everywhere:
+
+- **A new percent.** The head follows it through two critically damped
+  springs in a row. From rest it starts slow, zips through the middle
+  and lands softly: a jump across the panel peaks at about 3,500 px/s
+  after 0.1 s, is within a few pixels by 0.6 s and at rest by 0.85 s. A percent that moves while
+  the head is still on the way bends the motion instead of restarting
+  it, so a job reporting every 100 ms does not stutter. It never passes
+  the target, also when the percent goes down.
+- **No percent.** The comet starts off the left edge and runs, on a
+  smootherstep curve, until its tail has left the right edge: 1.1 s.
+  Then 0.3 s dark, and again.
+- **A percent arrives mid-sweep.** A head short of the new fill springs
+  on with its speed. A head past it is dropped, and the fill grows from
+  the left.
+
+Times are in milliseconds of the panel's frame, so the deck at 39 Hz
+and the simulator at 60 Hz move alike. The bar covers the top pixels of
+terminal row 0 and nothing else, and only while the session is in
+front: any page on top of it, the saver and the lock pad included,
+hides it.
 
 ### 2. The island
 
@@ -361,7 +394,8 @@ also where the deck's own toasts appear. So:
 4. **A flood costs little.**
    - The island redraws only when its visible content changes.
    - The tree peek is rate-limited.
-   - The bar redraws only on a whole-pixel width change.
+   - The bar's target changes only on a whole-pixel width change; the
+     ISR animates it, so a flood of percents costs the shell nothing.
    - The store keeps its record cap and drops the least recently
      updated record.
 
@@ -397,10 +431,15 @@ outline from the ISR. It is left out until it proves to be a problem.
   "Reset terminal" and a new session both empty it.
 - **Bar.** A new pass in the ISR band renderer, the same shape as the
   visual bell's tag in `render_fx_pass.c`. At the frame tick it latches
-  the target width, tone and mode, then fills scanlines 0 to 2 in
-  bands that cover them. Gradient colours come from a short table or
-  are computed per pixel; an 800-entry table costs DRAM for no gain.
-  The new ISR code joins `tools/check_iram.py`'s patterns.
+  the target width, tone and mode, steps the motion, then fills
+  scanlines 0 to 2 in bands that cover them. Built as: the motion and
+  shading in `components/display/bar_comet.h`, integer only and with no
+  tables (the ISR runs through flash writes), host suite `bar`; the
+  pass shades 4 px steps over the head and trail and fills the floor
+  with one colour. A percent bar is opaque. The comet with no percent
+  blends over the row below, in 32 levels, so its fading tail does not
+  cut a dark notch into a coloured row 0. Its functions join `tools/check_iram.py`'s
+  patterns.
 - **Island, peek and page.** Overlay cells drawn with kit parts and the
   style palette ([overlay-style.md](overlay-style.md)). Sketched first
   as `mo-*` frames in uimock, then built in C to match.
@@ -414,7 +453,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 |---|---|---|
 | 64 records (id, app, title cut to 48 B, msg cut to 160 B, state) | PSRAM | about 26 KB |
 | 7501 assembly buffer | PSRAM | 4 KB |
-| Bar state, latched per frame | DRAM | about 70 bytes |
+| Bar state, latched per frame | DRAM | 115 bytes |
 | Status page: one page of record copies, only while it is open | PSRAM | about 12.5 KB |
 | Tree peek: 5 record copies, taken at the first tree change with Peek on | PSRAM | about 2 KB |
 
@@ -441,7 +480,9 @@ Each stage is one pull request and leaves the deck usable.
    once with tools that already send OSC 9;4.
 
    Built as: `display_bar_set()` with the ISR pass in
-   `render_fx_pass.c`; the policy in `pbar.c` (host suite `pbar`); the
+   `render_fx_pass.c` (the comet look and motion came after, on
+   2026-12-03, in `bar_comet.h`); the policy in `pbar.c` (host suite
+   `pbar`); the
    shell glue in `app_progress.c`, which polls the store when its
    generation moves and every 0.5 s while records exist; `Progress bar`
    on Setup, System (`[status] bar` = 1 or 0 in `settings.ini`, default
