@@ -11,7 +11,9 @@ static uint16_t fill(const pstatus_record_t *r)
 }
 
 /* The head: white-hot while work runs, warm while it waits or ended,
- * none while paused. Only running work with a percent glints. */
+ * none while paused. Only running work short of 100 % glints. 100 %, waiting
+ * and done run to full width and light up into a solid line; done then
+ * fades out. A failure keeps its percent. */
 #define HOT_RUN  220
 #define HOT_REST 140
 
@@ -33,14 +35,16 @@ pbar_view_t pbar_view(const pstatus_record_t *r)
             v.tone = PBAR_RUN;
             v.permille = fill(r);
             v.hot = HOT_RUN;
-            v.glint = true;
+            v.solid = r->progress >= 100;
+            v.glint = !v.solid;
         }
         break;
     case PSTATUS_BLOCKED:
         v.show = true;
         v.tone = PBAR_WAIT;
-        v.permille = fill(r);
+        v.permille = 1000;
         v.hot = HOT_REST;
+        v.solid = true;
         break;
     case PSTATUS_ERROR:
         v.show = true;
@@ -53,6 +57,7 @@ pbar_view_t pbar_view(const pstatus_record_t *r)
         v.tone = PBAR_DONE;
         v.permille = 1000;
         v.hot = HOT_RUN;
+        v.solid = true;
         v.finish = true;
         break;
     default:

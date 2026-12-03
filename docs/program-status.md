@@ -137,15 +137,18 @@ without one.
 
 | Record | Bar |
 |---|---|
-| `working`, percent | Filled to the percent, white-hot head, a glint now and then |
+| `working`, percent | Filled to the percent, white-hot head, a glint now and then. At 100 % it lights up into a solid line |
 | `working`, no percent | The comet sweeps across, again and again |
 | paused (from 9;4) | Filled to the percent, dimmed, no head |
-| `blocked` | Filled to the percent, attention tone, warm head |
+| `blocked` | Runs to full width and lights up into a solid line in the attention tone |
 | `error` | Filled to the percent, alert tone, warm head |
-| `done` | Zips to full with a white-hot head, rests 0.3 s, then fades out over 0.7 s |
+| `done` | Zips to full and lights up into a solid line, rests 0.6 s, then fades out over 0.7 s |
 
 A record with no percent fills the full width, except a working one,
-which moves. In OSC 7501 only `working` and `blocked` carry a percent;
+which moves. An ending (100 %, `blocked`, `done`) runs its head to the
+right edge, then lights up in 0.22 s: the trail and the dim fill rise
+to one solid colour, the tone's head colour. An `error` keeps the
+comet look at its percent, so it shows where the job stopped. In OSC 7501 only `working` and `blocked` carry a percent;
 an `error` mapped from 9;4 keeps the last one. A result (`done`,
 `error`) keeps the bar for 4 s, then the bar shows the next record that
 still has something to show: an old error does not hide live work.
