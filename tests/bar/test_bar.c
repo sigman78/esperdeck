@@ -246,6 +246,23 @@ void test_seek_at_the_sims_frame(void)
     TEST_ASSERT_TRUE(rest > 0 && rest * 16 <= 1200);
 }
 
+/* A finished bar holds, then fades smoothly to nothing. */
+void test_fade_holds_then_falls_to_zero(void)
+{
+    TEST_ASSERT_EQUAL_INT(256, bar_fade(0));
+    TEST_ASSERT_EQUAL_INT(256, bar_fade(BAR_DONE_HOLD));
+    int prev = 256;
+    for (uint32_t ms = BAR_DONE_HOLD; ms <= BAR_DONE_HOLD + BAR_DONE_FADE; ms += DT) {
+        const int f = bar_fade(ms);
+        TEST_ASSERT_LESS_OR_EQUAL_INT(prev, f);
+        TEST_ASSERT_GREATER_OR_EQUAL_INT(0, f);
+        prev = f;
+    }
+    TEST_ASSERT_INT_WITHIN(16, 128, bar_fade(BAR_DONE_HOLD + BAR_DONE_FADE / 2));
+    TEST_ASSERT_EQUAL_INT(0, bar_fade(BAR_DONE_HOLD + BAR_DONE_FADE));
+    TEST_ASSERT_EQUAL_INT(0, bar_fade(60000));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -267,5 +284,6 @@ int main(void)
     RUN_TEST(test_hot_core_and_colour);
     RUN_TEST(test_blend_ends_and_middle);
     RUN_TEST(test_seek_at_the_sims_frame);
+    RUN_TEST(test_fade_holds_then_falls_to_zero);
     return UNITY_END();
 }

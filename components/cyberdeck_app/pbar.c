@@ -53,6 +53,7 @@ pbar_view_t pbar_view(const pstatus_record_t *r)
         v.tone = PBAR_DONE;
         v.permille = 1000;
         v.hot = HOT_RUN;
+        v.finish = true;
         break;
     default:
         break;

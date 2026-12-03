@@ -27,6 +27,8 @@
 #define BAR_HEAD_PX     12      /* the white-hot core */
 #define BAR_FLOOR       72      /* Q8 brightness of the done part */
 #define BAR_DT_MAX      40      /* ms: a stalled frame does not jump */
+#define BAR_DONE_HOLD   300     /* ms a finished bar rests at full */
+#define BAR_DONE_FADE   700     /* ms it then takes to fade out */
 
 /* The head: x in Q8 px, v in Q8 px/s; x1, v1 the spring it follows.
  * clock runs the sweep or the glints, in ms. trail follows the speed.
@@ -150,6 +152,15 @@ static inline IRAM_ATTR int bar_glint(bar_motion_t *m, int head, bool rests, int
     if (m->clock >= BAR_GLINT_MS) return -1;
     const int span = head + BAR_GLINT_TRAIL;
     return (bar_ease((int)(m->clock * 4096u / BAR_GLINT_MS)) * span) >> 12;
+}
+
+/* A finished bar's brightness, Q8, @p ms after it came to rest. */
+static inline IRAM_ATTR int bar_fade(uint32_t ms)
+{
+    if (ms <= BAR_DONE_HOLD) return 256;
+    ms -= BAR_DONE_HOLD;
+    if (ms >= BAR_DONE_FADE) return 0;
+    return 256 - ((bar_ease((int)(ms * 4096u / BAR_DONE_FADE)) * 256) >> 12);
 }
 
 /* Brightness, Q8, @p dist px behind a head with @p trail px of tail and

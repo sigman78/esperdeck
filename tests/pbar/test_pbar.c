@@ -121,6 +121,16 @@ void test_head_heat_and_glint_by_state(void)
     pstatus_init(&S);
     v = view_of("state=done");
     TEST_ASSERT_FALSE(v.glint);
+    TEST_ASSERT_TRUE(v.finish);
+}
+
+void test_only_done_fades_out(void)
+{
+    TEST_ASSERT_FALSE(view_of("state=working:progress=40").finish);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=blocked").finish);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=error").finish);
 }
 
 void test_tone_names(void)
@@ -170,6 +180,7 @@ int main(void)
     RUN_TEST(test_error_keeps_percent_or_fills);
     RUN_TEST(test_done_runs_full);
     RUN_TEST(test_head_heat_and_glint_by_state);
+    RUN_TEST(test_only_done_fades_out);
     RUN_TEST(test_tone_names);
     return UNITY_END();
 }
