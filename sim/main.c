@@ -237,8 +237,9 @@ static void touch_tick(uint64_t now)
  * expect-notes:K,U,M checks the notification history: kept, unread
  * and missed. expect-status:S,P,M checks the most urgent program status
  * record: state (with /kind when blocked has one), percent (-1 = none)
- * and how many more records exist; "none" means no record. session:up opens a session with no transport to the
- * first host; session:drop drops it. Touch
+ * and how many more records exist; "none" means no record. session:up
+ * opens a session with no transport to the first host; session:drop
+ * drops it. Touch
  * steps: tap, hold (long press), press and release. Expectations
  * exit nonzero on mismatch; quit exits 0. Steps fire 450 ms apart
  * (wait:N overrides the gap), starting 2.5 s after boot. Each step
