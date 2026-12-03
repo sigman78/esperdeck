@@ -56,7 +56,7 @@ FUNC_PATTERNS = [
     r"read_symbol16",
     r"smear_glyph",
     r"zero_fill",
-    r"bar_(latch|tick|channels|spread)$",
+    r"bar_(latch|tick|channels|reset|ease|abs|trail_for|spring|seek|handoff|sweep|glint|level|hot|rgb|blend|fill|mix)$",
 ]
 
 # ISR-read data: enforced when present (a forgotten DRAM_ATTR on a table
