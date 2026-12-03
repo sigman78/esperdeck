@@ -542,6 +542,14 @@ static void drive_tick(uint64_t now)
                     step + 14, got);
             exit(3);
         }
+    } else if (!strncmp(step, "expect-peek:", 12)) {
+        char got[16];
+        cyberdeck_app_debug_peek(got, sizeof got);
+        if (strcmp(got, step + 12) != 0) {
+            fprintf(stderr, "drive: expected peek '%s', got '%s'\n",
+                    step + 12, got);
+            exit(3);
+        }
     } else if (!strncmp(step, "expect-bar:", 11)) {
         char got[48];
         cyberdeck_app_debug_bar(got, sizeof got);

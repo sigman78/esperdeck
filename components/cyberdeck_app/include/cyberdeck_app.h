@@ -214,6 +214,8 @@ void cyberdeck_app_debug_notes(char *buf, size_t sz);
 void cyberdeck_app_debug_bar(char *buf, size_t sz);
 /* The island: "off" or "SLOT,WIDTH,wide|compact" (its target). */
 void cyberdeck_app_debug_island(char *buf, size_t sz);
+/* The tree peek: "off" or its target rows. */
+void cyberdeck_app_debug_peek(char *buf, size_t sz);
 /* A session with no transport to the first host, or its drop. */
 void cyberdeck_app_debug_session(bool up, uint64_t now);
 /* Put the saver called @p name up at once. False for an unknown name. */

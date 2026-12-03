@@ -175,6 +175,14 @@ void vterm_status_seen(uint64_t now);
  *  @p total (may be NULL) receives how many exist. */
 int vterm_status_list(int first, pstatus_record_t *out, int max, int *total);
 
+/** Copy up to @p max records in tree order around the one updated last,
+ *  as vterm_status_list() does. @p total receives how many exist, @p
+ *  first the tree position of the first copied. */
+int vterm_status_peek(pstatus_record_t *out, int max, int *total, int *first);
+
+/** pstatus_tree_gen(): moves when the remote adds or removes records. */
+uint32_t vterm_status_tree_gen(void);
+
 /** Count the records: all, the blocked ones, and the results (done,
  *  error). */
 void vterm_status_counts(int *total, int *blocked, int *results);

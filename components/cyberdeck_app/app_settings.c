@@ -57,6 +57,7 @@ const storage_kv_field_t app_status_fields[] = {
     { "wait",   offsetof(app_status_cfg_t, wait),   STORAGE_KV_U8, 0, 0, APP_SHOW_N - 1 },
     { "result", offsetof(app_status_cfg_t, result), STORAGE_KV_U8, 0, 0, APP_SHOW_N - 1 },
     { "line",   offsetof(app_status_cfg_t, line),   STORAGE_KV_U8, 0, 0, 2 },
+    { "peek",   offsetof(app_status_cfg_t, peek),   STORAGE_KV_BOOL, 0, 0, 0 },
     { NULL, 0, 0, 0, 0, 0 },
 };
 
@@ -321,6 +322,22 @@ bool app_settings_bar_on(void)
     app_status_cfg_t c;
     progress_cfg_get(&c);
     return c.bar;
+}
+
+void app_settings_peek_toggle(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    c.peek = !c.peek;
+    progress_cfg_set(&c);
+    s_dirty |= DIRTY_STATUS;
+}
+
+bool app_settings_peek_on(void)
+{
+    app_status_cfg_t c;
+    progress_cfg_get(&c);
+    return c.peek;
 }
 
 int app_settings_status_get(app_status_pick_t p)

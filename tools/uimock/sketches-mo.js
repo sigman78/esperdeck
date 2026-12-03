@@ -1770,27 +1770,30 @@ function moStatusMark(r, frame) {
 // The right end of a row: the percent while it runs, else the age. rw
 // is the right column's width, the same for every row.
 const MO_STATUS_RW = 6;
-function moStatusRight(ui, r, e) {
+function moStatusRight(ui, r, e, look) {
   const x = r.x + r.w - 1 - MO_STATUS_RW;
-  if (e.state === 'working' && e.progress >= 0) {
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), `${e.progress} %`, S.TEXT, S.MUTED, RIGHT);
-  } else {
-    ui.pen(C.DEFAULT);
-    moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), moSpan(e.age), S.TEXT, S.MUTED, RIGHT);
-  }
+  const runs = e.state === 'working' && e.progress >= 0;
+  const s = runs ? `${e.progress} %` : look.age ? moSpan(e.age) : '';
+  ui.pen(C.DEFAULT);
+  moUnits(ui, rect(x, r.y, MO_STATUS_RW, 1), s, look.text, look.muted, RIGHT);
 }
+
+// A row's styles: on the page, or on the panel under the island. The
+// panel's rows leave out the age.
+const MO_ROW_PAGE = { text: S.TEXT, muted: S.MUTED, age: true };
+const MO_ROW_PEEK = { text: S.PANEL, muted: S.PANEL_MUTED, age: false };
+
+const moDepth = (e) => (e.id ? Math.min(e.id.split('/').length, 6) : 0);
 
 // One record, indented by depth. The deck's prefix comes first. Then the
 // remote's text: app in the label hue, title, msg. Text that does not
 // fit ends in an ellipsis. Rows are text, not touch targets.
-function moStatusRow(ui, r, e, frame) {
-  const depth = e.id ? Math.min(e.id.split('/').length, 6) : 0;
+function moStatusRow(ui, r, e, frame, look = MO_ROW_PAGE) {
   const m = moStatusMark(e, frame);
-  let x = r.x + 1 + depth * 2;
+  let x = r.x + 1 + moDepth(e) * 2;
   ui.pen(m.pen);
-  ui.putch(x, r.y, m.cp, S.TEXT | BOLD);
-  ui.text(rect(x + 2, r.y, 5, 1), m.label, S.TEXT | BOLD, LEFT);
+  ui.putch(x, r.y, m.cp, look.text | BOLD);
+  ui.text(rect(x + 2, r.y, 5, 1), m.label, look.text | BOLD, LEFT);
   x += 8;
   let room = r.x + r.w - 2 - MO_STATUS_RW - x;
   const put = (text, pen, style) => {
@@ -1801,12 +1804,19 @@ function moStatusRow(ui, r, e, frame) {
     x += n + 2;
     room -= n + 2;
   };
-  put(e.app, MO_LABEL, S.TEXT);
-  put(e.title, C.DEFAULT, S.TEXT | BOLD);
-  put(e.msg, C.DEFAULT, S.TEXT);
-  moStatusRight(ui, r, e);
+  put(e.app, MO_LABEL, look.text);
+  put(e.title, C.DEFAULT, look.text | BOLD);
+  put(e.msg, C.DEFAULT, look.text);
+  moStatusRight(ui, r, e, look);
   moStatusFill(ui, r, e);
   ui.pen(C.DEFAULT);
+}
+
+// Cells a row needs to show all of record e.
+function moStatusW(e) {
+  const parts = [e.app, e.title, e.msg].filter((t) => t);
+  const text = parts.reduce((n, t) => n + moLen(t), 0) + 2 * Math.max(parts.length - 1, 0);
+  return 11 + moDepth(e) * 2 + MO_STATUS_RW + text;
 }
 
 // Progress is the row's own background: from the left edge, the done
@@ -1821,19 +1831,20 @@ function moStatusFill(ui, r, e) {
 }
 
 // The presentation controls under the tree: a form of three rows. Needs
-// you and Result take Stay / Brief / Silent; the bar is a switch beside
-// Needs you. Top line picks when the island shows.
+// you and Result take Stay / Brief / Silent; the bar and the tree peek
+// are switches beside them. Top line picks when the island shows.
 const MO_SHOW = ['Stay', 'Brief', 'Silent'];
 const MO_LINE = ['Off', 'Working', 'Always'];
 function moStatusControls(ui, st, body) {
-  const g = moFormCols(body, moCapW('Needs you'), moCapW('Bar'));
-  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true, line: 1 });
+  const g = moFormCols(body, moCapW('Needs you'), moCapW('Peek'));
+  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true, line: 1, peek: true });
   const wide = body.x + body.w - g.x1;
   let y = moFormRow(ui, body, g, 0, 'Needs you', 'Bar');
   moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, MO_SHOW, opt.wait, (i) => { opt.wait = i; });
   moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 8, opt.bar, {}, { tap: () => { opt.bar = !opt.bar; } });
-  y = moFormRow(ui, body, g, 1, 'Result');
-  moChips(ui, rect(g.x1, y, wide, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
+  y = moFormRow(ui, body, g, 1, 'Result', 'Peek');
+  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
+  moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 9, opt.peek, {}, { tap: () => { opt.peek = !opt.peek; } });
   y = moFormRow(ui, body, g, 2, 'Top line');
   moChips(ui, rect(g.x1, y, wide, 3), MO_ID.OPT + 12, MO_LINE, opt.line, (i) => { opt.line = i; });
 }
@@ -2000,14 +2011,38 @@ function moIsland(ui, x, y, w, e, more, frame, content = true) {
 // right half block when it is mostly covered; the right edge cell is a
 // left block in eighths. Both are panel ink on the screen.
 const MO_LEFT_EIGHTHS = [0x258F, 0x258E, 0x258D, 0x258C, 0x258B, 0x258A, 0x2589];
-function moIslandAt(ui, x8, y, w8, e, more, frame, content) {
+function moSpan8(x8, w8) {
   const lx = Math.floor(x8 / 8), fl = (8 - (x8 % 8)) % 8;
-  const bx = fl === 0 || fl >= 6 ? lx : lx + 1;
   const rx = Math.floor((x8 + w8) / 8), fr = (x8 + w8) % 8;
+  return { lx, fl, bx: fl === 0 || fl >= 6 ? lx : lx + 1, rx, fr };
+}
+function moSpan8Edges(ui, sp, y) {
   ui.pen(C.DEFAULT);
-  if (fl >= 2 && fl < 6) ui.putch(lx, y, G.RHALF, S.PANEL_EDGE);
-  if (fr > 0) ui.putch(rx, y, MO_LEFT_EIGHTHS[fr - 1], S.PANEL_EDGE);
-  if (rx > bx) moIsland(ui, bx, y, rx - bx, e, more, frame, content);
+  if (sp.fl >= 2 && sp.fl < 6) ui.putch(sp.lx, y, G.RHALF, S.PANEL_EDGE);
+  if (sp.fr > 0) ui.putch(sp.rx, y, MO_LEFT_EIGHTHS[sp.fr - 1], S.PANEL_EDGE);
+}
+function moIslandAt(ui, x8, y, w8, e, more, frame, content) {
+  const sp = moSpan8(x8, w8);
+  moSpan8Edges(ui, sp, y);
+  if (sp.rx > sp.bx) moIsland(ui, sp.bx, y, sp.rx - sp.bx, e, more, frame, content);
+}
+
+// The tree peek under the island: the same span in eighths, from row y
+// down h2 half rows. Whole rows take the panel, with the island's edges.
+// An odd half row ends it in upper half blocks. With content the rows
+// draw as status rows on the panel, without the age.
+function moPeekAt(ui, x8, y, w8, h2, rows, frame, content) {
+  const sp = moSpan8(x8, w8);
+  if (sp.rx <= sp.bx) return;
+  const w = sp.rx - sp.bx;
+  for (let i = 0; i < h2 >> 1; i++) {
+    moSpan8Edges(ui, sp, y + i);
+    ui.fill(rect(sp.bx, y + i, w, 1), ' ', S.PANEL);
+    if (content && i < rows.length)
+      moStatusRow(ui, rect(sp.bx, y + i, w, 1), rows[i], frame, MO_ROW_PEEK);
+  }
+  if (h2 & 1)
+    for (let x = sp.bx; x < sp.rx; x++) ui.putch(x, y + (h2 >> 1), G.HALF_UP, S.PANEL_EDGE);
 }
 
 // Where the island sits: top centre, or aside, right or left.
@@ -2048,6 +2083,21 @@ function moIslandScreen(ui, app) {
     moIsland(ui, x, 0, w, rec, d.more, ui.frameNo);
   }
   if (st.card) moCard(ui, rect(0, 1, ui.cols - 1, ui.rows - 1), MO_CARDS.build, {});
+}
+
+// The session with the tree peek under the island. The island takes the
+// first row's record and the rows' width. st.peek 'run' lists the last
+// three records, else the first five. st.h2 is a height in half rows
+// while it springs open: the rows wait for the shape.
+function moPeekScreen(ui, app) {
+  const st = app.state;
+  const rows = st.peek === 'run' ? MO_STATUS_LIST.slice(5) : MO_STATUS_LIST.slice(0, 5);
+  const rec = rows[0], more = MO_STATUS_LIST.length - 1;
+  ui.term(TERM_LINES, MO_TERM_FG, 0);
+  const need = Math.max(moIslandW(rec, more), ...rows.map(moStatusW));
+  const w = Math.min(need, ui.cols - 2), x = (ui.cols - w) >> 1;
+  moIsland(ui, x, 0, w, rec, more, ui.frameNo);
+  moPeekAt(ui, x * 8, 1, w * 8, st.h2 || rows.length * 2, rows, ui.frameNo, !st.h2);
 }
 
 // Block, box and mark glyphs the look draws with, at this font. Each
@@ -2215,6 +2265,9 @@ export const MO_GATE = [
   { name: 'mo-island-grow', sketch: 'mo-island', state: () => ({ w8: 75 }) },
   { name: 'mo-island-seed', sketch: 'mo-island', state: () => ({ island: 'allow', w8: 21 }) },
   { name: 'mo-island-card', sketch: 'mo-island', state: () => ({ island: 'allow', card: true }) },
+  { name: 'mo-peek', sketch: 'mo-peek' },
+  { name: 'mo-peek-run', sketch: 'mo-peek', state: () => ({ peek: 'run' }) },
+  { name: 'mo-peek-open', sketch: 'mo-peek', state: () => ({ h2: 5 }) },
   { name: 'mo-status', sketch: 'mo-status' },
   { name: 'mo-status-calm', sketch: 'mo-status', state: () => ({ cleared: true }) },
   { name: 'mo-status-long', sketch: 'mo-status', state: () => ({ list: 'long' }) },
@@ -2274,6 +2327,7 @@ export const MO_SKETCHES = [
   { name: 'mo-notes', title: 'Notification history', theme: 'slate', draw: moNotes },
   { name: 'mo-status', title: 'Program status page', theme: 'slate', draw: moStatus },
   { name: 'mo-island', title: 'Status island over the session', theme: 'slate', draw: moIslandScreen },
+  { name: 'mo-peek', title: 'Tree peek under the island', theme: 'slate', draw: moPeekScreen },
   { name: 'mo-glyphs', title: 'Block, box and mark glyphs', theme: 'slate', draw: moGlyphs },
   { name: 'mo-parts', title: 'Parts in every state', theme: 'slate', draw: moParts },
 ];

@@ -239,8 +239,11 @@ cmake --build build-sim
   means no record.
   `expect-bar:off|TONE,PERMILLE|TONE,moving` checks the progress bar the
   shell last set (`run`, `pause`, `wait`, `fail`, `done`).
-  `expect-island:off|SLOT,WIDTH` checks the status island (`centre`,
-  `right`, `left`; width in cells).
+  `expect-island:off|SLOT,WIDTH,wide|compact` checks the status island's
+  target (`centre`, `right`, `left`; width in cells; unfolded or
+  compact).
+  `expect-peek:off|ROWS` checks the tree peek under it (its target
+  rows).
   `session:up` opens a session to the first host with no transport, so
   a script reaches the session screen without a server; `session:drop`
   drops it. A step holds 63 characters at most. `FIXTURE_FILES` in

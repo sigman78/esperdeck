@@ -578,11 +578,15 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     const bool touch = ev->type == CYBERDECK_INPUT_TAP ||
                        ev->type == CYBERDECK_INPUT_LONG_PRESS;
     const int col = ev->x / font_width(), row = ev->y / font_height();
+    if (touch && progress_peek_hit(col, row)) {     /* the tree: its page */
+        status_open(now);
+        return;
+    }
     if (touch && progress_island_hit(col, row)) {
         if (ev->type == CYBERDECK_INPUT_LONG_PRESS) {
             status_open(now);
         } else {
-            progress_island_tap();
+            progress_island_tap(now);
             render_session_chrome(now);
         }
         return;

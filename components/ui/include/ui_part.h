@@ -379,6 +379,9 @@ typedef struct {
  *  a touch target. */
 void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame);
 
+/** Cells a status row needs to show all of @p e. */
+int ui_prog_w(const ui_prog_t *e);
+
 /* The island: the most urgent record, one row at the top. text is the
  * title, else the message; NULL for the compact island. more counts the
  * other records. */
@@ -406,6 +409,14 @@ void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame,
  *  Both edges are panel ink on the screen. */
 void ui_island_at(int x8, int y, int w8, const ui_island_t *s,
                   uint32_t frame, bool content);
+
+/** The tree peek under the island: the same span in eighths, from row
+ *  @p y down @p h2 half rows. Whole rows take the panel, with the
+ *  island's edges. An odd half row ends it in upper half blocks. With
+ *  @p content the @p n rows draw as status rows on the panel, without
+ *  the age. */
+void ui_peek_at(int x8, int y, int w8, int h2, const ui_prog_t *rows, int n,
+                uint32_t frame, bool content);
 
 #define UI_ENTRY_MASK 0x01  /* draw the value as bullets                */
 #define UI_ENTRY_EDIT 0x02   /* lit, with a caret after the value        */

@@ -449,6 +449,27 @@ int vterm_status_list(int first, pstatus_record_t *out, int max, int *total)
     return got;
 }
 
+int vterm_status_peek(pstatus_record_t *out, int max, int *total, int *first)
+{
+    *total = *first = 0;
+    if (!s_status) return 0;
+    uint8_t order[PSTATUS_RECORDS];
+    int got = 0;
+    vt_lock();
+    const int n = pstatus_tree(s_status, order);
+    *first = pstatus_window(s_status, order, n, max);
+    for (int i = *first; i < n && got < max; i++)
+        copy_record(&out[got++], pstatus_at(s_status, order[i]));
+    vt_unlock();
+    *total = n;
+    return got;
+}
+
+uint32_t vterm_status_tree_gen(void)
+{
+    return s_status ? pstatus_tree_gen(s_status) : 0;
+}
+
 void vterm_status_counts(int *total, int *blocked, int *results)
 {
     *total = *blocked = *results = 0;
