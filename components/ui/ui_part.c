@@ -853,23 +853,25 @@ static const struct {
     [UI_MARK_IDLE]  = { 0x25CB, OVERLAY_COL_DEFAULT, "IDLE" },
 };
 
-/* A percent as 8 cells in eighths of a cell. */
-void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
+/* A status row in @p base text and @p muted units: the page's, or the
+ * panel's under the island. */
+static void prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame,
+                     uint8_t base, uint8_t muted)
 {
     const int mark = e->mark < (int)(sizeof MARKS / sizeof MARKS[0]) ? e->mark : UI_MARK_IDLE;
     const int depth = e->depth > 6 ? 6 : e->depth;
     int x = r.x + 1 + depth * 2;
     ui_pen(MARKS[mark].pen);
     ui_putch(x, r.y, mark == UI_MARK_SPIN ? spinner_glyph(frame) : MARKS[mark].cp,
-             UI_TEXT | UI_BOLD);
-    ui_text(ui_rect(x + 2, r.y, 5, 1), MARKS[mark].label, UI_TEXT | UI_BOLD,
+             base | UI_BOLD);
+    ui_text(ui_rect(x + 2, r.y, 5, 1), MARKS[mark].label, base | UI_BOLD,
             UI_LEFT);
     x += 8;
     int room = r.x + r.w - 2 - UI_PROG_RIGHT_W - x;
     const char *const text[3] = { e->app, e->title, e->msg };
     static const uint8_t pen[3] = { OVERLAY_COL_CYAN, OVERLAY_COL_DEFAULT,
                                     OVERLAY_COL_DEFAULT };
-    static const uint8_t style[3] = { UI_TEXT, UI_TEXT | UI_BOLD, UI_TEXT };
+    const uint8_t style[3] = { base, base | UI_BOLD, base };
     for (int i = 0; i < 3 && room > 0; i++) {
         if (!has(text[i])) continue;
         const int len = ui_len(text[i]), n = len < room ? len : room;
@@ -885,17 +887,32 @@ void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
         char pct[8];
         snprintf(pct, sizeof pct, "%d %%", e->progress);
         ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), pct, UI_TEXT, UI_MUTED,
+        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), pct, base, muted,
                  UI_RIGHT);
         const int n = (e->progress * r.w * 2 + 100) / 200;
         ui_pen(mark == UI_MARK_HOLD ? OVERLAY_COL_DEFAULT : OVERLAY_COL_CYAN);
         if (n > 0) ui_tint(r.x, r.y, n, 1, UI_WELL);
     } else {
         ui_pen(OVERLAY_COL_DEFAULT);
-        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), str(e->right), UI_TEXT,
-                 UI_MUTED, UI_RIGHT);
+        ui_units(ui_rect(rx, r.y, UI_PROG_RIGHT_W, 1), str(e->right), base,
+                 muted, UI_RIGHT);
     }
     ui_pen(OVERLAY_COL_DEFAULT);
+}
+
+void ui_prog_row(ui_rect_t r, const ui_prog_t *e, uint32_t frame)
+{
+    prog_row(r, e, frame, UI_TEXT, UI_MUTED);
+}
+
+int ui_prog_w(const ui_prog_t *e)
+{
+    const int depth = e->depth > 6 ? 6 : e->depth;
+    const char *const text[3] = { e->app, e->title, e->msg };
+    int w = 11 + depth * 2 + UI_PROG_RIGHT_W, k = 0;
+    for (int i = 0; i < 3; i++)
+        if (has(text[i])) w += ui_len(text[i]) + (k++ ? 2 : 0);
+    return w;
 }
 
 /* The island's strings: the percent, "app: text", and "+N". */
@@ -998,16 +1015,55 @@ void ui_island(int x, int y, int w, const ui_island_t *s, uint32_t frame,
     ui_pen(OVERLAY_COL_DEFAULT);
 }
 
+/* A span in eighths of a cell: whole cells bx to rx, and the edge cells.
+ * The left edge cell lx draws when the span takes 2 to 5 of its eighths.
+ * The span takes fr eighths of the right edge cell rx. */
+typedef struct {
+    int lx, fl, bx, rx, fr;
+} span8_t;
+
+static span8_t span8(int x8, int w8)
+{
+    span8_t s;
+    s.lx = x8 >> 3;
+    s.fl = (8 - (x8 & 7)) & 7;
+    s.bx = (s.fl == 0 || s.fl >= 6) ? s.lx : s.lx + 1;
+    s.rx = (x8 + w8) >> 3;
+    s.fr = (x8 + w8) & 7;
+    return s;
+}
+
+static void span8_edges(const span8_t *s, int y)
+{
+    ui_pen(OVERLAY_COL_DEFAULT);
+    if (s->fl >= 2 && s->fl < 6) ui_putch(s->lx, y, UI_RHALF, UI_PANEL_EDGE);
+    if (s->fr > 0) ui_putch(s->rx, y, (uint16_t)(0x2590 - s->fr), UI_PANEL_EDGE);
+}
+
 void ui_island_at(int x8, int y, int w8, const ui_island_t *s,
                   uint32_t frame, bool content)
 {
-    const int lx = x8 >> 3, fl = (8 - (x8 & 7)) & 7;
-    const int bx = (fl == 0 || fl >= 6) ? lx : lx + 1;
-    const int rx = (x8 + w8) >> 3, fr = (x8 + w8) & 7;
-    ui_pen(OVERLAY_COL_DEFAULT);
-    if (fl >= 2 && fl < 6) ui_putch(lx, y, UI_RHALF, UI_PANEL_EDGE);
-    if (fr > 0) ui_putch(rx, y, (uint16_t)(0x2590 - fr), UI_PANEL_EDGE);
-    if (rx > bx) ui_island(bx, y, rx - bx, s, frame, content);
+    const span8_t sp = span8(x8, w8);
+    span8_edges(&sp, y);
+    if (sp.rx > sp.bx) ui_island(sp.bx, y, sp.rx - sp.bx, s, frame, content);
+}
+
+void ui_peek_at(int x8, int y, int w8, int h2, const ui_prog_t *rows, int n,
+                uint32_t frame, bool content)
+{
+    const span8_t sp = span8(x8, w8);
+    if (sp.rx <= sp.bx) return;
+    const int w = sp.rx - sp.bx;
+    for (int i = 0; i < h2 / 2; i++) {
+        span8_edges(&sp, y + i);
+        ui_fill(sp.bx, y + i, w, 1, UI_PANEL);
+        if (content && i < n)
+            prog_row(ui_rect(sp.bx, y + i, w, 1), &rows[i], frame, UI_PANEL,
+                     UI_PANEL_MUTED);
+    }
+    if (h2 & 1)
+        for (int x = sp.bx; x < sp.rx; x++)
+            ui_putch(x, y + h2 / 2, UI_HALF_UP, UI_PANEL_EDGE);
 }
 
 void ui_entry(ui_rect_t r, ui_id_t id, const char *label, const char *value,

@@ -2306,13 +2306,14 @@ static void draw_status(lab_st_t which)
     static const char *const SHOW[] = { "Stay", "Brief", "Silent" };
     static const char *const LINE[] = { "Off", "Working", "Always" };
     const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
-                                          ui_caption_w("Bar"));
+                                          ui_caption_w("Peek"));
     const int wide = ctl.x + ctl.w - g.x1;
     int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
     ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, SHOW, 3, 0, 0);
     ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 8, true, 0);
-    y = ui_form_row(ctl, &g, 1, "Result", NULL);
-    ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    y = ui_form_row(ctl, &g, 1, "Result", "Peek");
+    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT + 4, SHOW, 3, 1, 0);
+    ui_switch(ui_rect(g.x2, y, g.b, 3), MO_OPT + 9, true, 0);
     y = ui_form_row(ctl, &g, 2, "Top line", NULL);
     ui_chips(ui_rect(g.x1, y, wide, 3), MO_OPT + 12, LINE, 3, 1, 0);
     mo_bar(pg.status, "A change applies at once.", "PgUp PgDn page  Esc back",
@@ -2378,6 +2379,38 @@ static void scr_island_left(void)  { draw_island_as(LAB_IS_ALLOW, LAB_AT_LEFT, L
 static void scr_island_grow(void)  { draw_island(LAB_IS_RUN, LAB_AT_CENTRE, 75, false); }
 static void scr_island_seed(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 21, false); }
 static void scr_island_card(void)  { draw_island(LAB_IS_ALLOW, LAB_AT_CENTRE, 0, true); }
+
+/* The tree peek, as sketches-mo.js moPeekScreen draws it. The island
+ * takes the first row's record and the rows' width. run lists the last
+ * three records, else the first five. h2 is a height in half rows while
+ * it springs open; 0 means at rest. */
+static void draw_peek(bool run, int h2)
+{
+    const int first = run ? 5 : 0, n = run ? (int)NELEM(MO_STATUS_LIST) - 5 : 5;
+    ui_prog_t rows[8];
+    int need = 0;
+    for (int i = 0; i < n; i++) {
+        const lab_status_t *e = &MO_STATUS_LIST[first + i];
+        rows[i] = (ui_prog_t){ .mark = e->mark, .depth = e->depth,
+                               .progress = e->progress, .app = e->app,
+                               .title = e->title, .msg = e->msg };
+        const int w = ui_prog_w(&rows[i]);
+        if (w > need) need = w;
+    }
+    const lab_status_t *t = &MO_STATUS_LIST[first];
+    const ui_island_t s = { t->mark, t->progress, t->app,
+                            t->title[0] ? t->title : t->msg,
+                            (int)NELEM(MO_STATUS_LIST) - 1 };
+    if (ui_island_w(&s) > need) need = ui_island_w(&s);
+    const int cols = ui_cols(), w = need < cols - 2 ? need : cols - 2;
+    const int x = (cols - w) >> 1;
+    ui_island(x, 0, w, &s, lab_frame, true);
+    ui_peek_at(x * 8, 1, w * 8, h2 ? h2 : n * 2, rows, n, lab_frame, !h2);
+}
+
+static void scr_peek(void)      { draw_peek(false, 0); }
+static void scr_peek_run(void)  { draw_peek(true, 0); }
+static void scr_peek_open(void) { draw_peek(false, 5); }
 
 static const lab_screen_t MO_SCREENS[] = {
     { "mo-parts",       scr_parts,       .slate = true },
@@ -2509,6 +2542,9 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-island-grow",  scr_island_grow,  .slate = true, .term = true },
     { "mo-island-seed",  scr_island_seed,  .slate = true, .term = true },
     { "mo-island-card",  scr_island_card,  .slate = true, .term = true },
+    { "mo-peek",         scr_peek,         .slate = true, .term = true },
+    { "mo-peek-run",     scr_peek_run,     .slate = true, .term = true },
+    { "mo-peek-open",    scr_peek_open,    .slate = true, .term = true },
     { "mo-status",      scr_status,      .slate = true },
     { "mo-status-calm", scr_status_calm, .slate = true },
     { "mo-status-long", scr_status_long, .slate = true },

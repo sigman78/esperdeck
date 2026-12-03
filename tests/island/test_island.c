@@ -4,6 +4,7 @@
 #include "unity.h"
 #include "island.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static pstatus_t S;
@@ -285,6 +286,265 @@ void test_cells_cover_the_drawn_span(void)
     TEST_ASSERT_EQUAL_INT(20, w);
 }
 
+/* The peek: the store's tree generation and record count feed it. */
+static island_in_t peek_in(void)
+{
+    island_in_t in = in_for(pstatus_top(&S, NULL));
+    in.peek_on = true;
+    in.peek_w = 40;
+    return in;
+}
+
+static void sync_tree(island_in_t *in)
+{
+    in->top = pstatus_top(&S, NULL);
+    in->tree = pstatus_tree_gen(&S);
+    in->peek_n = pstatus_count(&S);
+}
+
+/* Run @p ms of ticks, feeding the store; returns how often it opened. */
+static int run_peek(island_in_t *in, int ms)
+{
+    int opened = 0;
+    bool was = I.peek;
+    for (int t = 0; t < ms; t += 16) {
+        T += 16;
+        sync_tree(in);
+        in->now = T;
+        island_step(&I, in);
+        if (I.peek && !was) opened++;
+        was = I.peek;
+    }
+    return opened;
+}
+
+void test_peek_opens_on_a_new_record_and_folds_after_3s(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    TEST_ASSERT_FALSE(I.peek);                  /* one record: no peek */
+    rep("state=working:id=b");
+    TEST_ASSERT_EQUAL_INT(1, run_peek(&in, 600));
+    TEST_ASSERT_TRUE(I.peek);
+    TEST_ASSERT_EQUAL_INT(2, I.rows);
+    TEST_ASSERT_EQUAL_INT(4, I.h2);             /* settled: two rows */
+    TEST_ASSERT_TRUE(I.peek_content);
+    TEST_ASSERT_EQUAL_INT(40, I.tw);            /* as wide as its rows */
+    run_peek(&in, 2600);
+    TEST_ASSERT_FALSE(I.peek);
+    run_peek(&in, 600);
+    TEST_ASSERT_EQUAL_INT(0, I.h2);
+    TEST_ASSERT_TRUE(I.show);                   /* the island stays */
+}
+
+void test_peek_height_springs_with_half_rows(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    rep("state=working:id=c");
+    bool half = false;
+    for (int t = 0; t < 400; t += 16) {
+        run_peek(&in, 16);
+        if (I.h2 & 1) half = true;
+        if (I.h2 < 6) TEST_ASSERT_FALSE(I.peek_content);
+    }
+    TEST_ASSERT_TRUE(half);
+    TEST_ASSERT_EQUAL_INT(6, I.h2);
+    TEST_ASSERT_FALSE(I.moving);
+}
+
+void test_peek_refresh_does_not_extend_it(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    run_peek(&in, 2000);
+    rep("state=working:id=c");                  /* while it is open */
+    run_peek(&in, 1100);
+    TEST_ASSERT_FALSE(I.peek);
+    TEST_ASSERT_FALSE(I.peek_due);
+}
+
+void test_peek_rate_limit_holds_a_flood(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    char buf[48];
+    int opened = 0;
+    const uint64_t t0 = T;
+    for (int i = 0; i < 200; i++) {             /* a change each tick or so */
+        snprintf(buf, sizeof buf, "state=working:id=f%d", i % 7);
+        rep(buf);
+        if (i % 7 == 6) rep("state=clear:id=f3");
+        opened += run_peek(&in, 100);
+    }
+    const int most = (int)((T - t0) / ISLAND_PEEK_EVERY) + 1;
+    TEST_ASSERT_LESS_OR_EQUAL_INT(most, opened);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(most - 1, opened);
+}
+
+void test_peek_waits_out_the_rate_limit(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    run_peek(&in, 3500);                        /* opened, folded */
+    TEST_ASSERT_FALSE(I.peek);
+    rep("state=working:id=c");
+    run_peek(&in, 500);
+    TEST_ASSERT_FALSE(I.peek);                  /* 4 s since it opened */
+    TEST_ASSERT_TRUE(I.peek_due);
+    TEST_ASSERT_EQUAL_INT(1, run_peek(&in, 1200));
+}
+
+void test_peek_ignores_the_decks_own_drops(void)
+{
+    rep("state=working:id=a");
+    rep("state=done:id=b");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    run_peek(&in, 6000);
+    TEST_ASSERT_FALSE(I.peek);
+    pstatus_drop(&S, "b");                      /* a tap saw it */
+    TEST_ASSERT_EQUAL_INT(0, run_peek(&in, 600));
+}
+
+void test_key_folds_the_peek(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    run_peek(&in, 600);
+    TEST_ASSERT_TRUE(I.peek);
+    island_key(&I);
+    run_peek(&in, 600);
+    TEST_ASSERT_FALSE(I.peek);
+    TEST_ASSERT_EQUAL_INT(0, I.h2);
+}
+
+void test_cursor_under_the_island_blocks_the_peek(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    in.cursor = true;
+    in.cur_y = 2;                               /* a peek of 2 rows */
+    in.cur_x = 40;
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    TEST_ASSERT_EQUAL_INT(0, run_peek(&in, 600));
+    TEST_ASSERT_FALSE(I.peek_due);              /* not kept for later */
+    in.cur_x = 2;                               /* beside it: fine */
+    rep("state=working:id=c");
+    TEST_ASSERT_EQUAL_INT(1, run_peek(&in, 600));
+    in.cur_x = 40;                              /* the cursor moves in */
+    run_peek(&in, 600);
+    TEST_ASSERT_FALSE(I.peek);
+}
+
+void test_card_or_setting_blocks_the_peek(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    in.card = true;
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    TEST_ASSERT_EQUAL_INT(0, run_peek(&in, 600));
+    in.card = false;
+    in.peek_on = false;
+    rep("state=working:id=c");
+    TEST_ASSERT_EQUAL_INT(0, run_peek(&in, 600));
+}
+
+void test_hide_forgets_changes_made_off_the_session(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    island_hide(&I, pstatus_tree_gen(&S));
+    TEST_ASSERT_FALSE(I.show);
+    TEST_ASSERT_EQUAL_INT(0, run_peek(&in, 600));
+    TEST_ASSERT_TRUE(I.show);
+}
+
+void test_peek_refresh_keeps_its_rows_drawn(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    run_peek(&in, 600);
+    TEST_ASSERT_TRUE(I.peek_content);
+    in.peek_w = 50;                             /* a longer row */
+    rep("state=working:id=c");                  /* and a third */
+    for (int t = 0; t < 600; t += 16) {
+        run_peek(&in, 16);
+        TEST_ASSERT_TRUE(I.content);
+        TEST_ASSERT_TRUE(I.peek_content);
+        TEST_ASSERT_GREATER_OR_EQUAL_INT(50 * 8, I.w8);
+    }
+    TEST_ASSERT_EQUAL_INT(6, I.h2);
+}
+
+void test_peek_cells_cover_its_rows(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    int x, w, h;
+    run_peek(&in, 600);
+    TEST_ASSERT_FALSE(island_peek_cells(&I, &x, &w, &h));
+    rep("state=working:id=b");
+    rep("state=working:id=c");
+    run_peek(&in, 600);
+    TEST_ASSERT_TRUE(island_peek_cells(&I, &x, &w, &h));
+    TEST_ASSERT_EQUAL_INT(3, h);
+    TEST_ASSERT_EQUAL_INT(40, w);
+    TEST_ASSERT_EQUAL_INT(20, x);
+}
+
+void test_tap_on_compact_unfolds_with_the_peek(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 600);
+    rep("state=working:id=b");
+    run_peek(&in, 4500);                        /* peeked, folded, compact */
+    TEST_ASSERT_FALSE(I.peek);
+    TEST_ASSERT_FALSE(I.wide);
+    in.cursor = true;                           /* under the panel */
+    in.cur_y = 2;
+    in.cur_x = 40;
+    island_unfold(&I, T, true);                 /* inside the 5 s limit */
+    run_peek(&in, 600);
+    TEST_ASSERT_TRUE(I.peek);
+    TEST_ASSERT_TRUE(I.wide);
+    TEST_ASSERT_TRUE(I.peek_content);
+    run_peek(&in, 3600);
+    TEST_ASSERT_FALSE(I.peek);
+    TEST_ASSERT_FALSE(I.wide);
+}
+
+void test_tap_on_compact_with_one_record_unfolds_it(void)
+{
+    rep("state=working:id=a");
+    island_in_t in = peek_in();
+    run_peek(&in, 4500);
+    TEST_ASSERT_FALSE(I.wide);
+    island_unfold(&I, T, false);
+    run_peek(&in, 600);
+    TEST_ASSERT_TRUE(I.wide);
+    TEST_ASSERT_FALSE(I.peek);
+    run_peek(&in, 3600);
+    TEST_ASSERT_FALSE(I.wide);
+}
+
 void test_slot_names(void)
 {
     TEST_ASSERT_EQUAL_STRING("centre", island_slot_name(ISLAND_CENTRE));
@@ -313,6 +573,20 @@ int main(void)
     RUN_TEST(test_cursor_on_other_rows_is_ignored);
     RUN_TEST(test_aside_holds_centre_for_2s);
     RUN_TEST(test_cells_cover_the_drawn_span);
+    RUN_TEST(test_peek_opens_on_a_new_record_and_folds_after_3s);
+    RUN_TEST(test_peek_height_springs_with_half_rows);
+    RUN_TEST(test_peek_refresh_does_not_extend_it);
+    RUN_TEST(test_peek_rate_limit_holds_a_flood);
+    RUN_TEST(test_peek_waits_out_the_rate_limit);
+    RUN_TEST(test_peek_ignores_the_decks_own_drops);
+    RUN_TEST(test_key_folds_the_peek);
+    RUN_TEST(test_cursor_under_the_island_blocks_the_peek);
+    RUN_TEST(test_card_or_setting_blocks_the_peek);
+    RUN_TEST(test_hide_forgets_changes_made_off_the_session);
+    RUN_TEST(test_peek_refresh_keeps_its_rows_drawn);
+    RUN_TEST(test_peek_cells_cover_its_rows);
+    RUN_TEST(test_tap_on_compact_unfolds_with_the_peek);
+    RUN_TEST(test_tap_on_compact_with_one_record_unfolds_it);
     RUN_TEST(test_slot_names);
     return UNITY_END();
 }

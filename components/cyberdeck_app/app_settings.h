@@ -40,9 +40,13 @@ extern const storage_kv_field_t app_notify_fields[];
 /* [status] — program status display. bar: the progress bar along the
  * top edge. wait and result: how long a blocked record and a result
  * keep the bar and the island, an app_show_t. line: the island, an
- * island_mode_t. */
+ * island_mode_t. peek: the tree peek under the island. */
 typedef enum { APP_SHOW_STAY, APP_SHOW_BRIEF, APP_SHOW_SILENT, APP_SHOW_N } app_show_t;
-typedef struct { bool bar; uint8_t wait; uint8_t result; uint8_t line; } app_status_cfg_t;
+typedef struct {
+    bool    bar;
+    uint8_t wait, result, line;
+    bool    peek;
+} app_status_cfg_t;
 extern const char app_status_section[];
 extern const storage_kv_field_t app_status_fields[];
 
@@ -107,6 +111,10 @@ void        app_settings_notify_set(app_notify_tunable_t t, int idx);
 /* The progress bar switch: flips [status] bar. */
 void        app_settings_bar_toggle(void);
 bool        app_settings_bar_on(void);
+
+/* The tree peek switch: flips [status] peek. */
+void        app_settings_peek_toggle(void);
+bool        app_settings_peek_on(void);
 
 /* The status page's picks: Needs you and Result take an app_show_t,
  * Status line an island_mode_t. */

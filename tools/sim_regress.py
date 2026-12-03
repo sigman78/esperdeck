@@ -1023,6 +1023,71 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|session:up|wait:3500"
         "|feed:\\e]7501;state=idle:app=shell\\a|wait:300"
         "|expect-text:IDLE|quit",
+    # The tree peek: a second record unfolds it under the island, and it
+    # folds after 3 s. An older settings.ini without peek= keeps it On.
+    "peek-open":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|expect-peek:off"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:300"
+        "|expect-peek:2|expect-text:rsync|expect-text:make"
+        "|wait:3000|expect-peek:off|quit",
+    # A key press folds it; a tap on its rows opens the status page.
+    "peek-key":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:300"
+        "|expect-peek:2|type:x|wait:300|expect-peek:off|quit",
+    "peek-tap":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:300"
+        "|expect-peek:2|tap:400,36|wait:300|expect-stack:session,status|quit",
+    # The cursor where the rows would go: no peek, and none later.
+    "peek-cursor":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[3;51H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:300"
+        "|expect-peek:off|feed:\\e[10;1H|wait:300|expect-peek:off|quit",
+    "peek-off":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:300"
+        "|expect-peek:off|quit",
+    # More than 5 records: the rows around the latest, c to g. A percent
+    # on a takes the island, but the rows hold still: b stays out.
+    "peek-window":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[12;1H"
+        "|feed:\\e]7501;state=working:id=a:app=ja\\a"
+        "|feed:\\e]7501;state=working:id=b:app=jb\\a"
+        "|feed:\\e]7501;state=working:id=c:app=jc\\a"
+        "|feed:\\e]7501;state=working:id=d:app=jd\\a"
+        "|feed:\\e]7501;state=working:id=e:app=je\\a"
+        "|feed:\\e]7501;state=working:id=f:app=jf\\a"
+        "|feed:\\e]7501;state=working:id=g:app=jg\\a"
+        "|wait:300|expect-peek:5|expect-no-text:jb"
+        "|feed:\\e]7501;state=working:id=a:app=ja:progress=50\\a"
+        "|wait:100|expect-no-text:jb|expect-text:jg|expect-text:jc|quit",
+    # A tap on the folded pill unfolds it, with the peek over a tree. The
+    # row below it counts as the pill. One record only unfolds.
+    "peek-tap-folded":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync\\a|wait:300"
+        "|feed:\\e]7501;state=working:id=b:app=make\\a|wait:5000"
+        "|expect-peek:off|expect-island:centre,18,compact"
+        "|tap:400,22|wait:300|expect-peek:2|quit",
+    "island-tap-folded":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|feed:\\e[10;1H"
+        "|feed:\\e]7501;state=working:id=a:app=rsync:msg=c3luYw==\\a"
+        "|wait:4500|expect-island:centre,15,compact"
+        "|tap:400,10|wait:300|expect-island:centre,21,wide"
+        "|expect-status:working,-1,0|quit",
+    # Peek Off picked on the page: saved.
+    "peek-pick":
+        "key:esc|wait:400|expect:home|session:up|wait:3500|key:f12|wait:300"
+        "|key:enter|wait:300|expect-stack:session,menu,status"
+        "|key:down|key:right|key:right|key:right|key:enter|wait:300"
+        "|key:esc|wait:300|key:esc|wait:300|expect-stack:session|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).
@@ -1110,6 +1175,8 @@ FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
 FIXTURE_FILES["status-old-ini"] = {"settings.ini": "[status]\nbar=1\n"}
 FIXTURE_FILES["island-off"] = {"settings.ini": "[status]\nline=0\n"}
 FIXTURE_FILES["island-always"] = {"settings.ini": "[status]\nline=2\n"}
+FIXTURE_FILES["peek-open"] = {"settings.ini": "[status]\nbar=1\n"}
+FIXTURE_FILES["peek-off"] = {"settings.ini": "[status]\npeek=0\n"}
 FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
 FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
@@ -1125,6 +1192,7 @@ FIXTURE_WROTE = {
     "status-setting": ("status", "result=2"),
     "status-wait-silent": ("status", "wait=2"),
     "island-line-pick": ("status", "line=0"),
+    "peek-pick": ("status", "peek=0"),
 }
 
 

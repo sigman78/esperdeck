@@ -83,7 +83,8 @@ bool     progress_island_moving(void);
 uint32_t progress_island_sig(void);
 void     progress_island_draw(void);
 bool     progress_island_hit(int col, int row);
-void     progress_island_tap(void);
+bool     progress_peek_hit(int col, int row);
+void     progress_island_tap(uint64_t now);
 void progress_cfg_set(const app_status_cfg_t *c);
 
 /* ---- notification history page (app_notes.c) ---- */
