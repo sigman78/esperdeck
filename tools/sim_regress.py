@@ -856,9 +856,12 @@ SCENARIOS = {
     # Setup > System turns the bar off, and settings.ini keeps it.
     "pbar-setting":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
-        "|expect-text:Setup / System|expect-text:Progress bar"
-        "|key:down|key:down|key:down|key:down|key:down|key:left|key:enter"
-        "|wait:300|key:esc|wait:300|key:esc|wait:500|expect:home"
+        "|expect-text:Setup / System|expect-no-text:Progress bar"
+        "|key:down|key:down|key:down|key:down|key:down|key:enter"
+        "|wait:300|expect-text:Setup / Status|expect-text:Tree peek"
+        "|key:enter|wait:300|key:esc|wait:300|expect-text:Setup / System"
+        "|key:enter|wait:300|expect-text:Setup / Status|key:esc|wait:300"
+        "|key:esc|wait:300|key:esc|wait:500|expect:home"
         "|session:up|wait:3500|feed:\\e]9;4;1;50\\a|wait:100"
         "|expect-bar:off|expect-status:working,50,0|quit",
     # The status page from the sheet: the tree with the deck's prefixes,
@@ -872,7 +875,8 @@ SCENARIOS = {
         "|expect-stack:session,menu,status|expect-text:Session / Status"
         "|expect-text:3 records|expect-text:ALLOW|expect-text:agent"
         "|expect-text:40 %|expect-text:DONE|expect-text:Clear finished"
-        "|key:up|key:enter|wait:300|expect-text:Cleared"
+        "|expect-text:Settings|expect-no-text:Needs you"
+        "|key:right|key:right|key:up|key:enter|wait:300"
         "|expect-no-text:DONE|expect-text:2 records"
         "|expect-no-text:Clear finished|key:esc|wait:300"
         "|expect-stack:session,menu|quit",
@@ -882,8 +886,11 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|session:up|wait:300|key:f12|wait:300"
         "|key:enter|wait:300|expect-stack:session,menu,status"
         "|expect-text:No program has reported a status."
-        "|key:down|key:right|key:right|key:enter|wait:300|key:esc|wait:300"
-        "|key:esc|wait:300|expect-stack:session"
+        "|key:right|key:right|key:enter|wait:300"
+        "|expect-stack:session,menu|expect-text:Setup / Status"
+        "|key:down|key:down|key:down|key:down|key:right|key:right|key:enter"
+        "|wait:300|key:esc|wait:300|expect-stack:session,menu,status"
+        "|key:esc|wait:300|key:esc|wait:300|expect-stack:session"
         "|feed:\\e]7501;state=done\\a|wait:200|expect-bar:off"
         "|feed:\\e]7501;state=working:id=w\\a|wait:200"
         "|expect-bar:run,moving|quit",
@@ -948,8 +955,9 @@ SCENARIOS = {
     "status-wait-silent":
         "key:esc|wait:400|expect:home|session:up|wait:300"
         "|drag:400,4,400,120|wait:300|expect-stack:session,status"
-        "|key:right|key:right|key:right|key:enter|wait:300|key:esc"
-        "|wait:300"
+        "|key:right|key:right|key:right|key:enter|wait:300"
+        "|expect-text:Setup / Status|key:down|key:down|key:down|key:right"
+        "|key:right|key:enter|wait:300|key:esc|wait:300|key:esc|wait:300"
         "|expect-stack:session|feed:\\e]7501;state=working:id=w\\a"
         "|feed:\\e]7501;state=blocked:kind=auth\\a|wait:300"
         "|expect-bar:run,moving|expect-status:blocked/auth,-1,1|quit",
@@ -1015,8 +1023,9 @@ SCENARIOS = {
     "island-line-pick":
         "key:esc|wait:400|expect:home|session:up|wait:3500|key:f12|wait:300"
         "|key:enter|wait:300|expect-stack:session,menu,status"
-        "|key:down|key:down|key:enter|wait:300|key:esc|wait:300"
-        "|key:esc|wait:300|expect-stack:session"
+        "|key:right|key:right|key:enter|wait:300|expect-text:Setup / Status"
+        "|key:down|key:left|key:left|key:enter|wait:300|key:esc|wait:300"
+        "|key:esc|wait:300|key:esc|wait:300|expect-stack:session"
         "|feed:\\e]7501;state=working:app=rsync\\a|wait:300"
         "|expect-island:off|expect-bar:run,moving|quit",
     "island-always":
@@ -1086,7 +1095,7 @@ SCENARIOS = {
     "peek-pick":
         "key:esc|wait:400|expect:home|session:up|wait:3500|key:f12|wait:300"
         "|key:enter|wait:300|expect-stack:session,menu,status"
-        "|key:down|key:right|key:right|key:right|key:enter|wait:300"
+        "|key:right|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:300|expect-stack:session|quit",
 }
 

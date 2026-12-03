@@ -1,7 +1,8 @@
 /*
  * app_status.c - the program status page (SCR_STATUS): the record tree,
- * paged, and the presentation controls under it. The session sheet and
- * a swipe down from the top edge open it. Design: docs/program-status.md.
+ * paged, and one row of controls under it; Setup's Status page holds the
+ * rest. The session sheet and a swipe down from the top edge open it.
+ * Design: docs/program-status.md.
  */
 
 #include "app_internal.h"
@@ -9,7 +10,6 @@
 #include "app_settings.h"
 #include "app_widgets.h"
 #include "esp_heap_caps.h"
-#include "island.h"
 #include "pbar.h"
 #include "ssh_client.h"
 #include "vterm.h"
@@ -20,12 +20,7 @@ _Static_assert((int)PBAR_MARK_RUN == (int)UI_MARK_RUN
                && (int)PBAR_MARK_IDLE == (int)UI_MARK_IDLE,
                "pbar_mark_t follows ui_mark_t");
 
-enum {
-    ID_CLEAR = 1, ID_PREV, ID_NEXT, ID_BAR, ID_PEEK,
-    ID_WAIT = 10,                      /* + APP_SHOW_*                  */
-    ID_RESULT = 20,
-    ID_LINE = 30,                      /* + island_mode_t               */
-};
+enum { ID_CLEAR = 1, ID_PREV, ID_NEXT, ID_BAR, ID_PEEK, ID_SETTINGS };
 
 /* Rows the page can hold at the smallest font, and the age clock step. */
 #define STATUS_ROWS_MAX  32
@@ -37,9 +32,6 @@ static struct {
     uint32_t          gen;
     bool              spin;            /* a spinner is on the page      */
 } s_st;
-
-static const char *const SHOW[APP_SHOW_N] = { "Stay", "Brief", "Silent" };
-static const char *const LINE[ISLAND_MODE_N] = { "Off", "Working", "Always" };
 
 void status_open(uint64_t now)
 {
@@ -60,6 +52,7 @@ static void spage_enter(intptr_t arg, uint64_t now)
 {
     s_st.page = 0;
     spage_resume(arg, now);
+    ui_focus_set(ID_BAR);              /* not Clear finished, drawn first */
 }
 
 static void spage_exit(uint64_t now)
@@ -87,28 +80,30 @@ static void spage_tick(uint64_t now)
     }
 }
 
+/* One row at every font: two switches, and Settings at the right end. */
 static void spage_controls(ui_rect_t ctl)
 {
-    const ui_form_cols_t g = ui_form_cols(ctl, ui_caption_w("Needs you"),
-                                          ui_caption_w("Peek"));
-    const int wide = ctl.x + ctl.w - g.x1;
-    int y = ui_form_row(ctl, &g, 0, "Needs you", "Bar");
-    ui_chips(ui_rect(g.x1, y, g.a, 3), ID_WAIT, SHOW, APP_SHOW_N,
-             app_settings_status_get(APP_STATUS_WAIT), 0);
-    ui_switch(ui_rect(g.x2, y, g.b, 3), ID_BAR, app_settings_bar_on(), 0);
-    y = ui_form_row(ctl, &g, 1, "Result", "Peek");
-    ui_chips(ui_rect(g.x1, y, g.a, 3), ID_RESULT, SHOW, APP_SHOW_N,
-             app_settings_status_get(APP_STATUS_RESULT), 0);
-    ui_switch(ui_rect(g.x2, y, g.b, 3), ID_PEEK, app_settings_peek_on(), 0);
-    y = ui_form_row(ctl, &g, 2, "Top line", NULL);
-    ui_chips(ui_rect(g.x1, y, wide, 3), ID_LINE, LINE, ISLAND_MODE_N,
-             app_settings_status_get(APP_STATUS_LINE), 0);
+    static const char *const CAP[] = { "Bar", "Peek" };
+    const bool on[] = { app_settings_bar_on(), app_settings_peek_on() };
+    int x = ctl.x;
+    for (int i = 0; i < 2; i++) {
+        const int w = ui_caption_w(CAP[i]);
+        ui_caption(ui_rect(x, ctl.y, w, 3), CAP[i]);
+        ui_switch(ui_rect(x + w, ctl.y, UI_SWITCH_W, 3),
+                  (ui_id_t)(ID_BAR + i), on[i], 0);
+        x += w + UI_SWITCH_W;
+    }
+    const int w = ui_act_w("Settings", UI_S_CHEVRON);
+    ui_part(ui_rect(ctl.x + ctl.w - w, ctl.y, w, 3), ID_SETTINGS,
+            &(ui_part_t){ .title = "Settings", .right = UI_S_CHEVRON,
+                          .tone = UI_TONE_CARD, .flags = UI_PART_ROOMY }, NULL);
 }
 
 static void spage_render(uint64_t now)
 {
     ui_slate_t pg = ui_slate_page();
-    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 9);
+    pg.body.h += 1;                     /* no status row: the body takes it */
+    const ui_rect_t ctl = ui_cut_bottom(&pg.body, 3);
     ui_cut_bottom(&pg.body, 1);
     const ui_rect_t rail = ui_cut_right(&pg.body, 1);
     ui_cut_right(&pg.body, 1);
@@ -124,7 +119,7 @@ static void spage_render(uint64_t now)
 
     ui_rect_t head = ui_pages(pg.header, ID_PREV, ID_NEXT, s_st.page, pages);
     if (results) ui_pill(&head, ID_CLEAR, "Clear finished", UI_TONE_CARD, 0, 0);
-    ui_focus_default(ID_WAIT);
+    ui_focus_default(ID_BAR);
     char note[24] = "";
     if (total && pages == 1)
         snprintf(note, sizeof note, "%d record%s", total, total > 1 ? "s" : "");
@@ -188,23 +183,18 @@ static void spage_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
         spage_flip(a.id == ID_NEXT ? 1 : -1);
     } else if (a.id == ID_CLEAR) {
         vterm_status_clear_results();
-        ui_focus_set(ID_WAIT);
-        toast(now, "Cleared");
+        ui_focus_set(ID_BAR);
     } else if (a.id == ID_BAR) {
         app_settings_bar_toggle();
     } else if (a.id == ID_PEEK) {
         app_settings_peek_toggle();
-    } else if (a.id >= ID_WAIT && a.id < ID_WAIT + APP_SHOW_N) {
-        app_settings_status_set(APP_STATUS_WAIT, a.id - ID_WAIT);
-    } else if (a.id >= ID_RESULT && a.id < ID_RESULT + APP_SHOW_N) {
-        app_settings_status_set(APP_STATUS_RESULT, a.id - ID_RESULT);
-    } else if (a.id >= ID_LINE && a.id < ID_LINE + ISLAND_MODE_N) {
-        app_settings_status_set(APP_STATUS_LINE, a.id - ID_LINE);
+    } else if (a.id == ID_SETTINGS) {
+        menu_open_status(now);
     }
 }
 
 const nav_screen_t status_screen = {
     .name = "status", .enter = spage_enter, .resume = spage_resume,
     .exit = spage_exit, .tick = spage_tick, .input = spage_input,
-    .render = spage_render, .chrome = NAV_CHROME_FULL,
+    .render = spage_render, .chrome = NAV_CHROME_NONE,
 };

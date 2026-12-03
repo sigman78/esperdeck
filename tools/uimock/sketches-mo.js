@@ -923,7 +923,7 @@ const MO_SETUP = [
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
     { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
     { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
-    { t: 'toggle', key: 'pbar', label: 'Progress bar', init: true },
+    { t: 'link', label: 'Status', text: 'bar, top line, peek', go: 'mo-section', cat: 8 },
     { t: 'act', label: 'Clear host keys', accent: C.RED, danger: true, ask: 'Clear every pinned host key?' },
     { t: 'act', label: 'Factory reset', accent: C.RED, danger: true, ask: 'Erase every host and setting?' }] },
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
@@ -931,6 +931,14 @@ const MO_SETUP = [
     { t: 'act', label: 'Remove code', accent: C.RED, danger: true, nav: true, go: 'mo-unlock' }] },
   { name: 'Saver', note: '3 of 5 in turn', items: [],
     list: { minW: 24, empty: '', rows: moSaverRows, open: moSaverTap } },
+  // Not on the hub: System's Status item opens it, and so does Settings on
+  // the status page. `up` is the section Back returns to.
+  { name: 'Status', sub: true, up: 5, items: [
+    { t: 'toggle', key: 'pbar', label: 'Progress bar', init: true },
+    { t: 'pick', key: 'line', label: 'Top line', set: ['off', 'working', 'always'], init: 1 },
+    { t: 'toggle', key: 'peek', label: 'Tree peek', init: true },
+    { t: 'pick', key: 'wait', label: 'Needs you', set: ['stay', 'brief', 'silent'], init: 0 },
+    { t: 'pick', key: 'result', label: 'Result', set: ['stay', 'brief', 'silent'], init: 1 }] },
 ];
 
 // Setup hub: a section per tile, with its present state as the detail.
@@ -938,7 +946,7 @@ function moSetup(ui, app) {
   const st = app.state, pg = moPage(ui);
   moHeader(ui, pg.header, { title: 'Setup', back: { tap: () => app.back() } });
   const g = grid(pg.body, moCols(pg.body.w, 24, pg.m.gutter), 4, pg.m.gutter, 0);
-  MO_SETUP.forEach((c, i) => moPart(ui, gridCell(g, i), MO_ID.HUB + i,
+  MO_SETUP.forEach((c, i) => !c.sub && moPart(ui, gridCell(g, i), MO_ID.HUB + i,
     { title: c.name, detail: c.note, right: '›' },
     { tap: () => { st.cat = i; st.spage = 0; app.go('mo-section'); } }));
   moBarRow(ui, pg.status,'The bar at the top goes back.', '↵ open  Esc back');
@@ -965,8 +973,9 @@ function moSectionList(ui, app, list, rows, area, gx, L) {
   }
 }
 
-// One section. A switch or a choice takes a row: its caption in the page's
-// caption column, then the control. A choice shows every option, so no value
+// One section. A switch, a choice or a link takes a row: its caption in
+// the page's caption column, then the control. A link is a part that
+// opens another section. A choice shows every option, so no value
 // hides behind a cycle. Actions keep their own width and pack from the left.
 function moSection(ui, app) {
   const st = app.state, pg = moPage(ui), c = MO_SETUP[st.cat | 0], body = pg.body;
@@ -1038,7 +1047,10 @@ function moSection(ui, app) {
     : c.list && hosts.length && !listOff ? MO_ID.HOST + st.spage * L.tper : MO_ID.OPT);
   const flip = { prev: { tap: () => st.spage-- }, next: { tap: () => st.spage++ } };
   const head = moPager(ui, pg.header, st.spage, pages, flip);
-  moHeader(ui, head, { path: 'Setup', title: c.name, back: { tap: () => app.back() } });
+  moHeader(ui, head, { path: 'Setup', title: c.name, back: { tap: () => {
+    if (c.up !== undefined) { st.cat = c.up; st.spage = 0; }
+    app.back();
+  } } });
   if (pages > 1) {
     moRail(ui, cutRight(body, 1), st.spage, pages);
     cutRight(body, 1);
@@ -1058,7 +1070,10 @@ function moSection(ui, app) {
         // Caption column, control, then a unit in dim text.
         moCaption(ui, rect(r.x, y, capW, 3), it.label);
         const cr = rect(r.x + capW, y, r.w - capW, 3);
-        if (it.t === 'pick') moChips(ui, cr, id, it.set, v, (i) => {
+        if (it.t === 'link') moPart(ui, rect(cr.x, y, moActW(it.text, '›'), 3), id,
+          { title: it.text, right: '›', tone: 'card', pad: 3 },
+          { tap: () => { st.cat = it.cat; st.spage = 0; app.go(it.go); } });
+        else if (it.t === 'pick') moChips(ui, cr, id, it.set, v, (i) => {
           if (!it.ask || i === v) { st.opt[it.key] = i; return; }
           st.ask = { ...it.ask(it.set[i]), yes: () => { st.opt[it.key] = i; app.back(); } };
           app.go('mo-confirm');
@@ -1074,6 +1089,7 @@ function moSection(ui, app) {
         pad: 3, off: itOff(it),
       }, { tap: () => {
         if (it.host !== undefined) st.host = it.host;
+        if (it.cat !== undefined) { st.cat = it.cat; st.spage = 0; }
         if (it.go) app.go(it.go);
         else if (it.ask) {
           st.ask = { title: it.ask, verb: it.label, lines: ['This cannot be undone.', ''],
@@ -1830,32 +1846,33 @@ function moStatusFill(ui, r, e) {
   ui.tint(rect(r.x, r.y, n, 1), S.WELL);
 }
 
-// The presentation controls under the tree: a form of three rows. Needs
-// you and Result take Stay / Brief / Silent; the bar and the tree peek
-// are switches beside them. Top line picks when the island shows.
-const MO_SHOW = ['Stay', 'Brief', 'Silent'];
-const MO_LINE = ['Off', 'Working', 'Always'];
-function moStatusControls(ui, st, body) {
-  const g = moFormCols(body, moCapW('Needs you'), moCapW('Peek'));
-  const opt = st.sopt || (st.sopt = { wait: 0, result: 1, bar: true, line: 1, peek: true });
-  const wide = body.x + body.w - g.x1;
-  let y = moFormRow(ui, body, g, 0, 'Needs you', 'Bar');
-  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, MO_SHOW, opt.wait, (i) => { opt.wait = i; });
-  moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 8, opt.bar, {}, { tap: () => { opt.bar = !opt.bar; } });
-  y = moFormRow(ui, body, g, 1, 'Result', 'Peek');
-  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT + 4, MO_SHOW, opt.result, (i) => { opt.result = i; });
-  moToggle(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 9, opt.peek, {}, { tap: () => { opt.peek = !opt.peek; } });
-  y = moFormRow(ui, body, g, 2, 'Top line');
-  moChips(ui, rect(g.x1, y, wide, 3), MO_ID.OPT + 12, MO_LINE, opt.line, (i) => { opt.line = i; });
+// The controls under the tree fit one row at every font. The bar and the
+// tree peek are switches. Settings, at the right end, opens Setup's
+// Status page for the rest.
+function moStatusControls(ui, st, ctl, app) {
+  const opt = st.sopt || (st.sopt = { bar: true, peek: true });
+  let x = ctl.x;
+  [['Bar', 'bar', MO_ID.OPT], ['Peek', 'peek', MO_ID.OPT + 1]].forEach(([cap, key, id]) => {
+    const w = moCapW(cap);
+    moCaption(ui, rect(x, ctl.y, w, 3), cap);
+    moToggle(ui, rect(x + w, ctl.y, MO_SWITCH_W, 3), id, opt[key], {},
+      { tap: () => { opt[key] = !opt[key]; } });
+    x += w + MO_SWITCH_W;
+  });
+  const w = moActW('Settings', '›');
+  moPart(ui, rect(ctl.x + ctl.w - w, ctl.y, w, 3), MO_ID.BTN + 1,
+    { title: 'Settings', right: '›', tone: 'card', pad: 3 },
+    { tap: () => { st.cat = 8; st.spage = 0; app.go('mo-section'); } });
 }
 
 // The status page: the record tree, paged, with the controls below it.
-// The header counts the records unless the pager takes the room.
-// st.spage is the page.
+// It has no status row; the body takes that row too. The header counts
+// the records unless the pager takes the room. st.spage is the page.
 function moStatus(ui, app) {
   const st = app.state, pg = moPage(ui), body = pg.body;
+  body.h += 1;
   const all = moStatusRecs(st);
-  const ctl = cutBottom(body, 9);
+  const ctl = cutBottom(body, 3);
   cutBottom(body, 1);
   const rail = cutRight(body, 1);
   cutRight(body, 1);
@@ -1877,11 +1894,9 @@ function moStatus(ui, app) {
   }
   all.slice(st.spage * per, st.spage * per + per)
     .forEach((e, i) => moStatusRow(ui, rect(body.x, body.y + i, body.w, 1), e, ui.frameNo));
-  moStatusControls(ui, st, ctl);
+  moStatusControls(ui, st, ctl, app);
   ui.key('PageUp', () => { if (st.spage > 0) st.spage--; });
   ui.key('PageDown', () => { if (st.spage < pages - 1) st.spage++; });
-  moBarRow(ui, pg.status, app.note || 'A change applies at once.',
-    'PgUp PgDn page  Esc back');
 }
 
 // The Status part of the sheet: what needs you, else how many records.
@@ -2194,6 +2209,7 @@ export const MO_GATE = [
     state: () => ({ toast: { text: 'homelab - F12 or long-press for menu', tone: NOTE.GOOD } }) },
   { name: 'mo-glyphs', sketch: 'mo-glyphs' },
   { name: 'mo-setup', sketch: 'mo-setup', pose: { focus: MO_ID.HUB + 3 } },
+  { name: 'mo-section-status', sketch: 'mo-section', state: () => ({ cat: 8 }) },
   { name: 'mo-section-wifi', sketch: 'mo-section', state: () => ({ cat: 1 }) },
   { name: 'mo-section-wifi-down', sketch: 'mo-section', state: () => ({ cat: 1, wifi: WIFI_DOWN }) },
   { name: 'mo-section-wifi-full', sketch: 'mo-section',
