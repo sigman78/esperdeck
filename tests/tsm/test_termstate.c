@@ -811,21 +811,32 @@ void test_xtsave_xtrestore_list(void)
     tsm_free(t);
 }
 
-/* A restore leaves an unchanged alt-screen mode alone: no screen switch,
- * no cursor restore. One that differs switches back. */
-void test_xtrestore_alt_screen(void)
+/* As in kitty, the alt screens are never saved: a restore stays on the
+ * screen it is on. The empty list leaves DECOM alone. */
+void test_xtrestore_skips_alt_screen(void)
 {
     tsm_t *t = tsm_new(20, 5, 0);
-    bool vis; int c, r;
-    feed(t, "\x1b[?s\x1b[3;5H");
-    feed(t, "\x1b[?r");
-    tsm_cursor(t, &c, &r, &vis);
-    TEST_ASSERT_EQUAL_INT(4, c);
-    TEST_ASSERT_EQUAL_INT(2, r);
-    feed(t, "P\x1b[?s\x1b[?1049h");
-    TEST_ASSERT_NOT_EQUAL('P', cp_at(t, 4, 2));       /* the alt screen is blank */
-    feed(t, "\x1b[?r");
-    TEST_ASSERT_EQUAL_HEX16('P', cp_at(t, 4, 2));
+    feed(t, "P\x1b[?s\x1b[?1049s\x1b[?1049h");
+    feed(t, "\x1b[?r\x1b[?1049r");
+    TEST_ASSERT_NOT_EQUAL('P', cp_at(t, 0, 0));      /* still the alt screen */
+    feed(t, "\x1b[?1049l");
+    TEST_ASSERT_EQUAL_HEX16('P', cp_at(t, 0, 0));
+    tsm_free(t);
+}
+
+/* kitty's extension: the empty list also keeps IRM and LNM. */
+void test_xtrestore_ansi_modes(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    feed(t, "\x1b[?s\x1b[4h\x1b[20h\x1b[?r");
+    feed(t, "AB\rX\nC");
+    TEST_ASSERT_EQUAL_HEX16('X', cp_at(t, 0, 0));
+    TEST_ASSERT_EQUAL_HEX16('B', cp_at(t, 1, 0));    /* IRM off: X replaced A */
+    TEST_ASSERT_EQUAL_HEX16('C', cp_at(t, 1, 1));    /* LNM off: no CR */
+    /* A list cannot name them: 4 and 20 are private numbers there. */
+    feed(t, "\x1b[2J\x1b[H\x1b[?4;20s\x1b[4h\x1b[?4;20r");
+    feed(t, "AB\rX");
+    TEST_ASSERT_EQUAL_HEX16('A', cp_at(t, 1, 0));    /* IRM still on */
     tsm_free(t);
 }
 
@@ -2997,7 +3008,8 @@ int main(void)
     RUN_TEST(test_dectcem_hide_show);
     RUN_TEST(test_xtsave_xtrestore_all);
     RUN_TEST(test_xtsave_xtrestore_list);
-    RUN_TEST(test_xtrestore_alt_screen);
+    RUN_TEST(test_xtrestore_skips_alt_screen);
+    RUN_TEST(test_xtrestore_ansi_modes);
     RUN_TEST(test_xtsave_cleared_by_ris);
 
     /* ESC sequences */

@@ -450,52 +450,57 @@ static void set_private_mode(tsm_t *t, int32_t mode_n, bool set)
     }
 }
 
-/* The private modes XTSAVE can save: the ones tsm keeps. 1049 comes
- * before 47 and 1047, so a restore of every mode switches screens once. */
-static const int16_t s_saveable[] = { 1, 6, 7, 25, 1049, 47, 1047, 1000, 2004, 2026 };
+/* The modes XTSAVE keeps, as kitty does. A list names private modes. The
+ * empty list (kitty's extension) takes the modes with no side effects. It
+ * also takes the ANSI modes IRM (-4) and LNM (-20). The alt screens and
+ * 2026 are never saved. */
+typedef struct { int16_t mode; bool in_all; } saveable_t;
+static const saveable_t s_saveable[] = {
+    { 1, true }, { 6, false }, { 7, true }, { 25, true }, { 1000, true },
+    { 2004, true }, { -4, true }, { -20, true },
+};
 #define SAVEABLE_N ((int)(sizeof s_saveable / sizeof s_saveable[0]))
 
-static bool private_mode(const tsm_t *t, int32_t m)
+static bool saved_mode_value(const tsm_t *t, int32_t m)
 {
     switch (m) {
     case    1: return t->mode.decckm;
     case    6: return t->mode.decom;
     case    7: return t->mode.decawm;
     case   25: return t->mode.dectcem;
-    case   47: case 1047: case 1049: return t->mode.decalt;
     case 1000: return t->mode.mouse_btn;
     case 2004: return t->mode.bracketed;
-    case 2026: return t->mode.sync_update;
+    case   -4: return t->mode.irm;
+    case  -20: return t->mode.lnm;
     default:   return false;
     }
 }
 
-static int saveable_index(int32_t m)
+static void set_saved_mode(tsm_t *t, int32_t m, bool on)
 {
-    for (int i = 0; i < SAVEABLE_N; i++)
-        if (s_saveable[i] == m) return i;
-    return -1;
+    if (m == -4)       t->mode.irm = on;
+    else if (m == -20) t->mode.lnm = on;
+    else               set_private_mode(t, m, on);
 }
 
-/* XTSAVE CSI ? Pm s and XTRESTORE CSI ? Pm r. An empty list (kitty's
- * form) means every mode. A restore sets only a mode that differs, so an
- * unchanged alt-screen mode does not move the cursor. */
+/* XTSAVE CSI ? Pm s and XTRESTORE CSI ? Pm r. */
 static void save_restore_modes(tsm_t *t, bool save, const int32_t *params,
                                int nparams)
 {
-    const int n = nparams ? nparams : SAVEABLE_N;
-    for (int i = 0; i < n; i++) {
-        const int k = nparams ? saveable_index(params[i]) : i;
-        if (k < 0) continue;
+    for (int k = 0; k < SAVEABLE_N; k++) {
+        const int32_t m = s_saveable[k].mode;
+        bool named = nparams == 0 && s_saveable[k].in_all;
+        for (int i = 0; i < nparams && !named; i++) named = params[i] == m && m > 0;
+        if (!named) continue;
         const uint16_t bit = (uint16_t)(1u << k);
-        const bool cur = private_mode(t, s_saveable[k]);
+        const bool cur = saved_mode_value(t, m);
         if (save) {
             t->mode.saved_mask |= bit;
             if (cur) t->mode.saved_vals |= bit;
             else     t->mode.saved_vals &= (uint16_t)~bit;
         } else if (t->mode.saved_mask & bit) {
             const bool want = (t->mode.saved_vals & bit) != 0;
-            if (want != cur) set_private_mode(t, s_saveable[k], want);
+            if (want != cur) set_saved_mode(t, m, want);
         }
     }
 }

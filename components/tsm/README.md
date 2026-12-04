@@ -20,9 +20,10 @@ Supported features:
 - Alt screen with live rendition on entry and a saved-cursor slot per screen
 - REP (repeat the last rendered glyph in current SGR); CHT/CBT (fixed 8-column tabs)
 - Cursor save / restore; DECSTR soft reset and RIS hard reset
-- XTSAVE / XTRESTORE (`CSI ? Pm s` / `CSI ? Pm r`) for the private modes
-  tsm keeps: 1, 6, 7, 25, 47, 1047, 1049, 1000, 2004, 2026. An empty list
-  means all of them; RIS forgets the saved values
+- XTSAVE / XTRESTORE (`CSI ? Pm s` / `CSI ? Pm r`) as in kitty: a list
+  names private modes 1, 6, 7, 25, 1000 and 2004. The empty list (kitty's
+  extension) saves 1, 7, 25, 1000, 2004 and the ANSI modes IRM and LNM.
+  The alternate screens and 2026 are never saved; RIS forgets the values
 - Terminal reporting (device attributes, cursor position)
 - Bell reporting (`tsm_set_bell_cb`) — C0 BELs only; OSC terminators and
   ignored string payloads do not ring
