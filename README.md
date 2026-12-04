@@ -91,6 +91,9 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
 - [`docs/program-status.md`](docs/program-status.md) — proposal, not
   built: program status (OSC 7501, OSC 9;4) as a top-edge progress bar,
   an island and a status page.
+- [`docs/keyboard.md`](docs/keyboard.md) — proposal, not built: kitty
+  keyboard protocol and xterm modifyOtherKeys, plus rebindable deck
+  shortcuts.
 - [`docs/mosh.md`](docs/mosh.md) — proposal, not built: mosh as a second
   transport beside SSH, to survive Wi-Fi drops and address changes.
 - [`docs/idf6-migration.md`](docs/idf6-migration.md) — the ESP-IDF 6 move and
