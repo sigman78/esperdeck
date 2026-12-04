@@ -1150,6 +1150,16 @@ SCENARIOS = {
         + "|mod-down:1|chord:Shift+PgUp|mod-up:1|wait:300"
         "|expect-scrolled:on|expect-sent:|chord:A|expect-scrolled:off"
         "|expect-sent:a|quit",
+    # A held Shift+PgUp: its repeats page on and send nothing; letting go
+    # of Shift first leaves plain PgUp repeats, still the deck's.
+    "keys-shortcut-page-held":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 8
+        + "|mod-down:1|down:Shift+PgUp|rep:Shift+PgUp|rep:Shift+PgUp"
+        "|mod-up:1|rep:PgUp|up:PgUp|wait:300|expect-scrolled:on|expect-sent:"
+        "|mod-down:1|down:Shift+PgDn|rep:Shift+PgDn|rep:Shift+PgDn"
+        "|rep:Shift+PgDn|rep:Shift+PgDn|rep:Shift+PgDn|up:Shift+PgDn"
+        "|mod-up:1|wait:300|expect-sent:|quit",
     # The F12 wait ignores another key's late release: a second F12
     # still sends F12 to the remote.
     "keys-f12-release":

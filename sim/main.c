@@ -248,7 +248,8 @@ static void touch_tick(uint64_t now)
  * up/down/left/right, f12, sbup/sbdn for scrollback paging, or a single
  * character; type:TEXT sends TEXT one character at a time).
  * chord:Shift+Tab presses and releases one key with modifiers, named as
- * in [keys]; it takes no gap. down:KEY and up:KEY send one edge.
+ * in [keys]; it takes no gap. down:KEY and up:KEY send one edge;
+ * rep:KEY sends one auto-repeat.
  * expect-sent:TEXT checks the bytes the
  * session sent since the last expect-sent (session:up only). wifi:up,
  * wifi:down and wifi:fail set the mocked link; wifi:rssi:N its signal.
@@ -432,6 +433,8 @@ static void drive_chord(const char *name, bool down, bool up, uint64_t now)
                                    ((c.mods & KEYS_MOD_SUPER) ? 0x08u : 0u));
     if (down) send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
     if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
+    if (!down && !up)
+        send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_REPEAT, now);
 }
 
 /* mod-down:N / mod-up:N press or release modifier key N alone. N is the
@@ -683,6 +686,9 @@ static void drive_tick(uint64_t now)
         gap = 0;
     } else if (!strncmp(step, "up:", 3)) {
         drive_chord(step + 3, false, true, now);
+        gap = 0;
+    } else if (!strncmp(step, "rep:", 4)) {
+        drive_chord(step + 4, false, false, now);
         gap = 0;
     } else if (!strncmp(step, "expect-sent:", 12)) {
         char want[64], got[256];
