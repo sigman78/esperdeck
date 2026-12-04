@@ -1,12 +1,13 @@
 /*
- * Font rendering implementation — compressed glyph table format ("v1").
+ * Font rendering implementation — compressed glyph table format ("v2").
  *
- * Glyph tables are not flat per-codepoint row arrays. Each face has a
- * range/idx table. Idx entries hold BYTE OFFSETS into a compact "pool" of
- * variable-length PackBits-encoded glyph records. See terminus_font.h for
- * the exact wire format. Rendering always goes through font_decode_glyph(),
- * which expands a record into a plain row buffer on every call. No cached
- * pointer points to a ready-made glyph.
+ * Glyph tables are not flat per-codepoint row arrays. A directory maps a
+ * codepoint to a slot; a small index maps the slot to a variable-length
+ * PackBits record in a pool. Braille is drawn by rule and most bold glyphs
+ * are smeared from the regular ones. terminus_font.h has the exact format.
+ * Rendering always goes through font_decode_glyph(), which expands a
+ * record into a plain row buffer. No cached pointer points to a ready-made
+ * glyph.
  */
 
 #include "font.h"
@@ -26,59 +27,43 @@
 static const char *TAG = "font_renderer";
 
 /* Every size this build can select, in font_size_t order. A compiled-out
- * size leaves NULL faces — font_init() skips those when honouring (or
+ * size leaves NULL tables — font_init() skips those when honouring (or
  * falling back from) the stored setting. Flash-resident; consulted only
  * during init, never from the ISR. */
 typedef struct {
-    uint8_t         width;
-    uint8_t         height;
-    const char     *name;
-    const FontFace *regular;    /* NULL when the build skips this size */
-    const FontFace *bold;       /* NULL when the build skips bold      */
+    uint8_t           width;
+    uint8_t           height;
+    const char       *name;
+    const FontTables *tables;   /* NULL when the build skips this size */
 } font_variant_t;
 
 static const font_variant_t s_variants[FONT_SIZE_COUNT] = {
     [FONT_SIZE_8X16] = {
         .width = 8, .height = 16, .name = "8x16",
 #if FONT_RT_8X16
-        .regular = &terminus8x16_regular,
-#if FONT_BOLD_ENABLED
-        .bold    = &terminus8x16_bold,
-#endif
+        .tables = &terminus8x16,
 #endif
     },
     [FONT_SIZE_10X20] = {
         .width = 10, .height = 20, .name = "10x20",
 #if FONT_RT_10X20
-        .regular = &terminus10x20_regular,
-#if FONT_BOLD_ENABLED
-        .bold    = &terminus10x20_bold,
-#endif
+        .tables = &terminus10x20,
 #endif
     },
     [FONT_SIZE_12X24] = {
         .width = 12, .height = 24, .name = "12x24",
 #if FONT_RT_12X24
-        .regular = &terminus12x24_regular,
-#if FONT_BOLD_ENABLED
-        .bold    = &terminus12x24_bold,
-#endif
+        .tables = &terminus12x24,
 #endif
     },
 };
 
 /* DRAM-resident active state — must be readable from the ISR with the flash
- * cache disabled, so every field the decode path touches lives here. */
-static DRAM_ATTR const FontRange *s_ranges         = NULL;
-static DRAM_ATTR int              s_num_ranges     = 0;
-static DRAM_ATTR const uint8_t   *s_pool           = NULL;
-
-static DRAM_ATTR const FontRange *s_bold_ranges    = NULL;
-static DRAM_ATTR int              s_num_bold       = 0;
-static DRAM_ATTR const uint8_t   *s_bold_pool      = NULL;
-static DRAM_ATTR uint8_t          s_bold_smear_left = 0;
-
-static DRAM_ATTR const uint16_t  *s_palette        = NULL;
+ * cache disabled, so every field the decode path touches lives here. s_tab
+ * is a copy of the size's FontTables whose pointers lead into one DRAM
+ * block (or, if DRAM ran out at boot, back into flash). */
+static DRAM_ATTR FontTables       s_tab;
+static DRAM_ATTR const uint8_t   *s_qrec           = NULL;  /* '?' record */
 
 static DRAM_ATTR int              s_width          = 8;
 static DRAM_ATTR int              s_height         = 16;
@@ -104,80 +89,61 @@ static DRAM_ATTR volatile uint8_t s_sprite_gen[FONT_SPRITE_COUNT];
 
 static void gcache_init(void);   /* decoded-glyph cache; see below */
 
-#ifndef BUILD_SIMULATOR
-/* Copy one face's range table, idx arrays, and pool into internal DRAM.
- * This lets the bounce-buffer ISR read them while NVS writes disable the
- * flash cache. idx arrays are always uint16_t regardless of row width —
- * they hold pool byte offsets, not rows. Returns false when DRAM runs out
- * (caller keeps the flash-resident tables for this face). */
-static bool load_face(const FontFace *src,
-                      const FontRange **out_ranges, const uint8_t **out_pool)
+static int            lookup_slot(uint16_t cp);
+static const uint8_t *slot_record(unsigned slot);
+
+static uint8_t *s_tab_owned;     /* the DRAM block behind s_tab, if any */
+
+static void *take(uint8_t **p, const void *src, size_t n)
 {
-    const int n = src->num_ranges;
-    size_t idx_total = 0;
-    for (int i = 0; i < n; i++)
-        idx_total += (size_t)(src->ranges[i].last_char - src->ranges[i].first_char + 1)
-                   * sizeof(uint16_t);
-
-    uint8_t   *idx_buf   = heap_caps_malloc(idx_total, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    FontRange *range_buf = heap_caps_malloc((size_t)n * sizeof(FontRange),
-                                             MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    uint8_t   *pool_buf  = src->pool_bytes
-        ? heap_caps_malloc(src->pool_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
-        : NULL;
-    if (!idx_buf || !range_buf || (src->pool_bytes && !pool_buf)) {
-        ESP_LOGE(TAG, "No DRAM for font face (%zu B idx + %u B pool)",
-                 idx_total, (unsigned)src->pool_bytes);
-        heap_caps_free(idx_buf);
-        heap_caps_free(range_buf);
-        heap_caps_free(pool_buf);
-        return false;
-    }
-
-    uint8_t *dst = idx_buf;
-    for (int i = 0; i < n; i++) {
-        size_t nbytes = (size_t)(src->ranges[i].last_char - src->ranges[i].first_char + 1)
-                       * sizeof(uint16_t);
-        memcpy(dst, src->ranges[i].idx, nbytes);
-        range_buf[i].first_char = src->ranges[i].first_char;
-        range_buf[i].last_char  = src->ranges[i].last_char;
-        range_buf[i].idx        = (const uint16_t *)dst;
-        dst += nbytes;
-    }
-    if (src->pool_bytes)
-        memcpy(pool_buf, src->pool, src->pool_bytes);
-
-    ESP_LOGI(TAG, "Font face loaded: %d ranges, %zu B idx, %u B pool",
-             n, idx_total, (unsigned)src->pool_bytes);
-    *out_ranges = range_buf;
-    *out_pool   = pool_buf;
-    return true;
+    if (!n)
+        return NULL;
+    void *d = *p;
+    memcpy(d, src, n);
+    *p += n;
+    return d;
 }
 
-/* load_palette() copies the palette once per size; the regular and bold
- * face share it (rb==2 sizes only). */
-static bool load_palette(const uint16_t *src, uint16_t len, const uint16_t **out)
+/* Copy the size's arrays into one internal-DRAM block, so the bounce ISR
+ * can read them while an NVS write disables the flash cache. All or
+ * nothing: if DRAM runs out, s_tab keeps the flash arrays, which render
+ * fine except during flash writes. Runs in the simulator too, so the host
+ * tests cover it. Returns the bytes copied. */
+static size_t load_tables(const FontTables *src)
 {
-    if (!len) {
-        *out = NULL;
-        return true;
+    const size_t b_bits = (size_t)src->bold_words * sizeof(uint32_t);
+    const size_t b_dir  = ((size_t)src->num_ranges + 1u) * sizeof(FontDirEntry);
+    const size_t b_bold = (size_t)src->num_bold_ranges * sizeof(FontBoldRange);
+    const size_t b_anc  = (((size_t)src->num_slots + 7u) >> 3) * sizeof(uint16_t);
+    const size_t b_pal  = (size_t)src->palette_len * sizeof(uint16_t);
+    const size_t total  = 2u * b_bits + b_dir + b_bold + b_anc + b_pal
+                        + src->bold_words + src->num_slots + src->pool_bytes;
+
+    s_tab = *src;
+    heap_caps_free(s_tab_owned);
+    s_tab_owned = heap_caps_malloc(total, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_tab_owned) {
+        ESP_LOGE(TAG, "No DRAM for font tables (%zu B) - reading flash", total);
+        return 0;
     }
-    uint16_t *buf = heap_caps_malloc((size_t)len * sizeof(uint16_t),
-                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!buf) {
-        ESP_LOGE(TAG, "No DRAM for font palette (%zu B)", (size_t)len * sizeof(uint16_t));
-        return false;
-    }
-    memcpy(buf, src, (size_t)len * sizeof(uint16_t));
-    ESP_LOGI(TAG, "Font palette loaded: %zu B", (size_t)len * sizeof(uint16_t));
-    *out = buf;
-    return true;
+
+    /* Widest elements first, so every array stays naturally aligned. */
+    uint8_t *p = s_tab_owned;
+    s_tab.bold_exc    = take(&p, src->bold_exc, b_bits);
+    s_tab.bold_opp    = take(&p, src->bold_opp, b_bits);
+    s_tab.dir         = take(&p, src->dir, b_dir);
+    s_tab.bold_ranges = take(&p, src->bold_ranges, b_bold);
+    s_tab.anchor      = take(&p, src->anchor, b_anc);
+    s_tab.palette     = take(&p, src->palette, b_pal);
+    s_tab.bold_rank   = take(&p, src->bold_rank, src->bold_words);
+    s_tab.delta       = take(&p, src->delta, src->num_slots);
+    s_tab.pool        = take(&p, src->pool, src->pool_bytes);
+    return total;
 }
-#endif
 
 bool font_size_available(font_size_t size)
 {
-    return size >= 0 && size < FONT_SIZE_COUNT && s_variants[size].regular != NULL;
+    return size >= 0 && size < FONT_SIZE_COUNT && s_variants[size].tables != NULL;
 }
 
 const char *font_size_name(font_size_t size)
@@ -215,85 +181,57 @@ void font_init(font_size_t size)
         size = fallback;
     }
 
-    const font_variant_t *v   = &s_variants[size];
-    const FontFace *reg  = v->regular;
-    const FontFace *bold = v->bold;
+    const font_variant_t *v = &s_variants[size];
     s_active      = size;
     s_width       = v->width;
     s_height      = v->height;
     s_rb          = (int)FONT_ROW_BYTES(v->width);
     s_glyph_bytes = FONT_GLYPH_BYTES(v->width, v->height);
-    s_bold_smear_left = bold ? bold->smear_left : 0;
 
-#ifndef BUILD_SIMULATOR
-    /* Fall back to the flash-resident tables on DRAM exhaustion. This
-     * renders fine, except while NVS writes disable the flash cache. It
-     * beats a NULL dereference. */
-    if (!load_face(reg, &s_ranges, &s_pool)) {
-        s_ranges = reg->ranges;
-        s_pool   = reg->pool;
-    }
-    s_num_ranges = reg->num_ranges;
+    const size_t copied = load_tables(v->tables);
+    const int q = lookup_slot(0x003F);
+    s_qrec = q >= 0 ? slot_record((unsigned)q) : NULL;
 
-    if (bold) {
-        if (!load_face(bold, &s_bold_ranges, &s_bold_pool)) {
-            s_bold_ranges = bold->ranges;
-            s_bold_pool   = bold->pool;
-        }
-        s_num_bold = bold->num_ranges;
-    } else {
-        s_bold_ranges = NULL;
-        s_bold_pool   = NULL;
-        s_num_bold    = 0;
-    }
-
-    if (reg->palette) {
-        if (!load_palette(reg->palette, reg->palette_len, &s_palette))
-            s_palette = reg->palette;
-    } else {
-        s_palette = NULL;
-    }
-
-    ESP_LOGI(TAG, "Font %s ready: %d ranges/%u B pool, %d bold ranges/%u B pool, %u palette entries",
-             v->name, s_num_ranges, (unsigned)reg->pool_bytes, s_num_bold,
-             (unsigned)(bold ? bold->pool_bytes : 0), (unsigned)reg->palette_len);
+    ESP_LOGI(TAG, "Font %s ready: %zu B tables in DRAM, %u ranges, %u slots, %u B pool",
+             v->name, copied, (unsigned)s_tab.num_ranges, (unsigned)s_tab.num_slots,
+             (unsigned)s_tab.pool_bytes);
     gcache_init();
-#else
-    /* Simulator: data already in normal RAM, no copy needed */
-    s_ranges      = reg->ranges;
-    s_pool        = reg->pool;
-    s_num_ranges  = reg->num_ranges;
-    s_bold_ranges = bold ? bold->ranges : NULL;
-    s_bold_pool   = bold ? bold->pool : NULL;
-    s_num_bold    = bold ? bold->num_ranges : 0;
-    s_palette     = reg->palette;
-    ESP_LOGI(TAG, "Font system initialized (simulator, %s, %d ranges + %d bold, %u palette entries)",
-             v->name, s_num_ranges, s_num_bold, (unsigned)reg->palette_len);
-    gcache_init();
-#endif
 }
 
 /* ---- Decode path: IRAM_ATTR, no libc calls. The bounce ISR may disable
  * the flash cache while it runs. Everything below is reachable from
  * font_decode_glyph(). ---- */
 
-/* Binary search shared by both faces; returns the pool BYTE OFFSET for `cp`
- * via *out_off. Byte arithmetic on idx is always uint16_t regardless of the
- * active row width. */
-static IRAM_ATTR bool lookup_offset(const FontRange *ranges, int n, uint16_t cp,
-                                     uint16_t *out_off)
+/* Binary search over the directory; returns the slot of @p cp, or -1. */
+static IRAM_ATTR int lookup_slot(uint16_t cp)
 {
-    int lo = 0, hi = n - 1;
+    const FontDirEntry *d = s_tab.dir;
+    int lo = 0, hi = (int)s_tab.num_ranges - 1;
     while (lo <= hi) {
-        int mid = (lo + hi) >> 1;
-        if      (cp < ranges[mid].first_char) hi = mid - 1;
-        else if (cp > ranges[mid].last_char)  lo = mid + 1;
-        else {
-            *out_off = ranges[mid].idx[cp - ranges[mid].first_char];
-            return true;
+        const int mid = (lo + hi) >> 1;
+        if (cp < d[mid].first) {
+            hi = mid - 1;
+        } else {
+            const unsigned k = (unsigned)cp - d[mid].first;
+            if (k >= (unsigned)(d[mid + 1].base - d[mid].base))
+                lo = mid + 1;
+            else
+                return (int)(d[mid].base + k);
         }
     }
-    return false;
+    return -1;
+}
+
+/* The record of @p slot, alias followed; NULL for an empty slot. */
+static IRAM_ATTR const uint8_t *slot_record(unsigned slot)
+{
+    const unsigned d = s_tab.delta[slot];
+    if (d == FONT_SLOT_EMPTY)
+        return NULL;
+    const uint8_t *p = s_tab.pool + s_tab.anchor[slot >> 3] + d;
+    if (*p == FONT_REC_ALIAS)
+        p = s_tab.pool + (p[1] | (p[2] << 8));
+    return p;
 }
 
 /* Runs before EVERY glyph decode, so its width matters. Measured on internal
@@ -329,19 +267,18 @@ static IRAM_ATTR uint16_t read_symbol16(const uint8_t **pp)
         uint16_t hi = *p++;
         val = (uint16_t)(lo | (hi << 8));
     } else {
-        val = s_palette[idx];
+        val = s_tab.palette[idx];
     }
     *pp = p;
     return val;
 }
 
-/* Decode one glyph record at `pool + offset` into `out` (already
- * zero-filled by the caller). Header layout depends on the active cell
- * height: h==16 packs start/len into one byte, h>16 uses two. PackBits body
- * decodes exactly `len` rows starting at row `start`. */
-static IRAM_ATTR void decode_record(const uint8_t *pool, uint16_t offset, void *out)
+/* Decode the plain record at @p p into @p out (already zero-filled by the
+ * caller). Header layout depends on the active cell height: h==16 packs
+ * start/len into one byte, h>16 uses two. PackBits body decodes exactly
+ * `len` rows starting at row `start`. */
+static IRAM_ATTR void decode_record(const uint8_t *p, void *out)
 {
-    const uint8_t *p = pool + offset;
     int start, len;
 
     if (s_height == 16) {
@@ -395,37 +332,55 @@ static IRAM_ATTR void decode_record(const uint8_t *pool, uint16_t offset, void *
     }
 }
 
-/* Regular-face decode: bsearch miss falls back to '?' (U+003F). If '?' is
- * itself missing from the ranges, `out` stays zeroed. The up-front
- * zero_fill makes a recursive fallback unnecessary. */
+/* Braille U+2800 + @p bits from the size's dot rule (terminus_font.h).
+ * Dots 1-3 and 7 form the left column, dots 4-6 and 8 the right. */
+static IRAM_ATTR void decode_braille(unsigned bits, void *out)
+{
+    const FontBraille *b = &s_tab.braille;
+    unsigned l = (bits & 7u) | ((bits >> 3) & 8u);
+    unsigned r = ((bits >> 3) & 7u) | ((bits >> 4) & 8u);
+    int row = b->row0;
+    for (int i = 0; i < 4; i++, row += b->pitch, l >>= 1, r >>= 1) {
+        const unsigned m = ((l & 1u) ? b->mask_l : 0u) | ((r & 1u) ? b->mask_r : 0u);
+        if (!m)
+            continue;
+        for (int k = 0; k < b->dot_h; k++) {
+            if (s_rb == 1)
+                ((uint8_t *)out)[row + k] |= (uint8_t)m;
+            else
+                ((uint16_t *)out)[row + k] |= (uint16_t)m;
+        }
+    }
+}
+
+/* Regular-face decode. An empty slot or a codepoint outside every range
+ * decodes '?'; if '?' itself is missing, `out` stays zeroed. */
 static IRAM_ATTR void decode_regular(uint16_t cp, void *out)
 {
     zero_fill(out, s_glyph_bytes);
 
-    uint16_t off;
-    if (lookup_offset(s_ranges, s_num_ranges, cp, &off)) {
-        decode_record(s_pool, off, out);
+    if (s_tab.braille.dot_h && (unsigned)cp - 0x2800u < 256u) {
+        decode_braille((unsigned)cp - 0x2800u, out);
         return;
     }
-    if (cp != 0x003F) {
-        uint16_t qoff;
-        if (lookup_offset(s_ranges, s_num_ranges, 0x003F, &qoff))
-            decode_record(s_pool, qoff, out);
-    }
+    const int slot = lookup_slot(cp);
+    const uint8_t *rec = slot >= 0 ? slot_record((unsigned)slot) : NULL;
+    if (!rec)
+        rec = s_qrec;
+    if (rec)
+        decode_record(rec, out);
 }
 
 #if FONT_BOLD_ENABLED
-/* Smear one pixel in the face's smear direction, in place, per row. 8x16 is
- * the only LEFT-smearing (rb==1) size; 10x20/12x24 smear RIGHT (rb==2). The
- * per-variant s_bold_smear_left flag drives the choice, not rb, per spec. */
-/* The smear is a per-row shift-or with no carry between rows. This makes it
+/* Smear one pixel, in place, per row: left when @p left, else right. The
+ * smear is a per-row shift-or with no carry between rows. This makes it
  * exactly a SWAR operation. It processes 4 rows (rb==1) or 2 rows (rb==2)
  * per 32-bit word. It masks off the bit that would cross a lane boundary.
  *   left : per lane (v << 1), so clear each lane's bit 0 after shifting.
  *   right: per lane (v >> 1), so clear each lane's top bit after shifting.
- * Bit-identical to the byte/halfword loop it replaces. Both the row cache and
- * the glyph stride are 4-aligned, so the word path always applies. */
-static IRAM_ATTR void smear_glyph(void *out)
+ * Both the row cache and the glyph stride are 4-aligned, so the word path
+ * always applies. */
+static IRAM_ATTR void smear_glyph(void *out, unsigned left)
 {
     uint32_t *w = (uint32_t *)out;
     const int nrows = s_height;
@@ -434,12 +389,12 @@ static IRAM_ATTR void smear_glyph(void *out)
     if ((((uintptr_t)out & 3u) == 0) && (nrows % rows_per_word) == 0) {
         const int nw = nrows / rows_per_word;
         if (s_rb == 1) {
-            if (s_bold_smear_left)
+            if (left)
                 for (int i = 0; i < nw; i++) w[i] |= (w[i] << 1) & 0xFEFEFEFEu;
             else
                 for (int i = 0; i < nw; i++) w[i] |= (w[i] >> 1) & 0x7F7F7F7Fu;
         } else {
-            if (s_bold_smear_left)
+            if (left)
                 for (int i = 0; i < nw; i++) w[i] |= (w[i] << 1) & 0xFFFEFFFEu;
             else
                 for (int i = 0; i < nw; i++) w[i] |= (w[i] >> 1) & 0x7FFF7FFFu;
@@ -452,17 +407,52 @@ static IRAM_ATTR void smear_glyph(void *out)
         uint8_t *rows = (uint8_t *)out;
         for (int r = 0; r < nrows; r++) {
             uint8_t v = rows[r];
-            rows[r] = s_bold_smear_left ? (uint8_t)(v | ((v << 1) & 0xFF))
-                                        : (uint8_t)(v | (v >> 1));
+            rows[r] = left ? (uint8_t)(v | ((v << 1) & 0xFF)) : (uint8_t)(v | (v >> 1));
         }
     } else {
         uint16_t *rows = (uint16_t *)out;
         for (int r = 0; r < nrows; r++) {
             uint16_t v = rows[r];
-            rows[r] = s_bold_smear_left ? (uint16_t)(v | ((v << 1) & 0xFFFF))
-                                        : (uint16_t)(v | (v >> 1));
+            rows[r] = left ? (uint16_t)(v | ((v << 1) & 0xFFFF)) : (uint16_t)(v | (v >> 1));
         }
     }
+}
+
+/* Plain C on purpose: __builtin_popcount calls a libgcc routine in flash. */
+static IRAM_ATTR unsigned popcount32(uint32_t v)
+{
+    v = v - ((v >> 1) & 0x55555555u);
+    v = (v & 0x33333333u) + ((v >> 2) & 0x33333333u);
+    return (((v + (v >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24;
+}
+
+/* Bold for @p cp: returns false when cp is outside the bold ranges. */
+static IRAM_ATTR bool decode_bold(uint16_t cp, void *out)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < s_tab.num_bold_ranges; i++) {
+        const FontBoldRange *br = &s_tab.bold_ranges[i];
+        const unsigned k = (unsigned)cp - br->first;
+        if (k >= br->count) {
+            n += br->count;
+            continue;
+        }
+        n += k;
+        const unsigned w   = n >> 5;
+        const uint32_t bit = 1u << (n & 31u);
+        if (s_tab.bold_exc[w] & bit) {
+            zero_fill(out, s_glyph_bytes);
+            const uint8_t *rec = slot_record(s_tab.bold_base + s_tab.bold_rank[w]
+                                             + popcount32(s_tab.bold_exc[w] & (bit - 1u)));
+            if (rec)
+                decode_record(rec, out);
+        } else {
+            decode_regular(cp, out);
+            smear_glyph(out, s_tab.smear_left ^ ((s_tab.bold_opp[w] & bit) ? 1u : 0u));
+        }
+        return true;
+    }
+    return false;
 }
 #endif
 
@@ -494,23 +484,9 @@ static IRAM_ATTR void decode_uncached(uint16_t cp, bool bold, void *out)
     }
 
 #if FONT_BOLD_ENABLED
-    if (bold) {
-        uint16_t off;
-        if (lookup_offset(s_bold_ranges, s_num_bold, cp, &off)) {
-            if (off == 0xFFFF) {
-                /* Synthesize: regular glyph, then smear — pixel-identical to
-                 * the real Terminus bold per the generator's guarantee. */
-                decode_regular(cp, out);
-                smear_glyph(out);
-            } else {
-                /* Real bold (or stored-normal) exception record. */
-                zero_fill(out, s_glyph_bytes);
-                decode_record(s_bold_pool, off, out);
-            }
-            return;
-        }
-        /* Outside the bold subset: regular glyph, no smear. */
-    }
+    /* Outside the bold ranges, bold text shows the regular glyph. */
+    if (bold && decode_bold(cp, out))
+        return;
 #else
     (void)bold;
 #endif

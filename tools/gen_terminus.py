@@ -58,12 +58,18 @@ BOLD_SUBSET = [
     (0x0400, 0x045F),   # Cyrillic (basic Russian + extensions)
 ]
 
-# gap*2 < 8 (one FontRange directory entry) <=> gap <= 3
+# A gap codepoint costs one delta byte; a directory entry costs 4 B.
 MAX_MERGE_GAP = 3
+
+BRAILLE_LO = 0x2800     # U+2800..28FF are drawn by a rule, not stored
+SLOT_BLOCK = 8          # slots per 16-bit anchor in the index
+SLOT_EMPTY = 0xFF       # delta value: no glyph here, draw '?'
+REC_ALIAS = 0xFE        # record tag: u16 pool offset of the real record follows
+REC_RESERVED = 0xFF     # record tag kept free for a later record kind
 
 # Consistency check pinned to TERMINUS_VERSION -- update these counts (from
 # the tool's own report) when bumping the version.
-EXPECTED_BOLD_EXCEPTIONS = {8: 150, 10: 67, 12: 56}
+EXPECTED_BOLD_EXCEPTIONS = {8: 80, 10: 49, 12: 30}
 
 
 def fetch_bdfs(src):
@@ -294,48 +300,94 @@ def packbits_encode(rows, scost, emit_symbol):
     return out
 
 
+def lane_smear(rows, width, left):
+    """Bold smear exactly as the C decoder does it: one pixel per row, no
+    carry between rows, masked to the storage lane (8 or 16 bits), not to
+    the glyph width."""
+    lane = 0xFF if width <= 8 else 0xFFFF
+    if left:
+        return [(r | (r << 1)) & lane for r in rows]
+    return [r | (r >> 1) for r in rows]
+
+
+def braille_rows(bits, rule, height):
+    """Draw braille pattern `bits` (U+2800 + bits) from the size's rule."""
+    rows = [0] * height
+    left = (bits & 7) | ((bits >> 3) & 8)       # dots 1, 2, 3, 7
+    right = ((bits >> 3) & 7) | ((bits >> 4) & 8)  # dots 4, 5, 6, 8
+    for i in range(4):
+        m = ((rule["mask_l"] if (left >> i) & 1 else 0)
+             | (rule["mask_r"] if (right >> i) & 1 else 0))
+        if m:
+            for k in range(rule["dot_h"]):
+                rows[rule["row0"] + i * rule["pitch"] + k] |= m
+    return rows
+
+
+def braille_rule(normal, height):
+    """The rule that draws all 256 braille glyphs, or None if the font has
+    gaps or any glyph breaks the rule (they then stay in the tables)."""
+    cps = range(BRAILLE_LO, BRAILLE_LO + 256)
+    if any(cp not in normal for cp in cps):
+        return None
+    dot1, dot2, dot4 = normal[0x2801], normal[0x2802], normal[0x2808]
+    ys1 = [y for y, r in enumerate(dot1) if r]
+    ys2 = [y for y, r in enumerate(dot2) if r]
+    if not ys1 or not ys2:
+        return None
+    rule = {"row0": ys1[0], "pitch": ys2[0] - ys1[0], "dot_h": len(ys1),
+            "mask_l": dot1[ys1[0]], "mask_r": dot4[ys1[0]]}
+    if rule["pitch"] <= 0 or rule["row0"] + 3 * rule["pitch"] + rule["dot_h"] > height:
+        return None
+    if any(braille_rows(cp - BRAILLE_LO, rule, height) != normal[cp] for cp in cps):
+        return None
+    return rule
+
+
 def build_font_data(width, height, normal, real_bold):
     """normal: {cp: [row_int; height]} full regular coverage.
     real_bold: {cp: [row_int; height]} from the bold BDF; a cp absent there
     keeps its normal glyph as the true bold form."""
     rb = 1 if width <= 8 else 2
     font_cps = set(normal)
-    reg_ranges = contiguous_ranges(font_cps)
-    reg_crop = {cp: crop(rows, height) for cp, rows in normal.items()}
 
+    braille = braille_rule(normal, height)
+    if braille is None:
+        print(f"warn: {width}x{height} braille does not follow the dot rule; "
+              f"kept in the tables")
+    table_cps = sorted(cp for cp in font_cps
+                       if not (braille and BRAILLE_LO <= cp < BRAILLE_LO + 256))
+    ranges = merge_ranges(contiguous_ranges(table_cps))
+    slot_rows = [normal.get(cp) for lo, hi in ranges for cp in range(lo, hi + 1)]
+    n_reg_slots = len(slot_rows)
+    n_gaps = sum(1 for r in slot_rows if r is None)
+
+    # --- bold: smear default way, smear opposite way, or store ---
     bold_ranges = bold_ranges_for(font_cps)
     assert len(bold_ranges) == 3, f"expected 3 bold ranges, got {bold_ranges}"
     bold_cps = [cp for lo, hi in bold_ranges for cp in range(lo, hi + 1)]
-
-    def smear_row(r):
-        return (r | ((r << 1) & 0xFF)) if width == 8 else (r | (r >> 1))
-
-    exc_crop = {}
-    for cp in bold_cps:
+    smear_left = width == 8
+    exc_bits, opp_bits = [], []
+    for bit, cp in enumerate(bold_cps):
         true_bold = real_bold.get(cp, normal[cp])
-        smeared = [smear_row(r) for r in normal[cp]]
-        if true_bold != smeared:
-            exc_crop[cp] = crop(true_bold, height)
+        if lane_smear(normal[cp], width, smear_left) == true_bold:
+            continue
+        if lane_smear(normal[cp], width, not smear_left) == true_bold:
+            opp_bits.append(bit)
+        else:
+            exc_bits.append(bit)
+            slot_rows.append(true_bold)
 
     # --- shared row palette (rb==2 sizes only) ---
-    palette = []
-    row_to_idx = {}
+    stored = {crop(rows, height) for rows in slot_rows if rows is not None}
+    palette, row_to_idx = [], {}
     if rb == 2:
-        freq = Counter()
-        for rec in set(reg_crop.values()):
-            for row in rec[2]:
-                freq[row] += 1
-        for rec in set(exc_crop.values()):
-            for row in rec[2]:
-                freq[row] += 1
-        ordered = sorted(freq, key=lambda r: (-freq[r], r))
-        palette = ordered[:255]
+        freq = Counter(row for rec in stored for row in rec[2])
+        palette = sorted(freq, key=lambda r: (-freq[r], r))[:255]
         row_to_idx = {r: i for i, r in enumerate(palette)}
 
     def scost(sym):
-        if rb == 1:
-            return 1
-        return 1 if sym in row_to_idx else 3
+        return 1 if rb == 1 or sym in row_to_idx else 3
 
     def emit_symbol(out, sym):
         if rb == 1:
@@ -347,79 +399,95 @@ def build_font_data(width, height, normal, real_bold):
             out.append(sym & 0xFF)
             out.append((sym >> 8) & 0xFF)
 
+    encoded = {}
+
     def encode_record(rec):
-        start, ln, rows = rec
-        if ln == 0:
-            return bytearray([0, 0])
-        if height == 16:
-            header = bytearray([((start & 0xF) << 4) | ((ln - 1) & 0xF)])
-        else:
-            header = bytearray([start, ln])
-        return header + packbits_encode(list(rows), scost, emit_symbol)
-
-    def build_pool(crop_map, cp_order):
-        pool = bytearray()
-        offsets = {}
-        n_records = 0
-        for cp in cp_order:
-            rec = crop_map[cp]
-            if rec not in offsets:
-                offsets[rec] = len(pool)
-                pool += encode_record(rec)
-                n_records += 1
-        assert len(pool) <= 65534, f"pool too large: {len(pool)} bytes"
-        return bytes(pool), offsets, n_records
-
-    reg_pool, reg_offsets, reg_nrec = build_pool(reg_crop, sorted(reg_crop))
-    if exc_crop:
-        bold_pool, bold_offsets, bold_nrec = build_pool(exc_crop, sorted(exc_crop))
-    else:
-        bold_pool, bold_offsets, bold_nrec = b"", {}, 0
-
-    assert 0x3F in reg_crop, "'?' (U+003F) missing from regular coverage"
-    q_offset = reg_offsets[reg_crop[0x3F]]
-
-    merged_reg_ranges = merge_ranges(reg_ranges)
-    reg_range_data = []
-    for lo, hi in merged_reg_ranges:
-        idx = []
-        for cp in range(lo, hi + 1):
-            off = reg_offsets[reg_crop[cp]] if cp in reg_crop else q_offset
-            assert off < len(reg_pool)
-            idx.append(off)
-        reg_range_data.append((lo, hi, idx))
-
-    bold_range_data = []
-    for lo, hi in bold_ranges:
-        idx = []
-        for cp in range(lo, hi + 1):
-            if cp in exc_crop:
-                off = bold_offsets[exc_crop[cp]]
-                assert off < len(bold_pool)
-                idx.append(off)
+        if rec not in encoded:
+            start, ln, rows = rec
+            if ln == 0:
+                body = bytearray([0, 0])
+            elif height == 16:
+                body = bytearray([((start & 0xF) << 4) | ((ln - 1) & 0xF)])
+                body += packbits_encode(list(rows), scost, emit_symbol)
             else:
-                idx.append(0xFFFF)
-        bold_range_data.append((lo, hi, idx))
+                body = bytearray([start, ln]) + packbits_encode(list(rows), scost, emit_symbol)
+            assert body[0] < REC_ALIAS, "record header collides with a record tag"
+            encoded[rec] = bytes(body)
+        return encoded[rec]
+
+    # --- pool in slot order; a repeated glyph becomes an alias ---
+    pool = bytearray()
+    placed = {}
+    offsets = []
+    n_alias = 0
+    for rows in slot_rows:
+        offsets.append(len(pool))
+        if rows is None:
+            continue
+        rec = crop(rows, height)
+        body = encode_record(rec)
+        if rec in placed and len(body) > 3:
+            t = placed[rec]
+            pool += bytes([REC_ALIAS, t & 0xFF, t >> 8])
+            n_alias += 1
+        else:
+            placed.setdefault(rec, len(pool))
+            pool += body
+    if len(pool) > 0xFFFF:
+        sys.exit(f"{width}x{height}: pool too large ({len(pool)} B)")
+
+    anchors, delta = [], []
+    for i, rows in enumerate(slot_rows):
+        if i % SLOT_BLOCK == 0:
+            anchors.append(offsets[i])
+        if rows is None:
+            delta.append(SLOT_EMPTY)
+            continue
+        d = offsets[i] - anchors[-1]
+        if d >= SLOT_EMPTY:
+            sys.exit(f"{width}x{height}: slot {i} is {d} B past its block anchor "
+                     f"(limit {SLOT_EMPTY - 1}); shrink SLOT_BLOCK")
+        delta.append(d)
+
+    directory, base = [], 0
+    for lo, hi in ranges:
+        directory.append((lo, base))
+        base += hi - lo + 1
+    directory.append((0xFFFF, base))
+
+    words = (len(bold_cps) + 31) // 32
+    bold_exc, bold_opp = [0] * words, [0] * words
+    for b in exc_bits:
+        bold_exc[b >> 5] |= 1 << (b & 31)
+    for b in opp_bits:
+        bold_opp[b >> 5] |= 1 << (b & 31)
+    bold_rank, acc = [], 0
+    for w in bold_exc:
+        bold_rank.append(acc)
+        acc += bin(w).count("1")
+    if bold_rank[-1] > 0xFF:
+        sys.exit(f"{width}x{height}: bold rank overflows a byte")
 
     return {
         "width": width, "height": height, "rb": rb,
-        "reg_pool": reg_pool, "reg_nrec": reg_nrec,
-        "reg_range_data": reg_range_data,
-        "bold_pool": bold_pool, "bold_nrec": bold_nrec,
-        "bold_range_data": bold_range_data,
-        "palette": palette,
-        "n_glyphs": len(normal), "n_bold_cps": len(bold_cps),
-        "exception_count": len(exc_crop),
-        "smear_left": 1 if width == 8 else 0,
+        "ranges": ranges, "directory": directory,
+        "anchors": anchors, "delta": delta, "pool": bytes(pool),
+        "palette": palette, "braille": braille,
+        "n_glyphs": len(normal), "n_table_glyphs": len(table_cps),
+        "n_gaps": n_gaps, "n_reg_slots": n_reg_slots, "n_alias": n_alias,
+        "n_records": len(placed),
+        "bold_ranges": [(lo, hi - lo + 1) for lo, hi in bold_ranges],
+        "bold_exc": bold_exc, "bold_opp": bold_opp, "bold_rank": bold_rank,
+        "n_bold_cps": len(bold_cps), "exception_count": len(exc_bits),
+        "opposite_count": len(opp_bits), "smear_left": int(smear_left),
     }
 
 
-# Self-verification decodes the encoded pools and compares each codepoint
-# against the BDF cells. This module reimplements font_renderer.c's
-# decoder in Python, so the check matches the exact renderer semantics.
+# Self-verification decodes the emitted arrays exactly as font_renderer.c
+# does and compares every codepoint against the source cells.
 
 def decode_record(pool, offset, height, rb, palette):
-    """Reimplementation of the v1 decoder for one glyph record."""
+    """Reimplementation of the record decoder (alias already followed)."""
     if height == 16:
         b0 = pool[offset]
         start = (b0 >> 4) & 0xF
@@ -432,133 +500,153 @@ def decode_record(pool, offset, height, rb, palette):
         if ln == 0:
             return [0] * height
 
+    def symbol():
+        nonlocal pos
+        if rb == 1:
+            pos += 1
+            return pool[pos - 1]
+        pidx = pool[pos]
+        pos += 1
+        if pidx == 0xFF:
+            pos += 2
+            return pool[pos - 2] | (pool[pos - 1] << 8)
+        return palette[pidx]
+
     body = []
-    produced = 0
-    while produced < ln:
+    while len(body) < ln:
         c = pool[pos]
         pos += 1
         if c < 0x80:
-            n = c + 1
-            for _ in range(n):
-                if rb == 1:
-                    sym = pool[pos]
-                    pos += 1
-                else:
-                    pidx = pool[pos]
-                    pos += 1
-                    if pidx == 0xFF:
-                        sym = pool[pos] | (pool[pos + 1] << 8)
-                        pos += 2
-                    else:
-                        sym = palette[pidx]
-                body.append(sym)
-            produced += n
+            body += [symbol() for _ in range(c + 1)]
         else:
-            n = (c & 0x7F) + 2
-            if rb == 1:
-                sym = pool[pos]
-                pos += 1
-            else:
-                pidx = pool[pos]
-                pos += 1
-                if pidx == 0xFF:
-                    sym = pool[pos] | (pool[pos + 1] << 8)
-                    pos += 2
-                else:
-                    sym = palette[pidx]
-            body.extend([sym] * n)
-            produced += n
-    assert produced == ln, f"packbits overrun at offset {offset}"
-
+            body += [symbol()] * ((c & 0x7F) + 2)
+    assert len(body) == ln, f"packbits overrun at offset {offset}"
     rows = [0] * height
-    for i, v in enumerate(body):
-        rows[start + i] = v
+    rows[start:start + ln] = body
     return rows
 
 
+def slot_offset(data, slot):
+    d = data["delta"][slot]
+    if d == SLOT_EMPTY:
+        return None
+    pool = data["pool"]
+    off = data["anchors"][slot // SLOT_BLOCK] + d
+    if pool[off] == REC_ALIAS:
+        off = pool[off + 1] | (pool[off + 2] << 8)
+        assert pool[off] < REC_ALIAS, "alias points at another tag"
+    return off
+
+
+def lookup_slot(data, cp):
+    d = data["directory"]
+    lo, hi = 0, len(d) - 2
+    while lo <= hi:
+        mid = (lo + hi) >> 1
+        first, base = d[mid]
+        if cp < first:
+            hi = mid - 1
+        elif cp - first >= d[mid + 1][1] - base:
+            lo = mid + 1
+        else:
+            return base + cp - first
+    return None
+
+
+def decode_regular(data, cp):
+    h, rb, pal = data["height"], data["rb"], data["palette"]
+    if data["braille"] and BRAILLE_LO <= cp < BRAILLE_LO + 256:
+        return braille_rows(cp - BRAILLE_LO, data["braille"], h)
+    slot = lookup_slot(data, cp)
+    off = slot_offset(data, slot) if slot is not None else None
+    if off is None:
+        q = lookup_slot(data, 0x3F)
+        off = slot_offset(data, q) if q is not None else None
+        if off is None:
+            return [0] * h
+    return decode_record(data["pool"], off, h, rb, pal)
+
+
+def decode_glyph(data, cp, bold):
+    if bold:
+        base = 0
+        for first, count in data["bold_ranges"]:
+            d = cp - first
+            if 0 <= d < count:
+                bit = base + d
+                w, m = bit >> 5, 1 << (bit & 31)
+                if data["bold_exc"][w] & m:
+                    slot = (data["n_reg_slots"] + data["bold_rank"][w]
+                            + bin(data["bold_exc"][w] & (m - 1)).count("1"))
+                    return decode_record(data["pool"], slot_offset(data, slot),
+                                         data["height"], data["rb"], data["palette"])
+                left = data["smear_left"] ^ (1 if data["bold_opp"][w] & m else 0)
+                return lane_smear(decode_regular(data, cp), data["width"], left)
+            base += count
+    return decode_regular(data, cp)
+
+
 def verify_data(data, normal, real_bold):
-    width, height, rb = data["width"], data["height"], data["rb"]
-    palette = data["palette"] or None
-    pool, bpool = data["reg_pool"], data["bold_pool"]
+    width, height = data["width"], data["height"]
     q_cell = normal[0x3F]
-
-    def smear_row(r):
-        return (r | ((r << 1) & 0xFF)) if width == 8 else (r | (r >> 1))
-
     errors = []
-    cp_off = {}
-    for lo, hi, idx in data["reg_range_data"]:
-        for i, cp in enumerate(range(lo, hi + 1)):
-            cp_off[cp] = idx[i]
-            want = normal.get(cp, q_cell)     # gap cps decode as '?'
-            got = decode_record(pool, idx[i], height, rb, palette)
-            if got != want:
-                errors.append(f"regular U+{cp:04X}")
-
-    for lo, hi, idx in data["bold_range_data"]:
-        for i, cp in enumerate(range(lo, hi + 1)):
+    checked = 0
+    covered = {cp for lo, hi in data["ranges"] for cp in range(lo, hi + 1)}
+    for cp in sorted(set(normal) | covered | {0x0001, 0x2FFF, 0xE000, 0xFFFE}):
+        want = normal.get(cp, q_cell)
+        if decode_glyph(data, cp, False) != want:
+            errors.append(f"regular U+{cp:04X}")
+        checked += 1
+    for first, count in data["bold_ranges"]:
+        for cp in range(first, first + count):
             want = real_bold.get(cp, normal[cp])
-            if idx[i] == 0xFFFF:
-                got = [smear_row(r)
-                       for r in decode_record(pool, cp_off[cp], height, rb, palette)]
-            else:
-                got = decode_record(bpool, idx[i], height, rb, palette)
-            if got != want:
+            if decode_glyph(data, cp, True) != want:
                 errors.append(f"bold U+{cp:04X}")
-
     if errors:
         for e in errors[:20]:
             print("MISMATCH:", e)
         sys.exit(f"FAIL {width}x{height}: {len(errors)} decode mismatch(es)")
-    print(f"verify {width}x{height}: {len(cp_off)} regular cps + "
+    print(f"verify {width}x{height}: {checked} regular cps + "
           f"{data['n_bold_cps']} bold cps decode pixel-exact")
 
 
-def face_stats(range_data, pool, nrec, n_real):
-    idx_cps = sum(hi - lo + 1 for lo, hi, _ in range_data)
+def table_bytes(data):
+    """Bytes the boot copy places in DRAM, per array."""
+    words = len(data["bold_exc"])
     return {
-        "idx_cps": idx_cps, "n_real": n_real, "nrec": nrec,
-        "pool_b": len(pool), "idx_b": idx_cps * 2,
-        "dir_b": len(range_data) * 8,     # sizeof(FontRange), 4B pointer
-        "n_ranges": len(range_data),
+        "directory": 4 * len(data["directory"]),
+        "anchors": 2 * len(data["anchors"]),
+        "deltas": len(data["delta"]),
+        "pool": len(data["pool"]),
+        "palette": 2 * len(data["palette"]),
+        "bold maps": 4 * len(data["bold_ranges"]) + 9 * words,
     }
 
 
-def build_stats(data, real_bold_differs):
+def build_stats(data, flat):
     gb = data["height"] * data["rb"]
-    reg = face_stats(data["reg_range_data"], data["reg_pool"],
-                     data["reg_nrec"], data["n_glyphs"])
-    bold = face_stats(data["bold_range_data"], data["bold_pool"],
-                      data["bold_nrec"], data["exception_count"])
-    pal_b = len(data["palette"]) * 2
-    reg_total = reg["pool_b"] + reg["idx_b"] + reg["dir_b"]
-    bold_total = bold["pool_b"] + bold["idx_b"] + bold["dir_b"]
-    total = reg_total + bold_total + pal_b
-
-    # The flat row-array equivalent uses one uncompressed row array over the
-    # same merged ranges. It also carries the pre-v1 sparse bold table
-    # (true-bold != normal).
-    flat = (reg["idx_cps"] + real_bold_differs) * gb \
-         + reg["dir_b"] + bold["dir_b"]
-
+    b = table_bytes(data)
+    total = sum(b.values())
+    n_slots = len(data["delta"])
+    n_exc = data["exception_count"]
     lines = [
-        f"regular  {reg['n_real']} glyphs (+{reg['idx_cps'] - reg['n_real']} "
-        f"range-gap cps -> '?') in {reg['n_ranges']} ranges",
-        f"         pool {reg['pool_b']} B / {reg['nrec']} unique records "
-        f"= {reg['pool_b'] / reg['nrec']:.1f} B/record "
-        f"({reg['pool_b'] / reg['n_real']:.1f} B/glyph vs {gb} B flat)",
-        f"         idx {reg['idx_b']} B, range dir {reg['dir_b']} B",
+        f"regular  {data['n_glyphs']} glyphs: {data['n_table_glyphs']} in "
+        f"{len(data['ranges'])} ranges (+{data['n_gaps']} range-gap cps -> '?')"
+        + (", 256 braille drawn by rule" if data["braille"] else ""),
+        f"slots    {n_slots} ({data['n_reg_slots']} regular + {n_exc} bold), "
+        f"index {b['anchors']} B anchors + {b['deltas']} B deltas, "
+        f"directory {b['directory']} B",
+        f"pool     {b['pool']} B: {data['n_records']} records + "
+        f"{data['n_alias']} aliases ({b['pool'] / max(1, n_slots - data['n_gaps']):.1f} "
+        f"B/glyph vs {gb} B flat)",
     ]
-    if pal_b:
-        lines.append(f"palette  {len(data['palette'])} rows, {pal_b} B "
-                     f"(shared regular/bold)")
-    smear = data["n_bold_cps"] - data["exception_count"]
+    if b["palette"]:
+        lines.append(f"palette  {len(data['palette'])} rows, {b['palette']} B")
+    smeared = data["n_bold_cps"] - n_exc
     lines += [
-        f"bold     {data['n_bold_cps']} cps in {bold['n_ranges']} ranges: "
-        f"{smear} smear-synthesized, {data['exception_count']} stored "
-        f"({bold['nrec']} unique records)",
-        f"         pool {bold['pool_b']} B, idx {bold['idx_b']} B, "
-        f"range dir {bold['dir_b']} B",
+        f"bold     {data['n_bold_cps']} cps in {len(data['bold_ranges'])} ranges: "
+        f"{smeared} smeared ({data['opposite_count']} the opposite way), "
+        f"{n_exc} stored; maps {b['bold maps']} B",
         f"total    {total} B   "
         f"(flat row tables: {flat} B -> {100.0 * (total - flat) / flat:+.1f}%)",
     ]
@@ -567,7 +655,7 @@ def build_stats(data, real_bold_differs):
 
 C_HEADER = """\
 /*
- * {w}x{h} Esperdeck glyph tables — compressed format v1 (spec in
+ * {w}x{h} Esperdeck glyph tables — compressed format v2 (spec in
  * terminus_font.h, encoder in tools/gen_terminus.py).
  *
  * Derived from the Terminus Font {ver} ({nsrc} + {bsrc}).
@@ -600,61 +688,65 @@ def _hex_lines(vals, fmt, per_line, indent="    "):
     return out
 
 
-def _emit_face(parts, prefix, range_data, pool):
-    parts.append(f"static const uint8_t {prefix}pool[] = {{\n")
-    parts.extend(_hex_lines(list(pool), "0x{:02X}", 16))
-    parts.append("};\n\n")
-    for lo, hi, idx in range_data:
-        parts.append(f"static const uint16_t {prefix}idx_{lo:04X}_{hi:04X}[] = {{\n")
-        parts.extend(_hex_lines(idx, "0x{:04X}", 8))
-        parts.append("};\n\n")
-    parts.append(f"static const FontRange {prefix}ranges[] = {{\n")
-    for lo, hi, _ in range_data:
-        parts.append(f"    {{0x{lo:04X}, 0x{hi:04X}, {prefix}idx_{lo:04X}_{hi:04X}}},\n")
+def _array(parts, ctype, name, vals, fmt, per_line):
+    parts.append(f"static const {ctype} {name}[] = {{\n")
+    parts.extend(_hex_lines(vals, fmt, per_line))
     parts.append("};\n\n")
 
 
 def emit_c(out_path, data, stats_lines, nsrc, bsrc):
     w, h = data["width"], data["height"]
-    base = f"terminus{w}x{h}"
-    has_pal = bool(data["palette"])
     stats = "\n".join(f" * {ln}".rstrip() for ln in
                       ["Size stats:"] + ["  " + s for s in stats_lines])
-
     parts = [C_HEADER.format(w=w, h=h, ver=TERMINUS_VERSION,
                              nsrc=nsrc, bsrc=bsrc, stats=stats)]
 
-    _emit_face(parts, "r_", data["reg_range_data"], data["reg_pool"])
-
+    _array(parts, "uint8_t", "pool", list(data["pool"]), "0x{:02X}", 16)
+    _array(parts, "uint16_t", "anchor", data["anchors"], "0x{:04X}", 8)
+    _array(parts, "uint8_t", "delta", data["delta"], "0x{:02X}", 16)
+    parts.append("static const FontDirEntry dir[] = {\n")
+    parts.extend(f"    {{0x{lo:04X}, {base}}},\n" for lo, base in data["directory"])
+    parts.append("};\n\n")
+    has_pal = bool(data["palette"])
     if has_pal:
-        parts.append("static const uint16_t pal[] = {\n")
-        parts.extend(_hex_lines(data["palette"], "0x{:04X}", 8))
-        parts.append("};\n\n")
-
-    parts.append(
-        f"const FontFace {base}_regular = {{\n"
-        f"    .ranges      = r_ranges,\n"
-        f"    .pool        = r_pool,\n"
-        f"    .palette     = {'pal' if has_pal else 'NULL'},\n"
-        f"    .num_ranges  = {len(data['reg_range_data'])},\n"
-        f"    .pool_bytes  = {len(data['reg_pool'])},\n"
-        f"    .palette_len = {len(data['palette'])},\n"
-        f"    .smear_left  = 0,\n"
-        f"}};\n\n")
+        _array(parts, "uint16_t", "pal", data["palette"], "0x{:04X}", 8)
 
     parts.append("#if FONT_BOLD_ENABLED\n\n")
-    _emit_face(parts, "b_", data["bold_range_data"], data["bold_pool"])
+    parts.append("static const FontBoldRange bold_ranges[] = {\n")
+    parts.extend(f"    {{0x{lo:04X}, {n}}},\n" for lo, n in data["bold_ranges"])
+    parts.append("};\n\n")
+    _array(parts, "uint32_t", "bold_exc", data["bold_exc"], "0x{:08X}u", 4)
+    _array(parts, "uint32_t", "bold_opp", data["bold_opp"], "0x{:08X}u", 4)
+    _array(parts, "uint8_t", "bold_rank", data["bold_rank"], "{}", 16)
+    parts.append("#endif /* FONT_BOLD_ENABLED */\n\n")
+
+    br = data["braille"] or {"row0": 0, "pitch": 0, "dot_h": 0, "mask_l": 0, "mask_r": 0}
     parts.append(
-        f"const FontFace {base}_bold = {{\n"
-        f"    .ranges      = b_ranges,\n"
-        f"    .pool        = b_pool,\n"
+        f"const FontTables terminus{w}x{h} = {{\n"
+        f"    .dir         = dir,\n"
+        f"    .anchor      = anchor,\n"
+        f"    .delta       = delta,\n"
+        f"    .pool        = pool,\n"
         f"    .palette     = {'pal' if has_pal else 'NULL'},\n"
-        f"    .num_ranges  = {len(data['bold_range_data'])},\n"
-        f"    .pool_bytes  = {len(data['bold_pool'])},\n"
+        f"#if FONT_BOLD_ENABLED\n"
+        f"    .bold_ranges = bold_ranges,\n"
+        f"    .bold_exc    = bold_exc,\n"
+        f"    .bold_opp    = bold_opp,\n"
+        f"    .bold_rank   = bold_rank,\n"
+        f"    .num_bold_ranges = {len(data['bold_ranges'])},\n"
+        f"    .bold_words  = {len(data['bold_exc'])},\n"
+        f"#endif\n"
+        f"    .num_ranges  = {len(data['directory']) - 1},\n"
+        f"    .num_slots   = {len(data['delta'])},\n"
+        f"    .pool_bytes  = {len(data['pool'])},\n"
         f"    .palette_len = {len(data['palette'])},\n"
+        f"    .bold_base   = {data['n_reg_slots']},\n"
         f"    .smear_left  = {data['smear_left']},\n"
+        f"    .braille     = {{ .row0 = {br['row0']}, .pitch = {br['pitch']}, "
+        f".dot_h = {br['dot_h']},\n"
+        f"                     .mask_l = 0x{br['mask_l']:04X}, "
+        f".mask_r = 0x{br['mask_r']:04X} }},\n"
         f"}};\n\n"
-        f"#endif /* FONT_BOLD_ENABLED */\n\n"
         f"#endif /* FONT_RT_{w}X{h} */\n")
 
     Path(out_path).write_text("".join(parts), encoding="utf-8", newline="\n")
@@ -702,10 +794,15 @@ def main():
 
         verify_data(data, normal, bold)
 
+        # Flat baseline, as format v1 reported it: one plain row array over
+        # the merged ranges plus a sparse bold table.
         real_bold_differs = sum(
-            1 for lo, hi, _ in data["bold_range_data"]
-            for cp in range(lo, hi + 1) if bold.get(cp, normal[cp]) != normal[cp])
-        stats_lines, total = build_stats(data, real_bold_differs)
+            1 for lo, n in data["bold_ranges"]
+            for cp in range(lo, lo + n) if bold.get(cp, normal[cp]) != normal[cp])
+        flat_ranges = merge_ranges(contiguous_ranges(set(normal)))
+        flat = ((sum(hi - lo + 1 for lo, hi in flat_ranges) + real_bold_differs)
+                * h * data["rb"] + 8 * len(flat_ranges) + 8 * len(data["bold_ranges"]))
+        stats_lines, total = build_stats(data, flat)
 
         out_path = args.out / f"terminus{w}x{h}.c"
         emit_c(out_path, data, stats_lines, nsrc, bsrc)

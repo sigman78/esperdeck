@@ -51,10 +51,12 @@ FUNC_PATTERNS = [
     r"fx_(mono|dim)565",
     r"on_bounce_empty",
     r"display_ansi_to_rgb565",
-    r"decode_(record|regular)",
-    r"lookup_offset",
+    r"decode_(record|regular|braille|bold|uncached)",
+    r"lookup_slot",
+    r"slot_record",
     r"read_symbol16",
     r"smear_glyph",
+    r"popcount32",
     r"zero_fill",
     r"bar_(latch|tick|channels|reset|ease|abs|trail_for|spring|seek|handoff|sweep|glint|lite|fade|level|hot|rgb|blend|fill|mix)$",
 ]
@@ -68,6 +70,7 @@ DATA_PATTERNS = [
     r"g_fx_cfg", r"g_fx_frame$", r"g_fx_wobble_lut$", r"g_fx_glow_acc$",
     r"g_fx_row_stamp$", r"g_fx_(wipe|collapse|static)_", r"wob_env",
     r"s_simd_(masks|shifts)$", r"s_bounce_seen$",
+    r"s_tab$", r"s_qrec$",
 ]
 
 FUNC_RE = re.compile("^(" + "|".join(FUNC_PATTERNS) + ")")
