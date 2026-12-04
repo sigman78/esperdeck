@@ -450,6 +450,61 @@ static void set_private_mode(tsm_t *t, int32_t mode_n, bool set)
     }
 }
 
+/* The modes XTSAVE keeps, as kitty does. A list names private modes. The
+ * empty list (kitty's extension) takes the modes with no side effects. It
+ * also takes the ANSI modes IRM (-4) and LNM (-20). The alt screens and
+ * 2026 are never saved. */
+typedef struct { int16_t mode; bool in_all; } saveable_t;
+static const saveable_t s_saveable[] = {
+    { 1, true }, { 6, false }, { 7, true }, { 25, true }, { 1000, true },
+    { 2004, true }, { -4, true }, { -20, true },
+};
+#define SAVEABLE_N ((int)(sizeof s_saveable / sizeof s_saveable[0]))
+
+static bool saved_mode_value(const tsm_t *t, int32_t m)
+{
+    switch (m) {
+    case    1: return t->mode.decckm;
+    case    6: return t->mode.decom;
+    case    7: return t->mode.decawm;
+    case   25: return t->mode.dectcem;
+    case 1000: return t->mode.mouse_btn;
+    case 2004: return t->mode.bracketed;
+    case   -4: return t->mode.irm;
+    case  -20: return t->mode.lnm;
+    default:   return false;
+    }
+}
+
+static void set_saved_mode(tsm_t *t, int32_t m, bool on)
+{
+    if (m == -4)       t->mode.irm = on;
+    else if (m == -20) t->mode.lnm = on;
+    else               set_private_mode(t, m, on);
+}
+
+/* XTSAVE CSI ? Pm s and XTRESTORE CSI ? Pm r. */
+static void save_restore_modes(tsm_t *t, bool save, const int32_t *params,
+                               int nparams)
+{
+    for (int k = 0; k < SAVEABLE_N; k++) {
+        const int32_t m = s_saveable[k].mode;
+        bool named = nparams == 0 && s_saveable[k].in_all;
+        for (int i = 0; i < nparams && !named; i++) named = params[i] == m && m > 0;
+        if (!named) continue;
+        const uint16_t bit = (uint16_t)(1u << k);
+        const bool cur = saved_mode_value(t, m);
+        if (save) {
+            t->mode.saved_mask |= bit;
+            if (cur) t->mode.saved_vals |= bit;
+            else     t->mode.saved_vals &= (uint16_t)~bit;
+        } else if (t->mode.saved_mask & bit) {
+            const bool want = (t->mode.saved_vals & bit) != 0;
+            if (want != cur) set_saved_mode(t, m, want);
+        }
+    }
+}
+
 /* DECSTR. The screen, the cursor position and the alt-screen state stay.
  * Auto-wrap goes back ON, as in xterm; the DEC table turns it off, but
  * terminfo is2 for xterm-256color sends no ?7h after CSI ! p. */
@@ -573,6 +628,10 @@ static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final
             else if (p1 == 4)
                 n = snprintf(buf, sizeof buf, "\x1b[>4;%um", t->mode.mok);
             if (n > 0 && n < (int)sizeof buf) send_response(t, buf, (size_t)n);
+            return;
+        }
+        if (intermediate == 0 && (final == 's' || final == 'r')) {
+            save_restore_modes(t, final == 's', params, nparams);
             return;
         }
         if ((!set && !reset) || intermediate != 0) return;

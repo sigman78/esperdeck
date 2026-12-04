@@ -775,6 +775,82 @@ void test_dectcem_hide_show(void)
     tsm_free(t);
 }
 
+/* XTSAVE / XTRESTORE. kitty's TUI tools save every mode with CSI ? s,
+ * hide the cursor, and on exit send only CSI ? r. */
+void test_xtsave_xtrestore_all(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?s\x1b[?25l\x1b[?1h\x1b[?2004h");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_FALSE(vis);
+    TEST_ASSERT_TRUE(tsm_app_cursor_keys(t));
+    feed(t, "\x1b[?r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    TEST_ASSERT_FALSE(tsm_app_cursor_keys(t));
+    tsm_free(t);
+}
+
+void test_xtsave_xtrestore_list(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?25l\x1b[?25;1s");          /* saves hidden, DECCKM off */
+    feed(t, "\x1b[?25h\x1b[?1h");
+    feed(t, "\x1b[?1r");                       /* restore DECCKM only */
+    TEST_ASSERT_FALSE(tsm_app_cursor_keys(t));
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    feed(t, "\x1b[?25r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_FALSE(vis);
+    /* A mode never saved, or one tsm does not keep, restores nothing. */
+    feed(t, "\x1b[?1h\x1b[?6r\x1b[?9999s\x1b[?9999r");
+    TEST_ASSERT_TRUE(tsm_app_cursor_keys(t));
+    tsm_free(t);
+}
+
+/* As in kitty, the alt screens are never saved: a restore stays on the
+ * screen it is on. The empty list leaves DECOM alone. */
+void test_xtrestore_skips_alt_screen(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    feed(t, "P\x1b[?s\x1b[?1049s\x1b[?1049h");
+    feed(t, "\x1b[?r\x1b[?1049r");
+    TEST_ASSERT_NOT_EQUAL('P', cp_at(t, 0, 0));      /* still the alt screen */
+    feed(t, "\x1b[?1049l");
+    TEST_ASSERT_EQUAL_HEX16('P', cp_at(t, 0, 0));
+    tsm_free(t);
+}
+
+/* kitty's extension: the empty list also keeps IRM and LNM. */
+void test_xtrestore_ansi_modes(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    feed(t, "\x1b[?s\x1b[4h\x1b[20h\x1b[?r");
+    feed(t, "AB\rX\nC");
+    TEST_ASSERT_EQUAL_HEX16('X', cp_at(t, 0, 0));
+    TEST_ASSERT_EQUAL_HEX16('B', cp_at(t, 1, 0));    /* IRM off: X replaced A */
+    TEST_ASSERT_EQUAL_HEX16('C', cp_at(t, 1, 1));    /* LNM off: no CR */
+    /* A list cannot name them: 4 and 20 are private numbers there. */
+    feed(t, "\x1b[2J\x1b[H\x1b[?4;20s\x1b[4h\x1b[?4;20r");
+    feed(t, "AB\rX");
+    TEST_ASSERT_EQUAL_HEX16('A', cp_at(t, 1, 0));    /* IRM still on */
+    tsm_free(t);
+}
+
+/* RIS forgets what XTSAVE kept. */
+void test_xtsave_cleared_by_ris(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?25l\x1b[?s\x1b" "c\x1b[?r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    tsm_free(t);
+}
+
 void test_esc_ri_reverse_index(void)
 {
     tsm_t *t = tsm_new(10, 5, 0);
@@ -2930,6 +3006,11 @@ int main(void)
 
     /* cursor visibility */
     RUN_TEST(test_dectcem_hide_show);
+    RUN_TEST(test_xtsave_xtrestore_all);
+    RUN_TEST(test_xtsave_xtrestore_list);
+    RUN_TEST(test_xtrestore_skips_alt_screen);
+    RUN_TEST(test_xtrestore_ansi_modes);
+    RUN_TEST(test_xtsave_cleared_by_ris);
 
     /* ESC sequences */
     RUN_TEST(test_esc_ri_reverse_index);

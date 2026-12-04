@@ -43,6 +43,8 @@ typedef struct {
     uint8_t mok;                          /* xterm modifyOtherKeys, 0-2 */
     uint8_t kitty[2][TSM_KITTY_DEPTH];    /* flag stacks: main, alt     */
     uint8_t kitty_n[2];
+    uint16_t saved_mask;  /* XTSAVE: the saveable modes holding a value */
+    uint16_t saved_vals;
 } tsm_mode_t;
 
 /* An OSC 7501 report is at most 4096 bytes in all, so its text fits. */
