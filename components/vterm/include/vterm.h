@@ -102,6 +102,9 @@ int vterm_scroll_capacity(void);
  */
 bool vterm_app_cursor_keys(void);
 
+/** True when the remote has set application keypad mode (DECKPAM, ESC =). */
+bool vterm_app_keypad(void);
+
 /*
  * Host messages — what the remote says to the person: the window title
  * and notifications. vterm stores them; the shell polls. Any program

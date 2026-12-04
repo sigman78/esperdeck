@@ -31,7 +31,8 @@ ALLOWED = {
     "ui":            {"display", "font"},
     "cyberdeck_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
                       "ui",
-                      "pstatus"},          # the bar policy reads its records
+                      "pstatus",           # the bar policy reads its records
+                      "keys"},             # shortcuts + the session's key encoder
     "wifi":          {"storage"},
     "input":         {"storage", "esp_hid",
                       "esp_lcd",           # vendored SDK driver (touch I2C panel IO)

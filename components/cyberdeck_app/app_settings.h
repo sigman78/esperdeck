@@ -47,6 +47,7 @@ typedef struct {
     uint8_t wait, result, line;
     bool    peek;
 } app_status_cfg_t;
+extern const char app_keys_section[];
 extern const char app_status_section[];
 extern const storage_kv_field_t app_status_fields[];
 

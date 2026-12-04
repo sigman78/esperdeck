@@ -940,8 +940,20 @@ esp_err_t ssh_client_disconnect(void)
     return ESP_OK;
 }
 
+#ifdef BUILD_SIMULATOR
+static char   s_fake_sent[256];
+static size_t s_fake_len;
+#endif
+
 int ssh_client_send(const uint8_t *data, size_t len)
 {
+#ifdef BUILD_SIMULATOR
+    if (s_connected && !s_channel && len) {
+        for (size_t i = 0; i < len && s_fake_len < sizeof s_fake_sent - 1; i++)
+            s_fake_sent[s_fake_len++] = (char)data[i];
+        return (int)len;
+    }
+#endif
     if (!s_connected || !s_channel || len == 0)
         return -1;
 
@@ -977,6 +989,16 @@ bool ssh_client_is_connected(void)
 void ssh_client_debug_fake(bool up)
 {
     s_connected = up;
+    s_fake_len = 0;
+}
+
+size_t ssh_client_debug_sent(char *out, size_t cap)
+{
+    const size_t n = s_fake_len < cap ? s_fake_len : cap - 1;
+    memcpy(out, s_fake_sent, n);
+    out[n] = '\0';
+    s_fake_len = 0;
+    return n;
 }
 #endif
 

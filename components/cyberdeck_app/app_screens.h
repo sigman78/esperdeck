@@ -221,6 +221,17 @@ void profile_creds_wipe(void);
 extern const nav_screen_t menu_screen;
 /** Open the in-session root menu (F12 / long-press). */
 void menu_open(uint64_t now);
+/** Encode a key edge against the live terminal modes and send it. */
+void session_send_key(const cyberdeck_input_t *ev);
+
+/* ---- the deck's shortcuts (app_shortcut.c) ---- */
+/** Read [keys] from settings.ini over the defaults. */
+void shortcut_load(void);
+/** Open the menu once a lone F12 has waited long enough. */
+void shortcut_tick(uint64_t now);
+/** Every input passes here first. True when the shortcut took it. A
+ *  menu key away from the session comes back in @p k as K_MENU. */
+bool shortcut_route(const cyberdeck_input_t *ev, uint64_t now, ui_key_t *k);
 /** Open the config hub directly from HOME (no session behind it). */
 void menu_open_config(uint64_t now);
 /** Open Setup's Status page; Back returns to the caller. */

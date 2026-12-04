@@ -26,16 +26,22 @@ typedef struct { char size[16]; } cyberdeck_font_cfg_t;
 extern const storage_kv_field_t cyberdeck_font_fields[];
 
 /* ---- input events (mirrors input_hal layout; sim builds without it) ----
- * Two key currencies. KEY carries layout-owned bytes: printables, Enter,
- * Esc, Tab, Backspace, and Ctrl combos. HIDKEY carries a USB HID usage +
- * HID modifier byte for keys with no byte of their own. The session
- * screen encodes those against live terminal state at the point of send. */
+ * HIDKEY is one key edge: USB HID usage, HID modifier byte, action and
+ * lock state. The shell matches its shortcuts first. The session then
+ * encodes the rest at the point of send, against live terminal state
+ * (docs/keyboard.md). KEY carries raw bytes, from backends that only
+ * have bytes (the UART, the simulator's typing steps). */
 
 #define CYBERDECK_INPUT_KEY        0
 #define CYBERDECK_INPUT_TAP        1
 #define CYBERDECK_INPUT_LONG_PRESS 2
 #define CYBERDECK_INPUT_SCROLL     3
 #define CYBERDECK_INPUT_HIDKEY     4
+
+/* HIDKEY actions. */
+#define CYBERDECK_KEY_PRESS        0
+#define CYBERDECK_KEY_REPEAT       1
+#define CYBERDECK_KEY_RELEASE      2
 /* Finger down at x,y. Exactly one of TAP, LONG_PRESS or RELEASE follows.
  * Feedback only: a screen acts on the TAP, never on the PRESS. */
 #define CYBERDECK_INPUT_PRESS      5
@@ -54,6 +60,8 @@ typedef struct {
     uint8_t  buf[8];
     uint8_t  key;       /* HIDKEY: USB HID usage ID */
     uint8_t  mods;      /* HIDKEY: HID modifier byte */
+    uint8_t  act;       /* HIDKEY: CYBERDECK_KEY_* */
+    uint8_t  locks;     /* HIDKEY: CYBERDECK_KBD_LOCK_* at the event */
     uint16_t x, y;      /* touch pixel coords */
     int16_t  dy;        /* SCROLL: pixels since the last event, down positive */
 } cyberdeck_input_t;

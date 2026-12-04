@@ -1,9 +1,9 @@
 /*
  * Input HAL — public API
  *
- * Backends (BLE HID, USB-Serial-JTAG) post terminal-ready byte sequences
- * to a shared FreeRTOS queue.  The SSH task calls input_hal_read() without
- * caring which backend fired.
+ * Backends (BLE HID, USB-Serial-JTAG, touch) post events to a shared
+ * FreeRTOS queue. The shell task calls input_hal_read() without caring
+ * which backend fired.
  */
 
 #pragma once
@@ -17,7 +17,7 @@
 #define INPUT_EVENT_TAP        1   /* touch tap: x and y are valid */
 #define INPUT_EVENT_LONG_PRESS 2   /* touch long-press: x and y are valid */
 #define INPUT_EVENT_SCROLL     3   /* edge drag: dy is valid (x,y = current) */
-#define INPUT_EVENT_HIDKEY     4   /* special key: key + mods are valid */
+#define INPUT_EVENT_HIDKEY     4   /* key edge: key, mods, act, locks valid */
 /* Finger down at x,y. Exactly one of TAP, LONG_PRESS or RELEASE follows. */
 #define INPUT_EVENT_PRESS      5
 /* The press ended as no gesture: a slow lift, or a drag that became a
@@ -29,19 +29,24 @@
 
 #define INPUT_EVENT_MAX_LEN  8
 
-/* Two key currencies. Printables (and the layout-free single bytes:
- * Enter, Esc, Tab, Backspace, Ctrl combos) travel as KEY bytes. The
- * backend owns the keyboard layout. Keys with no byte of their own
- * (arrows, nav cluster, function keys) travel as HIDKEY. HIDKEY carries
- * the USB HID usage ID plus the HID modifier byte. The consumer that
- * knows the terminal mode encodes them to wire bytes — never the
- * driver. */
+/* Keys. A keyboard posts HIDKEY for every key edge. The event holds the
+ * USB HID usage and the HID modifier byte, left and right apart. It also
+ * holds the action and the lock state. A modifier key on its own is an event too (usages 0xE0-0xE7).
+ * Nothing here decides what a key types: the shell does, at the point
+ * of send (docs/keyboard.md). KEY carries raw bytes, for backends that
+ * only have bytes (the UART). */
+#define INPUT_KEY_PRESS    0
+#define INPUT_KEY_REPEAT   1
+#define INPUT_KEY_RELEASE  2
+
 typedef struct {
-    uint8_t  type;                  /* INPUT_EVENT_* */
+    uint8_t  type;                  /* INPUT_EVENT_*                        */
     uint8_t  len;                   /* byte count in buf (KEY events only)  */
     uint8_t  buf[INPUT_EVENT_MAX_LEN];
     uint8_t  key;                   /* HIDKEY: USB HID usage ID             */
     uint8_t  mods;                  /* HIDKEY: HID modifier byte            */
+    uint8_t  act;                   /* HIDKEY: INPUT_KEY_*                  */
+    uint8_t  locks;                 /* HIDKEY: BLE_KBD_LOCK_* at the event  */
     uint16_t x;                     /* touch X coordinate (touch events)    */
     uint16_t y;                     /* touch Y coordinate (touch events)    */
     /* SCROLL: pixels moved since the last event; down is positive. */
