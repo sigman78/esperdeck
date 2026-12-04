@@ -1,8 +1,8 @@
 /*
  * keys_proto.c -- the kitty keyboard protocol (flags 1 and 4) and xterm's
- * modifyOtherKeys (levels 1 and 2). The rules follow kitty's encoder and
- * xterm's per-key tables; docs/keyboard.md, "The encoder", has the cases
- * where the two sources disagree and the reading this file takes.
+ * modifyOtherKeys (levels 1 and 2). The rules come from kitty's protocol
+ * specification and xterm's US PC105 key table. docs/keyboard.md, "Built
+ * so far", lists the one departure and the conflicts between xterm texts.
  */
 
 #include "keys_internal.h"
