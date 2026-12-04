@@ -5,6 +5,9 @@ generated Esperdeck font tables. They combine pinned Terminus Font 4.49.1
 BDFs with 15 original symbols from `tui_symbols.json`, all under the
 [SIL Open Font License 1.1](LICENSE).
 
+The table format, the decoder and the generator are described in
+[docs/font-format.md](../../docs/font-format.md).
+
 | Codepoint | Symbol | Meaning |
 |---|---|---|
 | U+2297 | ⊗ | Circled times |

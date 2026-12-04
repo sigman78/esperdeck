@@ -77,6 +77,8 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
   render pipeline, data flow, threading, memory rules.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — building, flashing, tests,
   simulator details, third-party licenses.
+- [`docs/font-format.md`](docs/font-format.md) — how the bitmap font is
+  compressed, generated, tested and decoded at run time.
 - [`docs/crypto-stack.md`](docs/crypto-stack.md) — what the SSH client and
   the keystore need from crypto, and what is vendored, fetched and patched
   to deliver it.
