@@ -712,8 +712,8 @@ static void menu_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
                        uint64_t now)
 {
     (void)ch;
-    /* Esc and F12 step back one level. */
-    if (k == K_ESC || k == K_F12) {
+    /* Esc and the menu key (F12) step back one level. */
+    if (k == K_ESC || k == K_MENU) {
         menu_back(now);
         return;
     }

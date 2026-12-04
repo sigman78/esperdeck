@@ -141,8 +141,11 @@ bool ssh_client_is_connected(void);
 
 #ifdef BUILD_SIMULATOR
 /* Simulator test hook: the client reads as connected, or as dropped,
- * with no transport. A send goes nowhere. */
+ * with no transport. A send is kept for ssh_client_debug_sent(). */
 void ssh_client_debug_fake(bool up);
+/* The bytes the shell sent to the fake session since the last call,
+ * NUL-terminated and cut to @p cap. Clears them. Returns the byte count. */
+size_t ssh_client_debug_sent(char *out, size_t cap);
 #endif
 
 /**

@@ -131,8 +131,8 @@ void test_short_buffer_leaves_output_untouched(void)
         TEST_ASSERT_EQUAL_UINT8(0xAA, buf[i]);
 }
 
-/* INPUT_EVENT_MAX_LEN is 8 and the input queue copies straight into it, so
- * no reachable combination may exceed VTKEYS_MAX_LEN. */
+/* keys_encode builds into a VTKEYS_MAX_LEN scratch for these keys, so no
+ * reachable combination may exceed it. */
 void test_no_sequence_exceeds_max_len(void)
 {
     uint8_t buf[VTKEYS_MAX_LEN];

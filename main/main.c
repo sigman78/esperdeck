@@ -176,6 +176,8 @@ static void main_task(void *pvParameters)
             .len  = ev.len,
             .key  = ev.key,
             .mods = ev.mods,
+            .act  = ev.act,
+            .locks = ev.locks,
             .x    = ev.x,
             .y    = ev.y,
             .dy   = ev.dy,

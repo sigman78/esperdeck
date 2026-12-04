@@ -11,7 +11,6 @@
 
 #include "input_hal_internal.h"
 #include "ble_keyboard.h"
-#include "hid_keymap.h"
 #include "storage.h"
 
 #include "freertos/FreeRTOS.h"
@@ -64,8 +63,10 @@ static uint8_t s_connected_bda[6];
 static esp_hidh_dev_t * volatile s_connected_dev = NULL;   /* also read by the keeper timer */
 static char    s_connected_name[64] = "";   /* name of the live device, "" = none */
 
-/* Previous HID report keys — for rollover diffing (emit only new keys) */
+/* The previous report, to post only the edges: boot reports list every
+ * held key each time. */
 static uint8_t s_prev_keys[6];
+static uint8_t s_prev_mods;
 
 /* Deck-tracked lock toggles: with a boot-protocol keyboard the HOST owns
  * caps/num state, and the deck is the host. Reset per connection — a
@@ -105,6 +106,7 @@ static void repeat_arm(uint8_t kc, const input_event_t *ev)
     esp_timer_stop(s_repeat_timer);           /* harmless if not running */
     s_repeat_kc = kc;
     s_repeat_ev = *ev;
+    s_repeat_ev.act = INPUT_KEY_REPEAT;
     esp_timer_start_once(s_repeat_timer, KBD_REPEAT_DELAY_US);
 }
 
@@ -567,6 +569,17 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
     return 0;
 }
 
+/* Post one key edge. */
+static input_event_t post_key(uint8_t usage, uint8_t mods, uint8_t act)
+{
+    input_event_t ev = {
+        .type = INPUT_EVENT_HIDKEY, .key = usage, .mods = mods,
+        .act = act, .locks = s_locks,
+    };
+    input_hal_post_event(&ev);
+    return ev;
+}
+
 static void hidh_callback(void *handler_args, esp_event_base_t base,
                           int32_t id, void *event_data)
 {
@@ -607,6 +620,7 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
         memcpy(s_connected_bda, bda, 6);
         s_connected_dev = data->open.dev;
         memset(s_prev_keys, 0, sizeof(s_prev_keys));
+        s_prev_mods = 0;
         s_locks = 0;
         repeat_stop();
         s_state = BLE_CONNECTED;
@@ -672,6 +686,7 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
         s_connected_dev = NULL;
         s_connected_name[0] = '\0';
         memset(s_prev_keys, 0, sizeof(s_prev_keys));
+        s_prev_mods = 0;
         s_locks = 0;
         repeat_stop();
         s_state = (s_registry_count > 0) ? BLE_RECONNECT : BLE_IDLE;
@@ -688,54 +703,45 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
         uint8_t        modifiers = report[0];
         uint8_t n = (data->input.length < 8) ? (uint8_t)data->input.length : 8u;
 
-        /* Boot-protocol reports list ALL held keys every time. Emit only
-         * keys absent from the previous report, otherwise holding 'a' and
-         * pressing 'b' re-sends 'a' (classic rollover duplication). */
+        /* ErrorRollOver (0x01): too many keys, the report says nothing
+         * about which. Keep the last state. */
+        if (memchr(report + 2, 0x01, n - 2)) break;
+
         uint8_t new_keys[6] = {0};
         uint8_t nk = 0;
-
         for (uint8_t i = 2; i < n; i++) {
-            uint8_t kc = report[i];
-            if (kc == 0x00 || kc == 0x01) continue;   /* 0x01 is the HID ErrorRollOver code */
-            if (nk < sizeof(new_keys)) new_keys[nk++] = kc;
-
-            bool held = false;
-            for (uint8_t j = 0; j < sizeof(s_prev_keys); j++) {
-                if (s_prev_keys[j] == kc) { held = true; break; }
-            }
-            if (held) continue;
-
-            /* Lock keys toggle deck-side state and never travel. */
-            if (kc == HID_KC_CAPSLOCK) { s_locks ^= BLE_KBD_LOCK_CAPS; continue; }
-            if (kc == HID_KC_NUMLOCK)  { s_locks ^= BLE_KBD_LOCK_NUM;  continue; }
-
-            input_event_t ev = { 0 };
-            uint8_t len = hid_keymap_translate(kc, modifiers,
-                                               s_locks & BLE_KBD_LOCK_CAPS,
-                                               ev.buf);
-            if (len) {
-                ev.type = INPUT_EVENT_KEY;
-                ev.len  = len;
-            } else {
-                /* No bytes of its own (arrows, F-keys, nav cluster).
-                 * The key crosses the queue as a HID usage. The consumer
-                 * encodes it against live terminal state. */
-                ev.type = INPUT_EVENT_HIDKEY;
-                ev.key  = kc;
-                ev.mods = modifiers;
-            }
-            input_hal_post_event(&ev);
-
-            repeat_arm(kc, &ev);   /* newest key press takes over repeat */
+            const uint8_t kc = report[i];
+            /* Modifiers come in their own byte. */
+            if (kc == 0x00 || kc >= 0xE0 || nk >= sizeof(new_keys)) continue;
+            new_keys[nk++] = kc;
         }
 
-        /* Stop repeating once the report drops the held key. */
-        if (s_repeat_kc != 0) {
-            bool still_held = false;
-            for (uint8_t j = 0; j < nk; j++)
-                if (new_keys[j] == s_repeat_kc) { still_held = true; break; }
-            if (!still_held) repeat_stop();
+        /* Releases first, then modifier edges, then presses: a chord's
+         * modifier is down before its key, and up after it. */
+        for (uint8_t j = 0; j < sizeof(s_prev_keys); j++) {
+            const uint8_t kc = s_prev_keys[j];
+            if (kc == 0 || memchr(new_keys, kc, nk)) continue;
+            post_key(kc, modifiers, INPUT_KEY_RELEASE);
+            if (kc == s_repeat_kc) repeat_stop();
         }
+        for (uint8_t b = 0; b < 8; b++) {
+            const uint8_t bit = (uint8_t)(1u << b);
+            if ((modifiers ^ s_prev_mods) & bit)
+                post_key((uint8_t)(0xE0 + b), modifiers,
+                         (modifiers & bit) ? INPUT_KEY_PRESS : INPUT_KEY_RELEASE);
+        }
+        s_prev_mods = modifiers;
+        for (uint8_t i = 0; i < nk; i++) {
+            const uint8_t kc = new_keys[i];
+            if (memchr(s_prev_keys, kc, sizeof(s_prev_keys))) continue;
+            /* The deck is the host of a boot keyboard: it owns the locks. */
+            if (kc == HID_KC_CAPSLOCK) s_locks ^= BLE_KBD_LOCK_CAPS;
+            if (kc == HID_KC_NUMLOCK)  s_locks ^= BLE_KBD_LOCK_NUM;
+            const input_event_t ev = post_key(kc, modifiers, INPUT_KEY_PRESS);
+            if (kc != HID_KC_CAPSLOCK && kc != HID_KC_NUMLOCK)
+                repeat_arm(kc, &ev);   /* newest key press takes over repeat */
+        }
+        if (s_repeat_kc) s_repeat_ev.mods = modifiers;
 
         memcpy(s_prev_keys, new_keys, sizeof(s_prev_keys));
         break;

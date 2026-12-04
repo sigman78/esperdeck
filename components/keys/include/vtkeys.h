@@ -1,11 +1,7 @@
 /*
- * vtkeys -- logical key + modifiers -> terminal byte sequence.
- *
- * Special keys cross the input queue as USB HID usage + modifier byte.
- * SDL scancodes share the usage tables, so the sim posts the same
- * values. The session screen encodes at the point of send, where the
- * DECCKM state lives — docs/ARCHITECTURE.md has the why. Printables
- * stay with the backend that owns the keyboard layout, never here.
+ * vtkeys -- the keys with no character (arrows, navigation cluster,
+ * F1-F12) and their xterm sequences. keys_encode() calls it for those
+ * keys; nothing else should.
  */
 
 #ifndef VTKEYS_H
@@ -35,8 +31,7 @@ typedef enum {
 #define VTMOD_ALT    0x02u
 #define VTMOD_CTRL   0x04u
 
-/* Longest sequence produced: ESC [ 2 4 ; 8 ~ (ctrl+alt+shift F12) = 7.
- * INPUT_EVENT_MAX_LEN is 8, so an input-queue buffer is always big enough. */
+/* Longest sequence produced: ESC [ 2 4 ; 8 ~ (ctrl+alt+shift F12) = 7. */
 #define VTKEYS_MAX_LEN  8
 
 /**

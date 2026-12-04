@@ -121,10 +121,10 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   tables still decode pixel-exact after any regeneration
 - **`keystore`** — the PIN-unlock wrapped key store
   (create/unlock/backoff)
-- **`input`** — the BLE HID keycode translator (the device's only
-  keyboard path)
-- **`vtkeys`** — the shared key-sequence encoder (cursor modes, xterm
-  modifiers)
+- **`keys`** — a key event to terminal bytes: the US layout, the Ctrl
+  table, Enter/Tab/Backspace rules, the keypad with Num Lock and
+  DECKPAM (keypad application mode), shortcut chords and taken keys;
+  plus `vtkeys`, the special-key encoder (cursor modes, xterm modifiers)
 - **`vthost`** — the store for host messages: the window title and the
   pending notification ring (cuts between characters, burst overflow,
   session clear)

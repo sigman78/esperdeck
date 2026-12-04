@@ -1,7 +1,6 @@
 idf_component_register(
     SRCS
         "input_hal.c"
-        "hid_keymap.c"
         "ble_keyboard.c"
         "ble_presence.c"
         "input_uart.c"
@@ -9,7 +8,7 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
     PRIV_INCLUDE_DIRS
-        "."                         # input_hal_internal.h, hid_keymap.h
+        "."                         # input_hal_internal.h
     REQUIRES
         bt
         esp_hid

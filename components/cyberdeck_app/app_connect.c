@@ -19,7 +19,7 @@
 #include "ssh_session.h"
 #include "ui_pure.h"     /* line wrap, UTF-8 put */
 #include "vterm.h"
-#include "vtkeys.h"      /* the session encodes HIDKEY events at send */
+#include "keys.h"        /* the session encodes key edges at send */
 #include "wifi_manager.h"
 
 #include "esp_log.h"
@@ -573,8 +573,9 @@ static void connecting_enter(intptr_t arg, uint64_t now)
 static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
                           uint64_t now)
 {
-    (void)ch;
-    /* Every key goes to SSH except the menu triggers. */
+    (void)ch; (void)k;
+    /* Every key that reaches this screen goes to SSH. app_shortcut.c
+     * took the deck's own shortcuts before it. */
     const bool touch = ev->type == CYBERDECK_INPUT_TAP ||
                        ev->type == CYBERDECK_INPUT_LONG_PRESS;
     const int col = ev->x / font_width(), row = ev->y / font_height();
@@ -591,7 +592,7 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
         }
         return;
     }
-    if (ev->type == CYBERDECK_INPUT_LONG_PRESS || k == K_F12) {
+    if (ev->type == CYBERDECK_INPUT_LONG_PRESS) {
         menu_open(now);
         return;
     }
@@ -622,31 +623,32 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     if (ev->type != CYBERDECK_INPUT_KEY &&
         ev->type != CYBERDECK_INPUT_HIDKEY) return;
 
-    /* Paging is local, but only in builds that have scrollback — otherwise
-     * these keys belong to the remote. Capacity, not length: length is also
-     * 0 on a fresh session. */
-    if ((k == K_SCROLL_UP || k == K_SCROLL_DOWN) && vterm_scroll_capacity() > 0) {
-        vterm_scroll_page(k == K_SCROLL_UP ? +1 : -1);
-        session_scroll_seen(now);
-        return;
-    }
-
     /* Any other key snaps to live, and is still sent. */
     vterm_scroll_reset();
 
     if (ev->type == CYBERDECK_INPUT_HIDKEY) {
-        /* The point of send — the one place a special key becomes wire
-         * bytes. It encodes against the DECCKM state the remote set on
-         * THIS vterm. */
-        uint8_t seq[VTKEYS_MAX_LEN];
-        size_t n = vtkeys_encode(vtkeys_from_hid(ev->key),
-                                 vtkeys_mods_from_hid(ev->mods),
-                                 vterm_app_cursor_keys(), seq, sizeof(seq));
-        if (n) ssh_client_send(seq, n);
+        session_send_key(ev);
         return;
     }
 
     ssh_client_send(ev->buf, ev->len);
+}
+
+/* The point of send: the one place a key becomes wire bytes, encoded
+ * against the modes the remote set on THIS vterm. */
+void session_send_key(const cyberdeck_input_t *ev)
+{
+    const keys_event_t ke = {
+        .usage = ev->key, .hid_mods = ev->mods,
+        .locks = ev->locks, .act = ev->act,
+    };
+    const keys_mode_t mode = {
+        .app_cursor = vterm_app_cursor_keys(),
+        .app_keypad = vterm_app_keypad(),
+    };
+    uint8_t seq[KEYS_MAX_LEN];
+    const size_t n = keys_encode(&ke, &mode, seq, sizeof seq);
+    if (n) ssh_client_send(seq, n);
 }
 
 #ifdef BUILD_SIMULATOR
