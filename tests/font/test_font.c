@@ -265,6 +265,35 @@ static void test_related_symbols_mirror(void)
     }
 }
 
+/* Every codepoint with no glyph decodes as '?', regular and bold. This
+ * covers the empty slots inside merged ranges as well as the codepoints
+ * outside every range. */
+static void test_every_uncovered_cp_is_question_mark(void)
+{
+    static uint8_t covered[0x10000];
+    for (int i = 0; i < GOLDEN_NUM; i++)
+        covered[golden[i].cp] = 1;
+    for (size_t i = 0; i < sizeof symbol_golden / sizeof symbol_golden[0]; i++)
+        covered[symbol_golden[i].cp] = 1;
+
+    uint8_t q[GB], out[GB];
+    font_decode_glyph('?', false, q);
+    int bad = 0;
+    for (uint32_t cp = 0; cp <= 0xFFFF; cp++) {
+        if (covered[cp] || cp - FONT_SPRITE_BASE < FONT_SPRITE_COUNT)
+            continue;
+        font_decode_glyph((uint16_t)cp, false, out);
+        if (memcmp(q, out, GB) != 0) {
+            if (bad++ < 10) printf("regular U+%04X is not '?'\n", (unsigned)cp);
+            continue;
+        }
+        font_decode_glyph((uint16_t)cp, true, out);
+        if (memcmp(q, out, GB) != 0 && bad++ < 10)
+            printf("bold U+%04X is not '?'\n", (unsigned)cp);
+    }
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, bad, "uncovered codepoints differ from '?'");
+}
+
 static void test_removed_circled_operators_fall_back(void)
 {
     uint8_t question[GB], out[GB];
@@ -289,6 +318,7 @@ int main(void)
     RUN_TEST(test_all_regular);
     RUN_TEST(test_all_bold);
     RUN_TEST(test_fallback);
+    RUN_TEST(test_every_uncovered_cp_is_question_mark);
     RUN_TEST(test_blank);
     RUN_TEST(test_cache_hit_and_refill);
     RUN_TEST(test_sprites);
