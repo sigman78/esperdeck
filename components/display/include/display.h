@@ -155,6 +155,7 @@ typedef struct {
     color_t  from, to;               /* tail colour, head colour            */
     uint8_t  hot;                    /* white in the head, 0..255           */
     bool     glint;                  /* a glint runs up the bar now and then */
+    bool     solid;                  /* at rest, light up into a solid line */
     bool     finish;                 /* at rest, fade out                   */
 } display_bar_t;
 

@@ -102,6 +102,7 @@ static display_bar_t bar_of(const pbar_view_t *v)
     b.moving = v->moving;
     b.hot    = v->hot;
     b.glint  = v->glint;
+    b.solid  = v->solid;
     b.finish = v->finish;
     b.width  = (uint16_t)((uint32_t)v->permille * DISPLAY_WIDTH / 1000u);
     tones(v->tone, &b.from, &b.to);

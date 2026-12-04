@@ -263,6 +263,20 @@ void test_fade_holds_then_falls_to_zero(void)
     TEST_ASSERT_EQUAL_INT(0, bar_fade(60000));
 }
 
+/* An ending lights up from the comet into a solid line. */
+void test_lite_ramps_up_then_holds(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, bar_lite(0));
+    int prev = 0;
+    for (uint32_t ms = 0; ms <= BAR_LITE_MS; ms += DT) {
+        TEST_ASSERT_GREATER_OR_EQUAL_INT(prev, bar_lite(ms));
+        prev = bar_lite(ms);
+    }
+    TEST_ASSERT_EQUAL_INT(256, bar_lite(BAR_LITE_MS));
+    TEST_ASSERT_EQUAL_INT(256, bar_lite(60000));
+    TEST_ASSERT_TRUE(BAR_LITE_MS < BAR_DONE_HOLD);    /* lit before it fades */
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -285,5 +299,6 @@ int main(void)
     RUN_TEST(test_blend_ends_and_middle);
     RUN_TEST(test_seek_at_the_sims_frame);
     RUN_TEST(test_fade_holds_then_falls_to_zero);
+    RUN_TEST(test_lite_ramps_up_then_holds);
     return UNITY_END();
 }

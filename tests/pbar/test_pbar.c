@@ -72,7 +72,23 @@ void test_blocked_is_still_and_waits(void)
     TEST_ASSERT_FALSE(v.moving);
     TEST_ASSERT_EQUAL_INT(1000, v.permille);
     v = view_of("state=blocked:progress=60");
-    TEST_ASSERT_EQUAL_INT(600, v.permille);
+    TEST_ASSERT_EQUAL_INT(1000, v.permille);    /* a solid line */
+    TEST_ASSERT_TRUE(v.solid);
+}
+
+void test_endings_light_up_solid(void)
+{
+    TEST_ASSERT_FALSE(view_of("state=working:progress=40").solid);
+    pstatus_init(&S);
+    pbar_view_t v = view_of("state=working:progress=100");
+    TEST_ASSERT_TRUE(v.solid);
+    TEST_ASSERT_FALSE(v.glint);
+    pstatus_init(&S);
+    TEST_ASSERT_TRUE(view_of("state=done").solid);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=error").solid);
+    pstatus_init(&S);
+    TEST_ASSERT_FALSE(view_of("state=working").solid);
 }
 
 void test_error_keeps_percent_or_fills(void)
@@ -181,6 +197,7 @@ int main(void)
     RUN_TEST(test_done_runs_full);
     RUN_TEST(test_head_heat_and_glint_by_state);
     RUN_TEST(test_only_done_fades_out);
+    RUN_TEST(test_endings_light_up_solid);
     RUN_TEST(test_tone_names);
     return UNITY_END();
 }
