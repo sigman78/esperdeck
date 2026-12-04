@@ -1,9 +1,10 @@
 # Keyboard: extended key reporting and deck shortcuts
 
-> **Status: PROPOSED 2026-12-03. Nothing here is built.** The owner
-> accepted every default below the same day: see "Decisions" at the
-> end. The shortcut defaults are a first guess and none has been
-> play-tested.
+> **Status: stage 1 BUILT 2026-12-03, stages 2 and 3 PROPOSED.** The
+> owner accepted every default below the same day: see "Decisions" at
+> the end. The shortcut defaults are a first guess and none has been
+> play-tested. Where stage 1 differs from this text, "Built so far"
+> near the end says so.
 
 **Purpose:** let a remote program tell every key apart (Ctrl+I from
 Tab, Ctrl+Shift+A from Ctrl+A, Esc from Alt+key, a key's release from
@@ -203,7 +204,7 @@ the remote.
 | Status page | Super+S | session |
 | Notifications | Super+N | session |
 | Reset terminal | Super+R | session |
-| Lock | Super+L | everywhere but the lock page |
+| Lock | Super+L | everywhere but the lock page and a session |
 | Disconnect | none | session |
 | Progress bar on / off | none | session |
 
@@ -271,6 +272,25 @@ Each stage is one pull request and leaves the deck usable.
    answers, the resets, and the host-messages exception.
 3. **kitty flags 2, 8 and 16.** Repeats, releases, lone modifiers, lock
    state, typed text, and the held-key releases on the way out.
+
+## Built so far
+
+Stage 1, 2026-12-03. Where it differs from the text above:
+
+- **Lock in a session.** The lock page replaces the whole page stack,
+  and a live session would be left without its screen. So Super+L in a
+  session shows "disconnect first to lock" and does nothing else.
+  Locking from a session needs the session to close cleanly first; that
+  is a later change.
+- **Where the matcher lives.** The chord parser, the match and the
+  taken-key set are in `keys` and its host suite (`tests/keys`). The
+  routing that uses them (`app_shortcut.c`) has no host suite of its
+  own; the simulator scenarios `keys-*` cover it.
+- **Shift+PgUp / Shift+PgDn** go to the remote while the scrollback is
+  empty, as the table says. On the simulator the drive steps `chord:`
+  and `expect-sent:` check the bytes a key sends.
+- **Num Lock** starts off on each keyboard link, so the keypad moves
+  the cursor until you press Num Lock.
 
 ## Decisions (2026-12-03)
 
