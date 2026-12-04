@@ -530,7 +530,7 @@ static void unlock_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     s_unlock.last_input = now;           /* any touch/key holds the pad */
     if (s_unlock.deriving) return;       /* KDF running: not cancellable */
 
-    if (ev->type != CYBERDECK_INPUT_KEY) {
+    if (ev->type != CYBERDECK_INPUT_KEY && ev->type != CYBERDECK_INPUT_HIDKEY) {
         if (!is_touch(ev->type)) return;
         const ui_act_t a = app_hot_input(ev, K_NONE);
         if (a.kind == UI_ACT_MOVE || a.kind == UI_ACT_PRESS) nav_invalidate();
