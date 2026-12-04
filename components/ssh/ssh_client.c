@@ -229,8 +229,25 @@ static void ssh_cleanup(void)
 /* The session's registered byte sink (from ssh_config_t). */
 static const ssh_sink_t *s_sink;
 
+#ifdef BUILD_SIMULATOR
+/* A fake session (no channel) keeps what keys and terminal replies send. */
+static char   s_fake_sent[256];
+static size_t s_fake_len;
+
+static bool fake_capture(const uint8_t *data, size_t len)
+{
+    if (!s_connected || s_channel || !len) return false;
+    for (size_t i = 0; i < len && s_fake_len < sizeof s_fake_sent - 1; i++)
+        s_fake_sent[s_fake_len++] = (char)data[i];
+    return true;
+}
+#endif
+
 void ssh_client_queue_reply(const uint8_t *data, size_t len)
 {
+#ifdef BUILD_SIMULATOR
+    if (fake_capture(data, len)) return;
+#endif
     if (!s_connected || len == 0) return;
     /* The sink data() contract holds the lock here: append only, see s_tx.
      * Overflow drops the tail. */
@@ -940,19 +957,10 @@ esp_err_t ssh_client_disconnect(void)
     return ESP_OK;
 }
 
-#ifdef BUILD_SIMULATOR
-static char   s_fake_sent[256];
-static size_t s_fake_len;
-#endif
-
 int ssh_client_send(const uint8_t *data, size_t len)
 {
 #ifdef BUILD_SIMULATOR
-    if (s_connected && !s_channel && len) {
-        for (size_t i = 0; i < len && s_fake_len < sizeof s_fake_sent - 1; i++)
-            s_fake_sent[s_fake_len++] = (char)data[i];
-        return (int)len;
-    }
+    if (fake_capture(data, len)) return (int)len;
 #endif
     if (!s_connected || !s_channel || len == 0)
         return -1;

@@ -1681,6 +1681,186 @@ void test_keypad_mode(void)
     tsm_free(t);
 }
 
+/* Every answer in order, for the keyboard queries. */
+static char   s_all_buf[128];
+static size_t s_all_len;
+
+static void append_response(const char *data, size_t len, void *user)
+{
+    (void)user;
+    if (s_all_len + len < sizeof(s_all_buf)) {
+        memcpy(s_all_buf + s_all_len, data, len);
+        s_all_len += len;
+    }
+}
+
+static tsm_t *keys_term(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    s_all_len = 0;
+    tsm_set_response_cb(t, append_response, NULL);
+    return t;
+}
+
+static void expect_answer(const char *want)
+{
+    TEST_ASSERT_EQUAL_size_t(strlen(want), s_all_len);
+    if (s_all_len) TEST_ASSERT_EQUAL_MEMORY(want, s_all_buf, s_all_len);
+    s_all_len = 0;
+}
+
+void test_kitty_push_pop_query(void)
+{
+    tsm_t *t = keys_term();
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[?u");
+    expect_answer("\x1b[?0u");
+    feed(t, "\x1b[>1u");
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
+    feed(t, "\x1b[>5u\x1b[>31u");          /* 2, 8, 16 are not built */
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[?u");
+    expect_answer("\x1b[?5u");
+    feed(t, "\x1b[<u");
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[<1u");
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
+    feed(t, "\x1b[<u\x1b[<u");              /* a pop past the bottom */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>u");                     /* push with no flags */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    tsm_free(t);
+}
+
+/* Counts and levels far past the range neither wrap nor truncate. */
+void test_key_requests_out_of_range(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[>1u\x1b[>5u\x1b[>1u");
+    feed(t, "\x1b[<300u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>1u\x1b[>5u");
+    feed(t, "\x1b[<65535u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4u\x1b[<99999999999u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>261u");                   /* 0x105: only 1 and 4 stay */
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4;99m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>4;99999999999m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>4;-1m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[?u\x1b[?4m");
+    expect_answer("\x1b[?5u\x1b[>4;2m");
+    tsm_free(t);
+}
+
+void test_kitty_set_modes(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[=5;1u");                  /* empty stack: set pushes */
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[=1;3u");
+    TEST_ASSERT_EQUAL_UINT8(4, tsm_kitty_flags(t));
+    feed(t, "\x1b[=1;2u");
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[=1u");                    /* mode defaults to replace */
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
+    feed(t, "\x1b[=4;9u");                  /* unknown mode */
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
+    feed(t, "\x1b[<u");                     /* set did not grow the stack */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    tsm_free(t);
+}
+
+/* Each screen keeps its own stack; switching does not clear either. */
+void test_kitty_stack_per_screen(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[>1u\x1b[?1049h");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4u");
+    TEST_ASSERT_EQUAL_UINT8(4, tsm_kitty_flags(t));
+    feed(t, "\x1b[?1049l");
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
+    feed(t, "\x1b[?u");
+    expect_answer("\x1b[?1u");
+    feed(t, "\x1b[?1049h");
+    TEST_ASSERT_EQUAL_UINT8(4, tsm_kitty_flags(t));
+    tsm_free(t);
+}
+
+void test_kitty_stack_overflow_drops_oldest(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[>1u");
+    for (int i = 0; i < TSM_KITTY_DEPTH; i++) feed(t, "\x1b[>4u");
+    feed(t, "\x1b[<15u");
+    TEST_ASSERT_EQUAL_UINT8(4, tsm_kitty_flags(t));
+    feed(t, "\x1b[<u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>1u\x1b[<2147483647u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4294967295u\x1b[=-5u");
+    TEST_ASSERT_TRUE(tsm_kitty_flags(t) <= TSM_KITTY_FLAGS);
+    tsm_free(t);
+}
+
+void test_modify_other_keys(void)
+{
+    tsm_t *t = keys_term();
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[>4;2m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[?4m");
+    expect_answer("\x1b[>4;2m");
+    feed(t, "\x1b[>4;1m");
+    TEST_ASSERT_EQUAL_UINT8(1, tsm_mok_level(t));
+    feed(t, "\x1b[>4m");                    /* back to the default */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[>4;2m\x1b[>4n");          /* disable */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[>4;3m");                  /* level 3 is not built */
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>1;2m\x1b[>2;0m\x1b[>5n");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>m");                     /* every resource */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[?1m");                    /* other resources: no answer */
+    expect_answer("");
+    tsm_free(t);
+}
+
+/* A program asks for the flags, then DA1: the flags answer comes first. */
+void test_kitty_query_answers_before_da1(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[?u\x1b[c");
+    expect_answer("\x1b[?0u\x1b[?1;2c");
+    tsm_free(t);
+}
+
+void test_key_modes_cleared_by_resets(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[>1u\x1b[>4;2m\x1b[?1049h\x1b[>5u\x1b[?1049l");
+    feed(t, "\x1b[!p");                     /* DECSTR */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[?1049h");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[?1049l\x1b[>1u\x1b[>4;2m\x1b" "c");   /* RIS */
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    feed(t, "\x1b[>1u\x1b[>4;2m");
+    tsm_reset(t);
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_mok_level(t));
+    tsm_free(t);
+}
+
 void test_decrst_list_resets_every_mode(void)
 {
     tsm_t *t = tsm_new(80, 24, 0);
@@ -2820,6 +3000,14 @@ int main(void)
     /* mode lists */
     RUN_TEST(test_decset_list_cvvis_shows_cursor);
     RUN_TEST(test_keypad_mode);
+    RUN_TEST(test_kitty_push_pop_query);
+    RUN_TEST(test_kitty_set_modes);
+    RUN_TEST(test_key_requests_out_of_range);
+    RUN_TEST(test_kitty_stack_per_screen);
+    RUN_TEST(test_kitty_stack_overflow_drops_oldest);
+    RUN_TEST(test_modify_other_keys);
+    RUN_TEST(test_kitty_query_answers_before_da1);
+    RUN_TEST(test_key_modes_cleared_by_resets);
     RUN_TEST(test_decrst_list_resets_every_mode);
     RUN_TEST(test_decset_list_applies_in_order);
     RUN_TEST(test_decset_list_skips_empty_and_unknown_slots);

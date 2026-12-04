@@ -642,10 +642,11 @@ void session_send_key(const cyberdeck_input_t *ev)
         .usage = ev->key, .hid_mods = ev->mods,
         .locks = ev->locks, .act = ev->act,
     };
-    const keys_mode_t mode = {
+    keys_mode_t mode = {
         .app_cursor = vterm_app_cursor_keys(),
         .app_keypad = vterm_app_keypad(),
     };
+    vterm_key_report(&mode.kitty, &mode.mok);
     uint8_t seq[KEYS_MAX_LEN];
     const size_t n = keys_encode(&ke, &mode, seq, sizeof seq);
     if (n) ssh_client_send(seq, n);

@@ -1,10 +1,10 @@
 # Keyboard: extended key reporting and deck shortcuts
 
-> **Status: stage 1 BUILT 2026-12-03, stages 2 and 3 PROPOSED.** The
+> **Status: stages 1 and 2 BUILT 2026-12-03, stage 3 PROPOSED.** The
 > owner accepted every default below the same day: see "Decisions" at
 > the end. The shortcut defaults are a first guess and none has been
-> play-tested. Where stage 1 differs from this text, "Built so far"
-> near the end says so.
+> play-tested. Where a built stage differs from this text, "Built so
+> far" near the end says so.
 
 **Purpose:** let a remote program tell every key apart (Ctrl+I from
 Tab, Ctrl+Shift+A from Ctrl+A, Esc from Alt+key, a key's release from
@@ -148,7 +148,7 @@ xterm's modified cursor and function keys (`CSI 1 ; 5 A`,
 
 Which form a key takes, first match wins:
 
-1. **kitty**, when the current screen's flags are not 0.
+1. **kitty**, when the current screen's flags include 1.
 2. **MOK**, when the level is 1 or 2 and the key is one it covers.
 3. **Legacy**, as xterm sends it by default.
 
@@ -300,6 +300,47 @@ Stage 1, 2026-12-03. Where it differs from the text above:
 - **Num Lock** starts off on each keyboard link, so the keypad moves
   the cursor until you press Num Lock.
 
+Stage 2, 2026-12-03. The encoder follows the published texts, not any
+terminal's source code. For kitty that is the protocol specification:
+its flag sections, its modifier rules and its functional key table.
+There is one departure, which the owner chose: modified Enter, Tab and
+Backspace (below). For modifyOtherKeys (MOK), xterm's own texts
+disagree; the owner chose the per-key US PC105 table on xterm's site,
+which the xterm manual links for examples. "Where xterm's texts
+disagree" below lists each conflict.
+
+Where the build differs from the text above, or the text left a choice:
+
+- **Flags the deck does not build** are dropped when a program pushes
+  or sets them: `CSI > 31 u` stores 5, and `CSI ? u` answers 5. A
+  program learns what it got.
+- **Flag 4 alone** changes nothing: alternate keys only add to the
+  `CSI u` form, which flag 1 turns on. Keys stay legacy.
+- **MOK level 3** (xterm's "all keys") is stored as 2.
+- **Modified Enter, Tab and Backspace** under flag 1 send `CSI 13;m u`,
+  `CSI 9;m u` and `CSI 127;m u`, as kitty itself and its test vectors
+  do. With no modifier they keep their bytes. This departs from the
+  spec sentence that these keys "still generate the same bytes as in
+  legacy mode". Its legacy table gives Shift+Enter and Ctrl+Enter as
+  CR, so read literally, a program could not tell them from Enter.
+- **Lock bits** (Caps 64, Num 128) are reported only on keys that do
+  not type text. A letter with Caps Lock on still types its letter.
+- **The keypad under flag 1:** with Num Lock on, a digit or operator
+  with no modifier but Shift types it; any other modifier sends its
+  kitty code (57399 and up). Keypad Enter always sends `CSI 57414 u`.
+  With Num Lock off the keys send their navigation codes (57417 and
+  up), and 5 sends `CSI E`.
+- **MOK covers** the main block, Space, Enter, Tab, Backspace and Esc.
+  The keypad, the arrows and the F-keys keep their legacy forms with
+  modifiers. Shift+Tab stays `CSI Z` at both levels; Ctrl+Backspace
+  stays 0x08.
+- **Where the code lives:** `keys/keys_proto.c` builds the two forms,
+  `tsm` keeps the stacks and answers the queries, and `vterm_key_report()`
+  hands the session both values under the terminal lock.
+- **Simulator:** a fake session now also keeps the terminal's replies,
+  so `expect-sent:` checks the query answers (scenarios `keys-kitty`,
+  `keys-kitty-alt`, `keys-mok`).
+
 ## Decisions (2026-12-03)
 
 The owner accepted each recommendation:
@@ -315,6 +356,22 @@ The owner accepted each recommendation:
 | Fix Shift+Tab, the keypad, Ctrl+punctuation? | Yes, in stage 1. |
 | Which programs to test? | The usual set, no particular one. |
 
+### Where xterm's texts disagree
+
+Three xterm texts describe MOK: the control-sequence list (`ctlseqs`),
+the manual's `modifyOtherKeys` resource, and the "modified keys" FAQ
+with its per-key tables. The deck takes the US PC105 table each time:
+
+| Case | Manual | ctlseqs | Table (built) |
+|---|---|---|---|
+| Level 1, Alt+key | Alt never encodes | encodes | encodes |
+| Level 1, Ctrl+Tab, Alt+Tab | Tab is an exception | Alt+Tab encodes | both encode |
+| Level 2, Shift+Tab | - | `CSI 27;2;9~` | `CSI Z` (a US keyboard's Shift+Tab is a separate key symbol) |
+| Esc | FAQ prose: outside the feature | - | Alt+Esc at level 1, any modifier at level 2 |
+
+The table's Backspace code is 8 because the X setup behind it sends
+^H. The deck's Backspace sends DEL, so its code is 127.
+
 ## References
 
 - Comprehensive keyboard handling in terminals (kitty keyboard
@@ -324,4 +381,5 @@ The owner accepted each recommendation:
   (`CSI > Pp ; Pv m`) and XTQMODKEYS (`CSI ? Pp m`).
 - XTerm manual, resources `modifyOtherKeys`, `modifyCursorKeys`,
   `modifyFunctionKeys`, `formatOtherKeys`.
-- "Modified keys in xterm", invisible-island.net.
+- "XTerm - Other Modified Keys" (the FAQ), invisible-island.net, and
+  its per-key table for the US PC105 layout.

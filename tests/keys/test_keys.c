@@ -61,6 +61,34 @@ static keys_chord_t chord(const char *s)
 
 static uint8_t key(const char *name) { return chord(name).usage; }
 
+/* One press under kitty flags @p kitty and modifyOtherKeys level @p mok. */
+static void expect_ext(uint8_t usage, uint8_t mods, uint8_t locks, uint8_t kitty,
+                       uint8_t mok, bool app_cursor, const char *want, size_t len)
+{
+    const keys_event_t ev = { usage, mods, locks, KEYS_PRESS };
+    const keys_mode_t mode = { app_cursor, false, kitty, mok };
+    uint8_t buf[KEYS_MAX_LEN];
+    size_t n = keys_encode(&ev, &mode, buf, sizeof buf);
+    TEST_ASSERT_EQUAL_size_t(len, n);
+    if (n) TEST_ASSERT_EQUAL_UINT8_ARRAY((const uint8_t *)want, buf, n);
+}
+
+static void kitty(const char *k, uint8_t mods, uint8_t locks, const char *want)
+{
+    expect_ext(key(k), mods, locks, 1, 0, false, want, strlen(want));
+}
+
+static void kitty4(const char *k, uint8_t mods, const char *want)
+{
+    expect_ext(key(k), mods, 0, 5, 0, false, want, strlen(want));
+}
+
+static void mok(int level, const char *k, uint8_t mods, const char *want, size_t len)
+{
+    expect_ext(key(k), mods, 0, 0, (uint8_t)level, false, want, len);
+}
+#define MOK(level, k, mods, want) mok(level, k, mods, want, sizeof(want) - 1)
+
 void test_printable_unshifted_and_shifted(void)
 {
     expect(0x04, 0,        0, "a");
@@ -436,6 +464,168 @@ void test_held_full_gives_way(void)
     TEST_ASSERT_TRUE(keys_held_feed(&h, KEYS_HELD_MAX, KEYS_RELEASE));
 }
 
+/* kitty's own test vectors at flags 1 (kitty_tests/keys.py, dq). */
+void test_kitty_disambiguate_vectors(void)
+{
+    kitty("a", 0, 0, "a");
+    kitty("esc", 0, 0, "\x1b[27u");
+    kitty("enter", 0, 0, "\r");
+    kitty("enter", M_LSHIFT, 0, "\x1b[13;2u");
+    kitty("tab", 0, 0, "\t");
+    kitty("backspace", 0, 0, "\x7f");
+    kitty("tab", M_LSHIFT, 0, "\x1b[9;2u");
+    kitty("a", M_LCTRL, 0, "\x1b[97;5u");
+    kitty("a", M_LALT, 0, "\x1b[97;3u");
+    kitty("a", M_LCTRL | M_LSHIFT, 0, "\x1b[97;6u");
+    kitty("a", M_LALT | M_LSHIFT, 0, "\x1b[97;4u");
+    kitty("space", M_LCTRL, 0, "\x1b[32;5u");
+    kitty("up", 0, 0, "\x1b[A");
+    kitty("up", M_LCTRL, 0, "\x1b[1;5A");
+}
+
+/* Cases kitty's tests leave out, from the spec's functional key table. */
+void test_kitty_disambiguate_rules(void)
+{
+    kitty("a", M_LSHIFT, 0, "A");
+    kitty("space", M_LSHIFT, 0, " ");
+    kitty("1", M_LCTRL, 0, "\x1b[49;5u");
+    kitty("a", M_LGUI, 0, "\x1b[97;9u");
+    kitty("backspace", M_LCTRL, 0, "\x1b[127;5u");
+    kitty("esc", M_LALT, 0, "\x1b[27;3u");
+    kitty("f1", 0, 0, "\x1b[P");
+    kitty("f2", M_LSHIFT, 0, "\x1b[1;2Q");
+    kitty("f3", 0, 0, "\x1b[13~");
+    kitty("f3", M_LSHIFT, 0, "\x1b[13;2~");
+    kitty("f5", 0, 0, "\x1b[15~");
+    kitty("f12", M_LCTRL, 0, "\x1b[24;5~");
+    kitty("f13", 0, 0, "\x1b[57376u");
+    kitty("home", 0, 0, "\x1b[H");
+    kitty("end", M_LSHIFT, 0, "\x1b[1;2F");
+    kitty("delete", 0, 0, "\x1b[3~");
+    kitty("pgup", M_LALT, 0, "\x1b[5;3~");
+    kitty("printscreen", 0, 0, "\x1b[57361u");
+    kitty("menu", 0, 0, "\x1b[57363u");
+    /* DECCKM does not apply. */
+    expect_ext(key("up"), 0, 0, 1, 0, true, "\x1b[A", 3);
+}
+
+void test_kitty_keypad(void)
+{
+    kitty("kp0", 0, NUM, "0");
+    kitty("kp0", M_LCTRL, NUM, "\x1b[57399;133u");
+    kitty("kpplus", 0, 0, "+");
+    kitty("kpplus", M_LCTRL, 0, "\x1b[57413;5u");
+    kitty("kpenter", 0, 0, "\x1b[57414u");
+    kitty("kp8", 0, 0, "\x1b[57419u");
+    kitty("kp9", 0, 0, "\x1b[57421u");
+    kitty("kpdot", 0, 0, "\x1b[57426u");
+    kitty("kp5", 0, 0, "\x1b[E");
+    kitty("kp5", M_LCTRL, 0, "\x1b[1;5E");
+}
+
+/* Locks ride on keys that send no text, never on text. */
+void test_kitty_lock_bits(void)
+{
+    kitty("esc", 0, CAPS, "\x1b[27;65u");
+    kitty("up", 0, NUM, "\x1b[1;129A");
+    kitty("a", 0, CAPS, "A");
+    kitty("a", M_LCTRL, CAPS, "\x1b[97;69u");
+    kitty("enter", 0, NUM, "\r");
+    kitty("enter", M_LSHIFT, NUM, "\x1b[13;130u");
+}
+
+void test_kitty_sends_no_events_or_lone_keys(void)
+{
+    const keys_mode_t mode = { false, false, 1, 0 };
+    uint8_t buf[KEYS_MAX_LEN];
+    keys_event_t ev = { key("a"), 0, 0, KEYS_RELEASE };
+    TEST_ASSERT_EQUAL_size_t(0, keys_encode(&ev, &mode, buf, sizeof buf));
+    ev.act = KEYS_REPEAT;
+    TEST_ASSERT_EQUAL_size_t(1, keys_encode(&ev, &mode, buf, sizeof buf));
+    ev = (keys_event_t){ 0xE1, M_LSHIFT, 0, KEYS_PRESS };
+    TEST_ASSERT_EQUAL_size_t(0, keys_encode(&ev, &mode, buf, sizeof buf));
+    ev = (keys_event_t){ KEYS_HID_CAPSLOCK, 0, CAPS, KEYS_PRESS };
+    TEST_ASSERT_EQUAL_size_t(0, keys_encode(&ev, &mode, buf, sizeof buf));
+}
+
+/* Flag 4 adds the shifted key, only with Shift down. US has no base-layout
+ * key that differs, so that field never shows. */
+void test_kitty_alternate_keys(void)
+{
+    kitty4("a", M_LCTRL | M_LSHIFT, "\x1b[97:65;6u");
+    kitty4("1", M_LALT | M_LSHIFT, "\x1b[49:33;4u");
+    kitty4("a", M_LSHIFT, "A");
+    kitty4("a", M_LCTRL, "\x1b[97;5u");
+    kitty4("space", M_LCTRL | M_LSHIFT, "\x1b[32;6u");
+    /* Flag 4 alone changes nothing: legacy Ctrl+a. */
+    expect_ext(key("a"), M_LCTRL, 0, 4, 0, false, "\x01", 1);
+}
+
+/* xterm's US pc105 table, modifyOtherKeys 1 ("user"). */
+void test_mok_level1(void)
+{
+    MOK(1, "a", M_LSHIFT, "A");
+    MOK(1, "a", M_LCTRL, "\x01");
+    MOK(1, "a", M_LCTRL | M_LSHIFT, "\x01");
+    MOK(1, "a", M_LALT, "\x1b[27;3;97~");
+    MOK(1, "a", M_LALT | M_LSHIFT, "\x1b[27;4;65~");
+    MOK(1, "a", M_LCTRL | M_LALT, "\x1b[27;7;97~");
+    MOK(1, "1", M_LCTRL, "\x1b[27;5;49~");
+    MOK(1, "1", M_LSHIFT, "!");
+    MOK(1, "1", M_LCTRL | M_LSHIFT, "\x1b[27;6;33~");
+    MOK(1, "1", M_LALT, "\x1b[27;3;49~");
+    MOK(1, "semicolon", M_LCTRL, "\x1b[27;5;59~");
+    MOK(1, "semicolon", M_LCTRL | M_LSHIFT, "\x1b[27;6;58~");
+    MOK(1, "2", M_LCTRL, "\x00");
+    MOK(1, "2", M_LCTRL | M_LSHIFT, "\x00");
+    MOK(1, "2", M_LALT, "\x1b[27;3;50~");
+    MOK(1, "space", M_LCTRL, "\x00");
+    MOK(1, "space", M_LSHIFT, " ");
+    MOK(1, "space", M_LALT, "\x1b[27;3;32~");
+    MOK(1, "space", M_LCTRL | M_LALT, "\x1b[27;7;32~");
+    MOK(1, "tab", M_LCTRL, "\x1b[27;5;9~");
+    MOK(1, "tab", M_LALT, "\x1b[27;3;9~");
+    MOK(1, "tab", M_LSHIFT, "\x1b[Z");
+    MOK(1, "enter", M_LSHIFT, "\x1b[27;2;13~");
+    MOK(1, "enter", M_LCTRL, "\x1b[27;5;13~");
+    MOK(1, "backspace", M_LCTRL, "\x08");
+    MOK(1, "backspace", M_LSHIFT, "\x7f");
+    MOK(1, "esc", M_LCTRL, "\x1b");
+    MOK(1, "esc", M_LALT, "\x1b[27;3;27~");
+}
+
+/* modifyOtherKeys 2 ("program"). */
+void test_mok_level2(void)
+{
+    MOK(2, "a", M_LSHIFT, "\x1b[27;2;65~");
+    MOK(2, "a", M_LCTRL, "\x1b[27;5;97~");
+    MOK(2, "a", M_LCTRL | M_LSHIFT, "\x1b[27;6;65~");
+    MOK(2, "1", M_LSHIFT, "!");
+    MOK(2, "semicolon", M_LSHIFT, ":");
+    MOK(2, "2", M_LSHIFT, "\x1b[27;2;64~");
+    MOK(2, "2", M_LCTRL, "\x1b[27;5;50~");
+    MOK(2, "2", M_LCTRL | M_LSHIFT, "\x1b[27;6;64~");
+    MOK(2, "space", M_LSHIFT, "\x1b[27;2;32~");
+    MOK(2, "space", M_LCTRL, "\x1b[27;5;32~");
+    MOK(2, "backspace", M_LSHIFT, "\x1b[27;2;127~");
+    MOK(2, "backspace", M_LALT, "\x1b[27;3;127~");
+    MOK(2, "backspace", M_LCTRL, "\x08");
+    MOK(2, "esc", M_LCTRL, "\x1b[27;5;27~");
+    MOK(2, "esc", M_LSHIFT, "\x1b[27;2;27~");
+}
+
+/* Keys outside modifyOtherKeys keep their forms; Super goes out bare. */
+void test_mok_leaves_other_keys(void)
+{
+    MOK(2, "a", 0, "a");
+    MOK(2, "up", M_LCTRL, "\x1b[1;5A");
+    MOK(2, "f5", M_LSHIFT, "\x1b[15;2~");
+    MOK(2, "kp1", M_LCTRL, "\x1b[1;5F");
+    MOK(2, "a", M_LGUI, "a");
+    /* kitty's flag 1 wins over modifyOtherKeys. */
+    expect_ext(key("a"), M_LCTRL, 0, 1, 2, false, "\x1b[97;5u", 7);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -473,5 +663,14 @@ int main(void)
     RUN_TEST(test_held_takes_repeat_and_release);
     RUN_TEST(test_held_press_clears_stale_mark);
     RUN_TEST(test_held_full_gives_way);
+    RUN_TEST(test_kitty_disambiguate_vectors);
+    RUN_TEST(test_kitty_disambiguate_rules);
+    RUN_TEST(test_kitty_keypad);
+    RUN_TEST(test_kitty_lock_bits);
+    RUN_TEST(test_kitty_sends_no_events_or_lone_keys);
+    RUN_TEST(test_kitty_alternate_keys);
+    RUN_TEST(test_mok_level1);
+    RUN_TEST(test_mok_level2);
+    RUN_TEST(test_mok_leaves_other_keys);
     return UNITY_END();
 }

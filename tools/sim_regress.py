@@ -1153,6 +1153,28 @@ SCENARIOS = {
         + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
         + "|feed:\\e[?1049h|expect-sent:|chord:Shift+PgUp"
         "|expect-sent:\\e[5;2~|quit",
+    # kitty flag 1: Ctrl+C and Esc become CSI u, Enter stays CR, and the
+    # query answers. Super+R (Reset terminal) clears the flags: the way
+    # out after a program dies with them on.
+    "keys-kitty":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[>1u|feed:\\e[?u|expect-sent:\\e[?1u"
+        "|chord:Ctrl+C|expect-sent:\\e[99;5u|chord:Esc|expect-sent:\\e[27u"
+        "|chord:Enter|expect-sent:\\r|chord:Ctrl+Shift+Up"
+        "|expect-sent:\\e[1;6A|chord:Super+R|wait:300|expect-sent:"
+        "|chord:Ctrl+C|expect-sent:\\x03|quit",
+    # The alternate screen has its own stack.
+    "keys-kitty-alt":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[>1u\\e[?1049h|chord:Ctrl+C|expect-sent:\\x03"
+        "|feed:\\e[?1049l|chord:Ctrl+C|expect-sent:\\e[99;5u|quit",
+    # modifyOtherKeys 2, its query, and RIS clearing it.
+    "keys-mok":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[>4;2m|feed:\\e[?4m|expect-sent:\\e[>4;2m"
+        "|chord:Shift+A|expect-sent:\\e[27;2;65~|chord:Ctrl+Up"
+        "|expect-sent:\\e[1;5A|feed:\\ec|chord:Ctrl+A|expect-sent:\\x01"
+        "|quit",
     # [keys] rebinds the menu; F12 then goes to the remote.
     "keys-rebind":
         "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
