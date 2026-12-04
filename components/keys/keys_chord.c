@@ -144,6 +144,50 @@ void keys_held_take(keys_held_t *h, uint8_t usage)
     h->usage[slot < 0 ? 0 : slot] = usage;   /* full: the first slot gives way */
 }
 
+static int down_find(const keys_down_t *d, uint8_t usage)
+{
+    for (int i = 0; i < d->n; i++)
+        if (d->usage[i] == usage) return i;
+    return -1;
+}
+
+static void down_drop(keys_down_t *d, int i)
+{
+    d->usage[i] = d->usage[--d->n];
+}
+
+bool keys_down_feed(keys_down_t *d, const keys_event_t *ev)
+{
+    const int i = down_find(d, ev->usage);
+    d->hid_mods = ev->hid_mods;
+    d->locks    = ev->locks;
+    switch (ev->act) {
+    case KEYS_PRESS:
+        if (i < 0 && d->n < KEYS_DOWN_MAX) d->usage[d->n++] = ev->usage;
+        return true;
+    case KEYS_REPEAT:
+        return i >= 0;
+    default:
+        if (i < 0) return false;
+        down_drop(d, i);
+        return true;
+    }
+}
+
+bool keys_down_next_release(keys_down_t *d, keys_event_t *out)
+{
+    if (d->n == 0) return false;
+    int i = 0;
+    for (int j = 0; j < d->n; j++)
+        if (!keys_is_modifier(d->usage[j])) { i = j; break; }
+    const uint8_t u = d->usage[i];
+    down_drop(d, i);
+    if (u >= KEYS_HID_LCTRL && u <= KEYS_HID_RGUI)
+        d->hid_mods &= (uint8_t)~(1u << (u - KEYS_HID_LCTRL));
+    *out = (keys_event_t){ u, d->hid_mods, d->locks, KEYS_RELEASE };
+    return true;
+}
+
 bool keys_held_feed(keys_held_t *h, uint8_t usage, uint8_t act)
 {
     for (int i = 0; i < KEYS_HELD_MAX; i++) {

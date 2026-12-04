@@ -433,6 +433,24 @@ static void drive_chord(const char *name, bool down, bool up, uint64_t now)
     if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
 }
 
+/* mod-down:N / mod-up:N press or release modifier key N alone. N is the
+ * HID bit: 0 LCtrl, 1 LShift, 2 LAlt, 3 LGUI, 4-7 the right ones. The
+ * modifier byte includes the edge. */
+static uint8_t s_fake_mods;
+
+static void drive_mod(const char *arg, bool down, uint64_t now)
+{
+    const int b = atoi(arg);
+    if (b < 0 || b > 7) {
+        fprintf(stderr, "drive: bad modifier '%s'\n", arg);
+        exit(6);
+    }
+    if (down) s_fake_mods |= (uint8_t)(1u << b);
+    else      s_fake_mods &= (uint8_t)~(1u << b);
+    send_key_edge((uint8_t)(0xE0 + b), s_fake_mods, s_fake_locks,
+                  down ? CYBERDECK_KEY_PRESS : CYBERDECK_KEY_RELEASE, now);
+}
+
 /* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
 static size_t drive_unescape(const char *in, char *out)
 {
@@ -646,6 +664,12 @@ static void drive_tick(uint64_t now)
     } else if (!strncmp(step, "chord:", 6)) {
         drive_chord(step + 6, true, true, now);
         gap = 0;                   /* dispatch is synchronous: add a wait: */
+    } else if (!strncmp(step, "mod-down:", 9)) {
+        drive_mod(step + 9, true, now);
+        gap = 0;
+    } else if (!strncmp(step, "mod-up:", 7)) {
+        drive_mod(step + 7, false, now);
+        gap = 0;
     } else if (!strncmp(step, "down:", 5)) {
         drive_chord(step + 5, true, false, now);
         gap = 0;

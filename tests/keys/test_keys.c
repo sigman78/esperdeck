@@ -21,6 +21,7 @@
 #define M_RCTRL   (1u << 4)
 #define M_RSHIFT  (1u << 5)
 #define M_RALT    (1u << 6)
+#define M_RGUI    (1u << 7)
 
 #define CAPS KEYS_LOCK_CAPS
 #define NUM  KEYS_LOCK_NUM
@@ -88,6 +89,32 @@ static void mok(int level, const char *k, uint8_t mods, const char *want, size_t
     expect_ext(key(k), mods, 0, 0, (uint8_t)level, false, want, len);
 }
 #define MOK(level, k, mods, want) mok(level, k, mods, want, sizeof(want) - 1)
+
+/* One event under kitty flags @p flags. */
+static void kev(const char *k, uint8_t mods, uint8_t locks, uint8_t act,
+                uint8_t flags, const char *want)
+{
+    const keys_event_t ev = { key(k), mods, locks, act };
+    const keys_mode_t mode = { false, false, flags, 0 };
+    uint8_t buf[KEYS_MAX_LEN];
+    const size_t n = keys_encode(&ev, &mode, buf, sizeof buf);
+    TEST_ASSERT_EQUAL_size_t(strlen(want), n);
+    if (n) TEST_ASSERT_EQUAL_UINT8_ARRAY((const uint8_t *)want, buf, n);
+}
+
+static void kusage(uint8_t usage, uint8_t mods, uint8_t locks, uint8_t act,
+                   uint8_t flags, const char *want)
+{
+    const keys_event_t ev = { usage, mods, locks, act };
+    const keys_mode_t mode = { false, false, flags, 0 };
+    uint8_t buf[KEYS_MAX_LEN];
+    const size_t n = keys_encode(&ev, &mode, buf, sizeof buf);
+    TEST_ASSERT_EQUAL_size_t(strlen(want), n);
+    if (n) TEST_ASSERT_EQUAL_UINT8_ARRAY((const uint8_t *)want, buf, n);
+}
+#define P KEYS_PRESS
+#define R KEYS_REPEAT
+#define U KEYS_RELEASE
 
 void test_printable_unshifted_and_shifted(void)
 {
@@ -626,6 +653,156 @@ void test_mok_leaves_other_keys(void)
     expect_ext(key("a"), M_LCTRL, 0, 1, 2, false, "\x1b[97;5u", 7);
 }
 
+/* Flag 2: repeats and releases ride in the modifier field. Keys that
+ * type text keep sending text and get no events. */
+void test_kitty_event_types(void)
+{
+    kev("a", M_LCTRL, 0, P, 3, "\x1b[97;5u");
+    kev("a", M_LCTRL, 0, R, 3, "\x1b[97;5:2u");
+    kev("a", M_LCTRL, 0, U, 3, "\x1b[97;5:3u");
+    kev("esc", 0, 0, U, 3, "\x1b[27;1:3u");
+    kev("up", 0, 0, R, 3, "\x1b[1;1:2A");
+    kev("up", 0, 0, U, 3, "\x1b[1;1:3A");
+    kev("delete", M_LSHIFT, 0, U, 3, "\x1b[3;2:3~");
+    kev("f13", 0, 0, U, 3, "\x1b[57376;1:3u");
+    kev("a", 0, 0, R, 3, "a");
+    kev("a", 0, 0, U, 3, "");
+    kev("a", M_LSHIFT, 0, U, 3, "");
+    /* Enter, Tab, Backspace: no releases below flag 8. */
+    kev("enter", 0, 0, R, 3, "\r");
+    kev("enter", 0, 0, U, 3, "");
+    kev("enter", M_LSHIFT, 0, R, 3, "\x1b[13;2:2u");
+    kev("enter", M_LSHIFT, 0, U, 3, "");
+    kev("backspace", 0, 0, U, 3, "");
+    /* Without flag 2 a repeat is a press. */
+    kev("a", M_LCTRL, 0, R, 1, "\x1b[97;5u");
+    kev("a", M_LCTRL, 0, U, 1, "");
+    /* Lone modifiers need flag 8. */
+    kusage(0xE0, M_LCTRL, 0, P, 3, "");
+}
+
+/* Flag 2 without 1 or 8: the legacy CSI forms carry the event type. */
+void test_kitty_events_on_legacy(void)
+{
+    kev("up", 0, 0, P, 2, "\x1b[A");
+    kev("up", 0, 0, R, 2, "\x1b[1;1:2A");
+    kev("up", 0, 0, U, 2, "\x1b[1;1:3A");
+    kev("pgdn", M_LCTRL, 0, U, 2, "\x1b[6;5:3~");
+    kev("f1", 0, 0, U, 2, "\x1b[1;1:3P");
+    kev("kp8", 0, 0, U, 2, "\x1b[1;1:3A");
+    kev("up", 0, NUM, U, 2, "\x1b[1;1:3A");      /* legacy has no lock bits */
+    kev("a", M_LCTRL, 0, P, 2, "\x01");
+    kev("a", M_LCTRL, 0, R, 2, "\x01");
+    kev("a", M_LCTRL, 0, U, 2, "");
+    kev("esc", 0, 0, U, 2, "");
+    kev("printscreen", 0, 0, U, 2, "");
+    /* DECCKM still applies to the press. */
+    expect_ext(key("up"), 0, 0, 2, 0, true, "\x1bOA", 3);
+}
+
+/* Flag 8: every key is an escape code, lone modifiers included, with
+ * lock bits on text keys too. It implies flag 1. */
+void test_kitty_all_keys(void)
+{
+    kev("a", 0, 0, P, 8, "\x1b[97u");
+    kev("a", M_LSHIFT, 0, P, 8, "\x1b[97;2u");
+    kev("a", 0, CAPS, P, 8, "\x1b[97;65u");
+    kev("space", 0, 0, P, 8, "\x1b[32u");
+    kev("enter", 0, 0, P, 8, "\x1b[13u");
+    kev("tab", 0, 0, P, 8, "\x1b[9u");
+    kev("backspace", 0, 0, P, 8, "\x1b[127u");
+    kev("kp1", 0, NUM, P, 8, "\x1b[57400;129u");
+    kev("kpplus", 0, 0, P, 8, "\x1b[57413u");
+    kev("a", 0, 0, U, 8, "");                    /* releases need flag 2 */
+    kev("a", 0, 0, U, 10, "\x1b[97;1:3u");
+    kev("enter", 0, 0, U, 10, "\x1b[13;1:3u");
+    kev("a", M_LSHIFT, 0, P, 12, "\x1b[97:65;2u");
+    /* A modifier key carries its own bit on press, not on release. */
+    kusage(0xE1, M_LSHIFT, 0, P, 10, "\x1b[57441;2u");
+    kusage(0xE1, 0, 0, U, 10, "\x1b[57441;1:3u");
+    kusage(0xE4, M_RCTRL, 0, P, 8, "\x1b[57448;5u");
+    kusage(0xE7, M_RGUI, 0, P, 8, "\x1b[57450;9u");
+    kusage(KEYS_HID_CAPSLOCK, 0, CAPS, P, 8, "\x1b[57358;65u");
+    kusage(KEYS_HID_NUMLOCK, 0, 0, P, 8, "\x1b[57360u");
+    kusage(0x47, 0, 0, P, 1, "\x1b[57359u");    /* Scroll Lock types no text */
+}
+
+/* Flag 16 adds the text a key types; never a control code, never on a
+ * release, and undefined (ignored) without flag 8. */
+void test_kitty_associated_text(void)
+{
+    kev("a", 0, 0, P, 24, "\x1b[97;;97u");
+    kev("a", M_LSHIFT, 0, P, 24, "\x1b[97;2;65u");
+    kev("a", 0, CAPS, P, 24, "\x1b[97;65;65u");
+    kev("a", M_LSHIFT, 0, P, 28, "\x1b[97:65;2;65u");
+    kev("a", 0, 0, R, 26, "\x1b[97;1:2;97u");
+    kev("a", 0, 0, U, 26, "\x1b[97;1:3u");
+    kev("a", M_LCTRL, 0, P, 24, "\x1b[97;5u");
+    kev("space", 0, 0, P, 24, "\x1b[32;;32u");
+    kev("enter", 0, 0, P, 24, "\x1b[13u");
+    kev("kp1", 0, NUM, P, 24, "\x1b[57400;129;49u");
+    kev("kpenter", 0, 0, P, 24, "\x1b[57414u");
+    kev("a", 0, 0, P, 17, "a");
+}
+
+void test_down_drops_unseen_releases(void)
+{
+    keys_down_t d = { 0 };
+    keys_event_t ev = { key("a"), 0, 0, KEYS_RELEASE };
+    TEST_ASSERT_FALSE(keys_down_feed(&d, &ev));
+    ev.act = KEYS_REPEAT;
+    TEST_ASSERT_FALSE(keys_down_feed(&d, &ev));
+    ev.act = KEYS_PRESS;
+    TEST_ASSERT_TRUE(keys_down_feed(&d, &ev));
+    ev.act = KEYS_REPEAT;
+    TEST_ASSERT_TRUE(keys_down_feed(&d, &ev));
+    ev.act = KEYS_RELEASE;
+    TEST_ASSERT_TRUE(keys_down_feed(&d, &ev));
+    TEST_ASSERT_FALSE(keys_down_feed(&d, &ev));
+    TEST_ASSERT_EQUAL_UINT8(0, d.n);
+}
+
+/* On the way out: keys first, then each modifier clearing its own bit. */
+void test_down_owes_releases(void)
+{
+    keys_down_t d = { 0 };
+    const keys_event_t evs[] = {
+        { 0xE0, M_LCTRL, CAPS, KEYS_PRESS },
+        { 0xE1, M_LCTRL | M_LSHIFT, CAPS, KEYS_PRESS },
+        { key("a"), M_LCTRL | M_LSHIFT, CAPS, KEYS_PRESS },
+    };
+    for (size_t i = 0; i < 3; i++) TEST_ASSERT_TRUE(keys_down_feed(&d, &evs[i]));
+
+    keys_event_t out;
+    TEST_ASSERT_TRUE(keys_down_next_release(&d, &out));
+    TEST_ASSERT_EQUAL_HEX8(key("a"), out.usage);
+    TEST_ASSERT_EQUAL_HEX8(M_LCTRL | M_LSHIFT, out.hid_mods);
+    TEST_ASSERT_EQUAL_UINT8(KEYS_RELEASE, out.act);
+    TEST_ASSERT_EQUAL_UINT8(CAPS, out.locks);
+
+    uint8_t mods_after = 0xFF;
+    int seen = 0;
+    while (keys_down_next_release(&d, &out)) {
+        TEST_ASSERT_TRUE(keys_is_modifier(out.usage));
+        TEST_ASSERT_EQUAL_HEX8(0, out.hid_mods & (1u << (out.usage - 0xE0)));
+        mods_after = out.hid_mods;
+        seen++;
+    }
+    TEST_ASSERT_EQUAL_INT(2, seen);
+    TEST_ASSERT_EQUAL_HEX8(0, mods_after);
+}
+
+/* A full set still sends the press. The remote then gets no release. */
+void test_down_full(void)
+{
+    keys_down_t d = { 0 };
+    for (uint8_t i = 0; i < KEYS_DOWN_MAX + 2; i++) {
+        const keys_event_t ev = { (uint8_t)(0x04 + i), 0, 0, KEYS_PRESS };
+        TEST_ASSERT_TRUE(keys_down_feed(&d, &ev));
+    }
+    TEST_ASSERT_EQUAL_UINT8(KEYS_DOWN_MAX, d.n);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -672,5 +849,12 @@ int main(void)
     RUN_TEST(test_mok_level1);
     RUN_TEST(test_mok_level2);
     RUN_TEST(test_mok_leaves_other_keys);
+    RUN_TEST(test_kitty_event_types);
+    RUN_TEST(test_kitty_events_on_legacy);
+    RUN_TEST(test_kitty_all_keys);
+    RUN_TEST(test_kitty_associated_text);
+    RUN_TEST(test_down_drops_unseen_releases);
+    RUN_TEST(test_down_owes_releases);
+    RUN_TEST(test_down_full);
     return UNITY_END();
 }

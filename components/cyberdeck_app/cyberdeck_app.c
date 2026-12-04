@@ -461,8 +461,11 @@ void cyberdeck_app_handle_input(const cyberdeck_input_t *ev, uint64_t now)
     if (shortcut_route(ev, now, &k)) return;
 
     char ch = 0;
-    const bool key = ev->type == CYBERDECK_INPUT_KEY ||
-                     ev->type == CYBERDECK_INPUT_HIDKEY;
+    /* Releases and lone modifiers pass through only to the session. */
+    const bool edge = ev->type == CYBERDECK_INPUT_HIDKEY &&
+                      (ev->act == CYBERDECK_KEY_RELEASE || keys_is_modifier(ev->key));
+    const bool key = !edge && (ev->type == CYBERDECK_INPUT_KEY ||
+                               ev->type == CYBERDECK_INPUT_HIDKEY);
     if (key && k == K_NONE) k = decode_key(ev, &ch);
     if (key) progress_key(now);
 
