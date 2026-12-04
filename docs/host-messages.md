@@ -57,9 +57,11 @@ printf '\033]9;backup done\a'
 - **Every request for a reply.** The deck never reports the title back
   (xterm's `CSI 21 t`) and never answers a support query. A reply that
   echoes remote-chosen text into the input stream is a known way to
-  inject commands. One exception: the fixed reply to the `OSC 7501`
-  support query, which echoes nothing
-  ([program-status.md](program-status.md)).
+  inject commands. Three exceptions, each a fixed reply that echoes
+  nothing the remote wrote: the `OSC 7501` support query
+  ([program-status.md](program-status.md)), and the keyboard mode
+  queries `CSI ? u` and `CSI ? 4 m`, which answer with numbers the deck
+  stored ([keyboard.md](keyboard.md)).
 
 ## Not yet supported
 

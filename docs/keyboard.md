@@ -1,10 +1,10 @@
 # Keyboard: extended key reporting and deck shortcuts
 
-> **Status: stage 1 BUILT 2026-12-03, stages 2 and 3 PROPOSED.** The
+> **Status: stages 1 and 2 BUILT 2026-12-03, stage 3 PROPOSED.** The
 > owner accepted every default below the same day: see "Decisions" at
 > the end. The shortcut defaults are a first guess and none has been
-> play-tested. Where stage 1 differs from this text, "Built so far"
-> near the end says so.
+> play-tested. Where a built stage differs from this text, "Built so
+> far" near the end says so.
 
 **Purpose:** let a remote program tell every key apart (Ctrl+I from
 Tab, Ctrl+Shift+A from Ctrl+A, Esc from Alt+key, a key's release from
@@ -148,7 +148,7 @@ xterm's modified cursor and function keys (`CSI 1 ; 5 A`,
 
 Which form a key takes, first match wins:
 
-1. **kitty**, when the current screen's flags are not 0.
+1. **kitty**, when the current screen's flags include 1.
 2. **MOK**, when the level is 1 or 2 and the key is one it covers.
 3. **Legacy**, as xterm sends it by default.
 
@@ -299,6 +299,37 @@ Stage 1, 2026-12-03. Where it differs from the text above:
   sent.
 - **Num Lock** starts off on each keyboard link, so the keypad moves
   the cursor until you press Num Lock.
+
+Stage 2, 2026-12-03. The encoder follows kitty's own encoder and test
+vectors, and xterm's per-key tables, where the specification text says
+less. Where it differs from the text above, or the text left a choice:
+
+- **Flags the deck does not build** are dropped when a program pushes
+  or sets them: `CSI > 31 u` stores 5, and `CSI ? u` answers 5. A
+  program learns what it got.
+- **Flag 4 alone** changes nothing: alternate keys only add to the
+  `CSI u` form, which flag 1 turns on. Keys stay legacy.
+- **MOK level 3** (xterm's "all keys") is stored as 2.
+- **Modified Enter, Tab and Backspace** under flag 1 send `CSI 13;m u`,
+  `CSI 9;m u` and `CSI 127;m u`, as kitty does. With no modifier they
+  keep their bytes.
+- **Lock bits** (Caps 64, Num 128) are reported only on keys that do
+  not type text. A letter with Caps Lock on still types its letter.
+- **The keypad under flag 1:** with Num Lock on, a digit or operator
+  with no modifier but Shift types it; any other modifier sends its
+  kitty code (57399 and up). Keypad Enter always sends `CSI 57414 u`.
+  With Num Lock off the keys send their navigation codes (57417 and
+  up), and 5 sends `CSI E`.
+- **MOK covers** the main block, Space, Enter, Tab, Backspace and Esc.
+  The keypad, the arrows and the F-keys keep their legacy forms with
+  modifiers. Shift+Tab stays `CSI Z` at both levels; Ctrl+Backspace
+  stays 0x08.
+- **Where the code lives:** `keys/keys_proto.c` builds the two forms,
+  `tsm` keeps the stacks and answers the queries, and `vterm_key_report()`
+  hands the session both values under the terminal lock.
+- **Simulator:** a fake session now also keeps the terminal's replies,
+  so `expect-sent:` checks the query answers (scenarios `keys-kitty`,
+  `keys-kitty-alt`, `keys-mok`).
 
 ## Decisions (2026-12-03)
 

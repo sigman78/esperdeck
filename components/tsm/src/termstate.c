@@ -463,9 +463,84 @@ static void do_soft_reset(tsm_t *t)
     t->mode.decom   = false;
     t->mode.decckm  = false;
     t->mode.deckpam = false;
+    t->mode.mok     = 0;
+    t->mode.kitty_n[0] = t->mode.kitty_n[1] = 0;
     t->mode.decawm  = true;
     t->mode.dectcem = true;
     reset_cursor_slot(cursor_slot(t));
+}
+
+/* kitty keyboard flag stacks, one per screen. A push onto a full stack
+ * drops the oldest entry; a pop past the bottom empties it. */
+static uint8_t *kitty_stack(tsm_t *t, uint8_t **n)
+{
+    const int s = t->mode.decalt ? 1 : 0;
+    *n = &t->mode.kitty_n[s];
+    return t->mode.kitty[s];
+}
+
+static void kitty_push(tsm_t *t, int32_t flags)
+{
+    uint8_t *n, *st = kitty_stack(t, &n);
+    if (*n == TSM_KITTY_DEPTH) {
+        memmove(st, st + 1, TSM_KITTY_DEPTH - 1);
+        (*n)--;
+    }
+    st[(*n)++] = (uint8_t)(flags & TSM_KITTY_FLAGS);
+}
+
+/* kitty: CSI > u pushes, CSI < u pops, CSI = u sets. modifyOtherKeys:
+ * CSI > 4 m and CSI > 4 n. True when the sequence was one of them. */
+static bool do_key_request(tsm_t *t, uint8_t prefix, uint8_t final,
+                           const int32_t *params, int nparams)
+{
+    const int32_t p1 = param(params, nparams, 0, -1);
+    const int32_t p2 = param(params, nparams, 1, -1);
+    uint8_t *n, *st;
+
+    if (final == 'u') {
+        switch (prefix) {
+        case '>':
+            kitty_push(t, p1 < 0 ? 0 : p1);
+            return true;
+        case '<': {
+            const int32_t k = p1 <= 0 ? 1 : p1;
+            (void)kitty_stack(t, &n);
+            *n = k >= *n ? 0 : (uint8_t)(*n - k);
+            return true;
+        }
+        case '=': {
+            const uint8_t f = (uint8_t)((p1 < 0 ? 0 : p1) & TSM_KITTY_FLAGS);
+            const uint8_t cur = tsm_kitty_flags(t);
+            uint8_t v;
+            switch (p2 < 0 ? 1 : p2) {
+            case 1:  v = f;               break;
+            case 2:  v = cur | f;         break;
+            case 3:  v = cur & (uint8_t)~f; break;
+            default: return true;
+            }
+            st = kitty_stack(t, &n);
+            if (*n == 0) kitty_push(t, v);
+            else         st[*n - 1] = v;
+            return true;
+        }
+        default:
+            return false;
+        }
+    }
+    if (prefix != '>') return false;
+    if (final == 'm') {
+        /* No parameters resets every key resource; Pp 4 alone resets
+         * modifyOtherKeys. Level 3 is not built: 2 is the most it gets. */
+        if (nparams == 0 || p1 < 0) t->mode.mok = 0;
+        else if (p1 == 4) t->mode.mok = (uint8_t)(p2 <= 0 ? 0 : p2 > 2 ? 2 : p2);
+        return true;
+    }
+    if (final == 'n') {
+        if (p1 == 4) t->mode.mok = 0;
+        return true;
+    }
+    return false;
 }
 
 static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final,
@@ -488,6 +563,18 @@ static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final
                 send_response(t, buf, (size_t)n);
             return;
         }
+        /* The two keyboard queries. Each answer holds only numbers the
+         * deck chose (docs/host-messages.md, "Answers"). */
+        if (intermediate == 0 && (final == 'u' || final == 'm')) {
+            char buf[16];
+            int n = 0;
+            if (final == 'u')
+                n = snprintf(buf, sizeof buf, "\x1b[?%uu", tsm_kitty_flags(t));
+            else if (p1 == 4)
+                n = snprintf(buf, sizeof buf, "\x1b[>4;%um", t->mode.mok);
+            if (n > 0 && n < (int)sizeof buf) send_response(t, buf, (size_t)n);
+            return;
+        }
         if ((!set && !reset) || intermediate != 0) return;
         /* One sequence may carry a list of modes: terminfo cvvis is
          * CSI ? 12 ; 25 h. */
@@ -505,6 +592,9 @@ static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final
      * intermediate byte turns the same final into another function. tsm has
      * none of those. Vim sends CSI > 4 ; 2 m (xterm modifyOtherKeys) at
      * startup; that is not SGR underline + dim. */
+    if (intermediate == 0 && prefix != 0 &&
+        do_key_request(t, prefix, final, params, nparams))
+        return;
     if (prefix != 0 || intermediate != 0) return;
 
     switch (final) {
@@ -1190,6 +1280,15 @@ void tsm_reset(tsm_t *t)
 bool tsm_app_cursor_keys(const tsm_t *t) { return t->mode.decckm; }
 bool tsm_app_keypad(const tsm_t *t) { return t->mode.deckpam; }
 bool tsm_alt_screen(const tsm_t *t) { return t->mode.decalt; }
+
+uint8_t tsm_kitty_flags(const tsm_t *t)
+{
+    const int s = t->mode.decalt ? 1 : 0;
+    const uint8_t n = t->mode.kitty_n[s];
+    return n ? t->mode.kitty[s][n - 1] : 0;
+}
+
+uint8_t tsm_mok_level(const tsm_t *t) { return t->mode.mok; }
 
 bool tsm_sync_update(const tsm_t *t) { return t->mode.sync_update; }
 

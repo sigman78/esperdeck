@@ -228,6 +228,11 @@ work, in color, at your chosen font size.
   the remote program is asked to repaint, like `reset` in a shell. Use it
   when the picture is wedged but the session is alive. A full-screen
   program may need restarting afterwards if its arrow keys misbehave.
+- **Extended keys:** programs such as neovim, fish and kakoune can ask
+  the deck to report keys in kitty's or xterm's extended form, so they
+  can tell Ctrl+I from Tab and Ctrl+Shift+A from Ctrl+A. This needs no
+  setting. If such a program crashes and leaves it on, Ctrl+C shows as
+  `^[[99;5u`: type `reset` and Enter, or use Reset terminal.
 - **Scrollback:** **Shift+PageUp / Shift+PageDown**, or drag along the
   right edge of the screen. A position marker appears while you scroll;
   any other key snaps back to live output. Shift+PageUp / Shift+PageDown

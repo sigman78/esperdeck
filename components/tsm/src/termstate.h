@@ -39,6 +39,10 @@ typedef struct {
     bool mouse_x10;  /* mouse X10 reporting (stub)               */
     bool mouse_btn;  /* mouse button reporting (stub)            */
     bool sync_update;  /* ?2026 — synchronized output: freeze renderer */
+    /* Key reporting the remote asked for (docs/keyboard.md). */
+    uint8_t mok;                          /* xterm modifyOtherKeys, 0-2 */
+    uint8_t kitty[2][TSM_KITTY_DEPTH];    /* flag stacks: main, alt     */
+    uint8_t kitty_n[2];
 } tsm_mode_t;
 
 /* An OSC 7501 report is at most 4096 bytes in all, so its text fits. */

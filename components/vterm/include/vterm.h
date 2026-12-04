@@ -108,6 +108,11 @@ bool vterm_app_keypad(void);
 /** True while a full-screen program holds the alternate screen. */
 bool vterm_alt_screen(void);
 
+/** The key reporting the remote asked for: the current screen's kitty
+ *  keyboard flags and the xterm modifyOtherKeys level. Read together,
+ *  under the terminal lock. */
+void vterm_key_report(uint8_t *kitty_flags, uint8_t *mok_level);
+
 /*
  * Host messages — what the remote says to the person: the window title
  * and notifications. vterm stores them; the shell polls. Any program
