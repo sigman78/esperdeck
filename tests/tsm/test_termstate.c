@@ -1732,6 +1732,31 @@ void test_kitty_push_pop_query(void)
     tsm_free(t);
 }
 
+/* Counts and levels far past the range neither wrap nor truncate. */
+void test_key_requests_out_of_range(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1b[>1u\x1b[>5u\x1b[>1u");
+    feed(t, "\x1b[<300u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>1u\x1b[>5u");
+    feed(t, "\x1b[<65535u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4u\x1b[<99999999999u");
+    TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
+    feed(t, "\x1b[>261u");                   /* 0x105: only 1 and 4 stay */
+    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[>4;99m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>4;99999999999m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[>4;-1m");
+    TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));
+    feed(t, "\x1b[?u\x1b[?4m");
+    expect_answer("\x1b[?5u\x1b[>4;2m");
+    tsm_free(t);
+}
+
 void test_kitty_set_modes(void)
 {
     tsm_t *t = keys_term();
@@ -2977,6 +3002,7 @@ int main(void)
     RUN_TEST(test_keypad_mode);
     RUN_TEST(test_kitty_push_pop_query);
     RUN_TEST(test_kitty_set_modes);
+    RUN_TEST(test_key_requests_out_of_range);
     RUN_TEST(test_kitty_stack_per_screen);
     RUN_TEST(test_kitty_stack_overflow_drops_oldest);
     RUN_TEST(test_modify_other_keys);
