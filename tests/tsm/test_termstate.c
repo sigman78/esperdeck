@@ -775,6 +775,71 @@ void test_dectcem_hide_show(void)
     tsm_free(t);
 }
 
+/* XTSAVE / XTRESTORE. kitty's TUI tools save every mode with CSI ? s,
+ * hide the cursor, and on exit send only CSI ? r. */
+void test_xtsave_xtrestore_all(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?s\x1b[?25l\x1b[?1h\x1b[?2004h");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_FALSE(vis);
+    TEST_ASSERT_TRUE(tsm_app_cursor_keys(t));
+    feed(t, "\x1b[?r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    TEST_ASSERT_FALSE(tsm_app_cursor_keys(t));
+    tsm_free(t);
+}
+
+void test_xtsave_xtrestore_list(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?25l\x1b[?25;1s");          /* saves hidden, DECCKM off */
+    feed(t, "\x1b[?25h\x1b[?1h");
+    feed(t, "\x1b[?1r");                       /* restore DECCKM only */
+    TEST_ASSERT_FALSE(tsm_app_cursor_keys(t));
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    feed(t, "\x1b[?25r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_FALSE(vis);
+    /* A mode never saved, or one tsm does not keep, restores nothing. */
+    feed(t, "\x1b[?1h\x1b[?6r\x1b[?9999s\x1b[?9999r");
+    TEST_ASSERT_TRUE(tsm_app_cursor_keys(t));
+    tsm_free(t);
+}
+
+/* A restore leaves an unchanged alt-screen mode alone: no screen switch,
+ * no cursor restore. One that differs switches back. */
+void test_xtrestore_alt_screen(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?s\x1b[3;5H");
+    feed(t, "\x1b[?r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_EQUAL_INT(4, c);
+    TEST_ASSERT_EQUAL_INT(2, r);
+    feed(t, "P\x1b[?s\x1b[?1049h");
+    TEST_ASSERT_NOT_EQUAL('P', cp_at(t, 4, 2));       /* the alt screen is blank */
+    feed(t, "\x1b[?r");
+    TEST_ASSERT_EQUAL_HEX16('P', cp_at(t, 4, 2));
+    tsm_free(t);
+}
+
+/* RIS forgets what XTSAVE kept. */
+void test_xtsave_cleared_by_ris(void)
+{
+    tsm_t *t = tsm_new(20, 5, 0);
+    bool vis; int c, r;
+    feed(t, "\x1b[?25l\x1b[?s\x1b" "c\x1b[?r");
+    tsm_cursor(t, &c, &r, &vis);
+    TEST_ASSERT_TRUE(vis);
+    tsm_free(t);
+}
+
 void test_esc_ri_reverse_index(void)
 {
     tsm_t *t = tsm_new(10, 5, 0);
@@ -2930,6 +2995,10 @@ int main(void)
 
     /* cursor visibility */
     RUN_TEST(test_dectcem_hide_show);
+    RUN_TEST(test_xtsave_xtrestore_all);
+    RUN_TEST(test_xtsave_xtrestore_list);
+    RUN_TEST(test_xtrestore_alt_screen);
+    RUN_TEST(test_xtsave_cleared_by_ris);
 
     /* ESC sequences */
     RUN_TEST(test_esc_ri_reverse_index);

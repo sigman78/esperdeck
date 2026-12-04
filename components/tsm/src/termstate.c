@@ -450,6 +450,56 @@ static void set_private_mode(tsm_t *t, int32_t mode_n, bool set)
     }
 }
 
+/* The private modes XTSAVE can save: the ones tsm keeps. 1049 comes
+ * before 47 and 1047, so a restore of every mode switches screens once. */
+static const int16_t s_saveable[] = { 1, 6, 7, 25, 1049, 47, 1047, 1000, 2004, 2026 };
+#define SAVEABLE_N ((int)(sizeof s_saveable / sizeof s_saveable[0]))
+
+static bool private_mode(const tsm_t *t, int32_t m)
+{
+    switch (m) {
+    case    1: return t->mode.decckm;
+    case    6: return t->mode.decom;
+    case    7: return t->mode.decawm;
+    case   25: return t->mode.dectcem;
+    case   47: case 1047: case 1049: return t->mode.decalt;
+    case 1000: return t->mode.mouse_btn;
+    case 2004: return t->mode.bracketed;
+    case 2026: return t->mode.sync_update;
+    default:   return false;
+    }
+}
+
+static int saveable_index(int32_t m)
+{
+    for (int i = 0; i < SAVEABLE_N; i++)
+        if (s_saveable[i] == m) return i;
+    return -1;
+}
+
+/* XTSAVE CSI ? Pm s and XTRESTORE CSI ? Pm r. An empty list (kitty's
+ * form) means every mode. A restore sets only a mode that differs, so an
+ * unchanged alt-screen mode does not move the cursor. */
+static void save_restore_modes(tsm_t *t, bool save, const int32_t *params,
+                               int nparams)
+{
+    const int n = nparams ? nparams : SAVEABLE_N;
+    for (int i = 0; i < n; i++) {
+        const int k = nparams ? saveable_index(params[i]) : i;
+        if (k < 0) continue;
+        const uint16_t bit = (uint16_t)(1u << k);
+        const bool cur = private_mode(t, s_saveable[k]);
+        if (save) {
+            t->mode.saved_mask |= bit;
+            if (cur) t->mode.saved_vals |= bit;
+            else     t->mode.saved_vals &= (uint16_t)~bit;
+        } else if (t->mode.saved_mask & bit) {
+            const bool want = (t->mode.saved_vals & bit) != 0;
+            if (want != cur) set_private_mode(t, s_saveable[k], want);
+        }
+    }
+}
+
 /* DECSTR. The screen, the cursor position and the alt-screen state stay.
  * Auto-wrap goes back ON, as in xterm; the DEC table turns it off, but
  * terminfo is2 for xterm-256color sends no ?7h after CSI ! p. */
@@ -573,6 +623,10 @@ static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final
             else if (p1 == 4)
                 n = snprintf(buf, sizeof buf, "\x1b[>4;%um", t->mode.mok);
             if (n > 0 && n < (int)sizeof buf) send_response(t, buf, (size_t)n);
+            return;
+        }
+        if (intermediate == 0 && (final == 's' || final == 'r')) {
+            save_restore_modes(t, final == 's', params, nparams);
             return;
         }
         if ((!set && !reset) || intermediate != 0) return;
