@@ -16,7 +16,11 @@ Supported features:
 - Near-full VT100 support
 - UTF-8, capped to the Basic Multilingual Plane (U+FFFF) — matches the
   bitmap-font subset and keeps a cell at 8 bytes
-- 16/256/truecolor foreground and background (quantized to RGB565)
+- 16/256/truecolor foreground and background (quantized to RGB565), in the
+  semicolon form and the colon form (`38:2::r:g:b`, `38:5:n`); `4:N` sets
+  or clears underline and the underline colour (`58`) is skipped
+- XTGETTCAP (`DCS + q` names `ST`) answers `Tc`, `RGB`, `setrgbf` and
+  `setrgbb` with fixed values; any other name gets no reply
 - Alt screen with live rendition on entry and a saved-cursor slot per screen
 - REP (repeat the last rendered glyph in current SGR); CHT/CBT (fixed 8-column tabs)
 - Cursor save / restore; DECSTR soft reset and RIS hard reset

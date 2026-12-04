@@ -818,6 +818,11 @@ auth_done:
         return ESP_FAIL;
     }
 
+    /* Programs look for truecolor here. sshd drops it unless its AcceptEnv
+     * lists COLORTERM; the session goes on either way. */
+    rc = libssh2_channel_setenv(s_channel, "COLORTERM", "truecolor");
+    if (rc != 0) ESP_LOGI(TAG, "COLORTERM not accepted by the server: %d", rc);
+
     rc = libssh2_channel_shell(s_channel);
     if (rc != 0) {
         ESP_LOGE(TAG, "Shell request failed: %d", rc);

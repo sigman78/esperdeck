@@ -1150,6 +1150,13 @@ SCENARIOS = {
         + "|mod-down:1|chord:Shift+PgUp|mod-up:1|wait:300"
         "|expect-scrolled:on|expect-sent:|chord:A|expect-scrolled:off"
         "|expect-sent:a|quit",
+    # neovim asks for Tc and RGB with XTGETTCAP when COLORTERM is unset;
+    # an unknown name gets no reply.
+    "term-xtgettcap":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\eP+q5463;524742\\e\\x5c"
+        "|expect-sent:\\eP1+r5463\\e\\x5c\\eP1+r524742\\e\\x5c"
+        "|feed:\\eP+q6b6d6f7573\\e\\x5c|expect-sent:|quit",
     # kitten show-key's start and exit codes, with and without the alt
     # screen: CSI ? r shows the cursor again and pops the key flags.
     "term-kitten-exit-alt":

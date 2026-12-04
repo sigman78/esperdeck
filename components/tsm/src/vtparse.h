@@ -28,6 +28,10 @@
  * cut on a codepoint boundary. The string is UTF-8 with no C0, DEL or C1. */
 #define VTP_OSC_MAX     256
 
+/* Maximum DCS data bytes the parser keeps for the closing event. It drops
+ * a longer string whole. */
+#define VTP_DCS_MAX     128
+
 /* Maximum codepoints the parser buffers before it flushes a VT_EV_PRINT span. */
 #define VTP_PRINT_BUF   64
 
@@ -44,7 +48,8 @@ typedef struct {
                   const int32_t *params, int nparams, void *user);
     /* OSC string: UTF-8, null-terminated; len excludes the terminator. */
     void (*osc)  (const uint8_t *data, int len, void *user);
-    /* DCS hook (stub).  params point into the parser buffer. */
+    /* DCS: once at the hook (its final byte), once more at ST with final
+     * 0x5C. vtparse_dcs_end() tells the two apart and gives the data. */
     void (*dcs)  (uint8_t prefix, uint8_t intermediate, uint8_t final,
                   const int32_t *params, int nparams, void *user);
 } vt_callbacks_t;
@@ -88,6 +93,13 @@ typedef struct {
     int32_t        params[VTP_PARAMS_MAX];
     int            nparams;         /* slots used so far                     */
     int            param_cur;       /* index of the currently open slot      */
+    uint32_t       colon;           /* bit i: ':' opened slot i              */
+
+    /* DCS data, collected from the hook to ST */
+    uint8_t        dcs_buf[VTP_DCS_MAX];
+    int            dcs_len;
+    bool           dcs_full;        /* overflow: the parser drops the data   */
+    bool           dcs_end;         /* set while the ST event runs           */
 
     /* OSC string buffer (+1 for a null terminator written on emit) */
     uint8_t        osc_buf[VTP_OSC_MAX + 1];
@@ -127,6 +139,15 @@ void vtparse_set_long_osc(vtparse_t *p, uint8_t *buf, int cap,
 /* True inside the osc callback when the string was longer than its
  * buffer and arrives cut. */
 bool vtparse_osc_cut(const vtparse_t *p);
+
+/* True inside the csi callback when ':' opened slot @p i. The slot is
+ * then a sub-parameter of the slot before it (ITU T.416 colon form). */
+bool vtparse_param_colon(const vtparse_t *p, int i);
+
+/* True inside the dcs callback for the event at ST. @p data and @p len then
+ * hold the bytes between the hook and ST; data is NULL when they did not
+ * fit in VTP_DCS_MAX. */
+bool vtparse_dcs_end(const vtparse_t *p, const uint8_t **data, int *len);
 
 /* Feed raw bytes.  May call dispatch zero or more times per byte. */
 void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len);

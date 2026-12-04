@@ -233,6 +233,12 @@ work, in color, at your chosen font size.
   can tell Ctrl+I from Tab and Ctrl+Shift+A from Ctrl+A. This needs no
   setting. If such a program crashes and leaves it on, Ctrl+C shows as
   `^[[99;5u`: type `reset` and Enter, or use Reset terminal.
+- **Truecolor:** the deck draws 24-bit colour (shown as the panel's
+  65,536 colours) and sets `COLORTERM=truecolor` for the session. The
+  server keeps that only if its sshd lists it: add `COLORTERM` to
+  `AcceptEnv` in `sshd_config`, or put `export COLORTERM=truecolor` in
+  your shell profile. Neovim also asks the deck directly. tmux needs
+  `set -as terminal-features ',xterm-256color:RGB'`.
 - **Scrollback:** **Shift+PageUp / Shift+PageDown**, or drag along the
   right edge of the screen. A position marker appears while you scroll;
   any other key snaps back to live output. Shift+PageUp / Shift+PageDown

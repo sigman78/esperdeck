@@ -320,6 +320,39 @@ static void switch_to_primary(tsm_t *t)
 
 /* ── SGR (Select Graphic Rendition) ──────────────────────────────────────── */
 
+static uint8_t sgr_comp(int32_t v)
+{
+    return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v;
+}
+
+/* One colon group, ITU T.416 form: 38:2::r:g:b (with the colour-space
+ * slot), 38:2:r:g:b, 38:5:n, and the same for 48. 4:N turns underline
+ * off (0) or on (any style). The loop skips any other group whole, 58
+ * included. Returns the index after the group. */
+static int sgr_colon_group(tsm_t *t, const int32_t *params, int np, int i)
+{
+    int end = i + 1;
+    while (end < np && vtparse_param_colon(&t->vtp, end)) end++;
+    const int n = end - i;
+    if (end == VTP_PARAMS_MAX) return end;      /* cut by the slot cap */
+    const int32_t p0 = params[i], sub = params[i + 1];
+    if ((p0 == 38 || p0 == 48) && (sub == 2 || sub == 5)) {
+        uint16_t c;
+        if (sub == 5 && n == 3)
+            c = color_ansi(sgr_comp(params[i + 2]));
+        else if (sub == 2 && (n == 5 || n == 6))
+            c = color_rgb(sgr_comp(params[end - 3]), sgr_comp(params[end - 2]),
+                          sgr_comp(params[end - 1]));
+        else
+            return end;
+        if (p0 == 38) t->fg = c; else t->bg = c;
+    } else if (p0 == 4 && n == 2) {
+        if (sub > 0) t->attrs |= CELL_ATTR_UNDERLINE;
+        else         t->attrs &= ~CELL_ATTR_UNDERLINE;
+    }
+    return end;
+}
+
 static void do_sgr(tsm_t *t, const int32_t *params, int nparams)
 {
     int np = nparams;
@@ -329,7 +362,12 @@ static void do_sgr(tsm_t *t, const int32_t *params, int nparams)
         return;
     }
 
+    const bool colon = t->vtp.colon != 0;
     for (int i = 0; i < np; ) {
+        if (colon && vtparse_param_colon(&t->vtp, i + 1)) {
+            i = sgr_colon_group(t, params, np, i);
+            continue;
+        }
         int32_t p0 = params[i] < 0 ? 0 : params[i];
         switch (p0) {
         case  0: t->attrs = 0; t->attrs2 = 0;
@@ -377,6 +415,12 @@ static void do_sgr(tsm_t *t, const int32_t *params, int nparams)
                     if (is_fg) t->fg = c; else t->bg = c;
                     i += 5;
                 } else { i++; }
+                break;
+            }
+            /* 58: underline colour, not drawn. Skip its arguments too. */
+            if (p0 == 58 && i + 1 < np) {
+                const int32_t mode = params[i + 1];
+                i += mode == 5 ? 3 : mode == 2 ? 5 : 1;
                 break;
             }
             i++; /* unknown — skip */
@@ -1152,6 +1196,53 @@ static void on_csi(uint8_t prefix, uint8_t intermediate, uint8_t final,
     do_csi((tsm_t *)user, prefix, intermediate, final, params, nparams);
     TSM_BENCH_ADD(csi_cycles);
 }
+/* XTGETTCAP (DCS + q names ST). The capabilities that tell a program
+ * about truecolor, each answered with a fixed reply. A name not in the
+ * table gets no reply, so no answer carries bytes the remote sent. */
+static const struct { const char *hex; const char *value; } s_tcaps[] = {
+    { "5463",           NULL },                             /* Tc      */
+    { "524742",         NULL },                             /* RGB     */
+    { "73657472676266", "\\E[38;2;%p1%d;%p2%d;%p3%dm" },    /* setrgbf */
+    { "73657472676262", "\\E[48;2;%p1%d;%p2%d;%p3%dm" },    /* setrgbb */
+};
+
+static bool hex_name_is(const char *name, int len, const char *hex)
+{
+    if ((int)strlen(hex) != len) return false;
+    for (int i = 0; i < len; i++) {
+        const char c = name[i] >= 'a' && name[i] <= 'f' ? (char)(name[i] - 32)
+                                                        : name[i];
+        if (c != hex[i]) return false;
+    }
+    return true;
+}
+
+static void do_xtgettcap(tsm_t *t, const char *data, int len)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    for (int at = 0; at <= len; ) {
+        int end = at;
+        while (end < len && data[end] != ';') end++;
+        for (size_t k = 0; k < sizeof s_tcaps / sizeof s_tcaps[0]; k++) {
+            if (!hex_name_is(data + at, end - at, s_tcaps[k].hex)) continue;
+            char buf[128];
+            int n = snprintf(buf, sizeof buf, "\x1bP1+r%s", s_tcaps[k].hex);
+            const char *v = s_tcaps[k].value;
+            if (v) {
+                buf[n++] = '=';
+                for (; *v; v++) {
+                    buf[n++] = digits[(uint8_t)*v >> 4];
+                    buf[n++] = digits[(uint8_t)*v & 15];
+                }
+            }
+            buf[n++] = '\x1b';
+            buf[n++] = '\\';
+            send_response(t, buf, (size_t)n);
+        }
+        at = end + 1;
+    }
+}
+
 static void on_osc(const uint8_t *data, int len, void *user)
 {
     TSM_BENCH_T0();
@@ -1162,9 +1253,17 @@ static void on_osc(const uint8_t *data, int len, void *user)
 static void on_dcs(uint8_t prefix, uint8_t intermediate, uint8_t final,
                    const int32_t *params, int nparams, void *user)
 {
-    (void)prefix; (void)intermediate; (void)final;
     (void)params; (void)nparams;
-    ((tsm_t *)user)->last_glyph = 0;
+    tsm_t *t = (tsm_t *)user;
+    t->last_glyph = 0;
+    const uint8_t *data;
+    int len;
+    if (!vtparse_dcs_end(&t->vtp, &data, &len)) {
+        t->dcs_tcap = prefix == 0 && intermediate == '+' && final == 'q';
+        return;
+    }
+    if (t->dcs_tcap && data) do_xtgettcap(t, (const char *)data, len);
+    t->dcs_tcap = false;
 }
 
 #undef TSM_BENCH_T0

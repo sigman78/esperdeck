@@ -1785,6 +1785,64 @@ static void expect_answer(const char *want)
     s_all_len = 0;
 }
 
+/* Truecolor SGR in the colon form (ITU T.416), with and without the
+ * colour-space slot, and the indexed form. */
+void test_sgr_colon_colours(void)
+{
+    tsm_t *t = tsm_new(20, 3, 0);
+    feed(t, "\x1b[38:2::10:20:30mA\x1b[48:2:40:50:60mB\x1b[38:5:196mC");
+    TEST_ASSERT_EQUAL_HEX16(color_rgb(10, 20, 30), cell(t, 0, 0).fg);
+    TEST_ASSERT_EQUAL_HEX16(0, cell(t, 0, 0).attrs & CELL_ATTR_BOLD);
+    TEST_ASSERT_EQUAL_HEX16(color_rgb(40, 50, 60), cell(t, 1, 0).bg);
+    TEST_ASSERT_EQUAL_HEX16(color_ansi(196), cell(t, 2, 0).fg);
+    /* A blue of 1 used to leak out as SGR 1, bold. */
+    feed(t, "\x1b[0;38:2::0:0:1mD");
+    TEST_ASSERT_EQUAL_HEX16(color_rgb(0, 0, 1), cell(t, 3, 0).fg);
+    TEST_ASSERT_EQUAL_HEX16(0, cell(t, 3, 0).attrs & CELL_ATTR_BOLD);
+    /* The semicolon form works as before. */
+    feed(t, "\x1b[0;38;2;70;80;90;1mE");
+    TEST_ASSERT_EQUAL_HEX16(color_rgb(70, 80, 90), cell(t, 4, 0).fg);
+    TEST_ASSERT_BITS(CELL_ATTR_BOLD, CELL_ATTR_BOLD, cell(t, 4, 0).attrs);
+    tsm_free(t);
+}
+
+/* 4:N sets or clears underline. tsm skips 58 (underline colour) whole in
+ * both forms, and the SGR after it still applies. */
+void test_sgr_underline_style_and_colour(void)
+{
+    tsm_t *t = tsm_new(20, 3, 0);
+    feed(t, "\x1b[4:3mA\x1b[4:0mB");
+    TEST_ASSERT_BITS(CELL_ATTR_UNDERLINE, CELL_ATTR_UNDERLINE, cell(t, 0, 0).attrs);
+    TEST_ASSERT_EQUAL_HEX16(0, cell(t, 0, 0).attrs & CELL_ATTR_ITALIC);
+    TEST_ASSERT_EQUAL_HEX16(0, cell(t, 1, 0).attrs & CELL_ATTR_UNDERLINE);
+    feed(t, "\x1b[0;58:2::1:4:3;9mC\x1b[0;58;2;1;4;3;9mD\x1b[0;58;5;1;9mE");
+    for (int c = 2; c <= 4; c++) {
+        const tsm_cell_t ce = cell(t, c, 0);
+        TEST_ASSERT_BITS(CELL_ATTR_STRIKE, CELL_ATTR_STRIKE, ce.attrs);
+        TEST_ASSERT_EQUAL_HEX16(0, ce.attrs & (CELL_ATTR_DIM | CELL_ATTR_UNDERLINE |
+                                               CELL_ATTR_BOLD | CELL_ATTR_ITALIC));
+    }
+    tsm_free(t);
+}
+
+/* XTGETTCAP: tsm gives each truecolor capability a fixed reply. An
+ * unknown name gets none, so nothing the remote wrote comes back. */
+void test_xtgettcap_truecolor(void)
+{
+    tsm_t *t = keys_term();
+    feed(t, "\x1bP+q5463;524742\x1b\\");
+    expect_answer("\x1bP1+r5463\x1b\\\x1bP1+r524742\x1b\\");
+    feed(t, "\x1bP+q73657472676266\x1b\\");
+    expect_answer("\x1bP1+r73657472676266="
+                  "5C455B33383B323B25703125643B25703225643B25703325646D\x1b\\");
+    feed(t, "\x1bP+q636F6C6F7273;6b6d6f7573\x1b\\");      /* colors;kmous */
+    expect_answer("");
+    /* Another DCS, or a query cut by CAN, answers nothing. */
+    feed(t, "\x1bP$q5463\x1b\\\x1bP+q5463\x18");
+    expect_answer("");
+    tsm_free(t);
+}
+
 void test_kitty_push_pop_query(void)
 {
     tsm_t *t = keys_term();
@@ -3011,6 +3069,9 @@ int main(void)
     RUN_TEST(test_xtrestore_skips_alt_screen);
     RUN_TEST(test_xtrestore_ansi_modes);
     RUN_TEST(test_xtsave_cleared_by_ris);
+    RUN_TEST(test_sgr_colon_colours);
+    RUN_TEST(test_sgr_underline_style_and_colour);
+    RUN_TEST(test_xtgettcap_truecolor);
 
     /* ESC sequences */
     RUN_TEST(test_esc_ri_reverse_index);

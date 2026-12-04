@@ -116,6 +116,7 @@ struct tsm_s {
 
     /* VT parser */
     vtparse_t vtp;
+    bool      dcs_tcap;   /* the open DCS hooked as XTGETTCAP (+q) */
 
     /* Response callback (DA1, DSR, CPR) */
     tsm_response_fn_t response_cb;
