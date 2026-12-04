@@ -153,16 +153,23 @@ static size_t one(bool alt, uint8_t b, uint8_t *t)
 size_t keys_encode(const keys_event_t *ev, const keys_mode_t *mode,
                    uint8_t *buf, size_t cap)
 {
-    if (!ev || !buf || ev->act == KEYS_RELEASE) return 0;
+    if (!ev || !buf) return 0;
     const keys_mode_t none = { 0 };
     if (!mode) mode = &none;
 
     uint8_t t[KEYS_MAX_LEN];
     size_t  n = 0;
-    if (mode->kitty & 0x01u) {               /* flag 4 alone changes nothing */
+    if (mode->kitty & 0x09u) {           /* flag 1 or 8; 4 and 16 add to them */
         n = keys_kitty(ev, mode->kitty, t);
         goto out;
     }
+    if ((mode->kitty & 0x02u) && ev->act != KEYS_PRESS) {
+        /* Flag 2 alone: the press stays legacy, its events take kitty's
+         * form, as kitty sends them. */
+        n = keys_kitty(ev, mode->kitty | 0x01u, t);
+        goto out;
+    }
+    if (ev->act == KEYS_RELEASE || keys_is_modifier(ev->usage)) return 0;
     if (mode->mok && (n = keys_mok(ev, mode->mok, t)) != 0) goto out;
 
     const uint8_t m     = keys_mods(ev->hid_mods);

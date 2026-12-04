@@ -1,6 +1,6 @@
 # Keyboard: extended key reporting and deck shortcuts
 
-> **Status: stages 1 and 2 BUILT 2026-12-03, stage 3 PROPOSED.** The
+> **Status: stages 1, 2 and 3 BUILT 2026-12-03.** The
 > owner accepted every default below the same day: see "Decisions" at
 > the end. The shortcut defaults are a first guess and none has been
 > play-tested. Where a built stage differs from this text, "Built so
@@ -148,7 +148,9 @@ xterm's modified cursor and function keys (`CSI 1 ; 5 A`,
 
 Which form a key takes, first match wins:
 
-1. **kitty**, when the current screen's flags include 1.
+1. **kitty**, when the current screen's flags include 1 or 8. With
+   flag 2 alone, a press stays legacy and its repeat and release take
+   kitty's form.
 2. **MOK**, when the level is 1 or 2 and the key is one it covers.
 3. **Legacy**, as xterm sends it by default.
 
@@ -312,8 +314,9 @@ disagree" below lists each conflict.
 Where the build differs from the text above, or the text left a choice:
 
 - **Flags the deck does not build** are dropped when a program pushes
-  or sets them: `CSI > 31 u` stores 5, and `CSI ? u` answers 5. A
-  program learns what it got.
+  or sets them. Stage 2 stored 5 for `CSI > 31 u`; since stage 3 every
+  flag is built, and only bits past 16 drop (`CSI > 63 u` stores 31).
+  `CSI ? u` answers what was stored, so a program learns what it got.
 - **Flag 4 alone** changes nothing: alternate keys only add to the
   `CSI u` form, which flag 1 turns on. Keys stay legacy.
 - **MOK level 3** (xterm's "all keys") is stored as 2.
@@ -325,6 +328,7 @@ Where the build differs from the text above, or the text left a choice:
   CR, so read literally, a program could not tell them from Enter.
 - **Lock bits** (Caps 64, Num 128) are reported only on keys that do
   not type text. A letter with Caps Lock on still types its letter.
+  Under flag 8 every key is an escape code, so every key carries them.
 - **The keypad under flag 1:** with Num Lock on, a digit or operator
   with no modifier but Shift types it; any other modifier sends its
   kitty code (57399 and up). Keypad Enter always sends `CSI 57414 u`.
@@ -340,6 +344,49 @@ Where the build differs from the text above, or the text left a choice:
 - **Simulator:** a fake session now also keeps the terminal's replies,
   so `expect-sent:` checks the query answers (scenarios `keys-kitty`,
   `keys-kitty-alt`, `keys-mok`).
+
+Stage 3, 2026-12-03: kitty flags 2 (event types), 8 (all keys as escape
+codes) and 16 (associated text), from the specification text. Where it
+differs from the text above, or the specification left a choice:
+
+- **Text keys under flag 2, below flag 8** (owner's choice, kitty's
+  behaviour). The press types the text; the repeat and release go as
+  `CSI 97;1:2 u` and `CSI 97;1:3 u`, with no lock bits. This follows
+  kitty and its test vectors. The specification's note says events "are
+  not supported" for keys that type text.
+- **Enter, Tab and Backspace send no releases below flag 8,** as the
+  specification's note on flag 2 says, so `reset` still works. With no
+  modifier their repeat keeps its byte.
+- **Flag 2 without 1 or 8,** as kitty's vectors show it: the press keeps
+  its legacy form (SS3 and Ctrl bytes included), and the repeat and
+  release take the form flag 1 would give. Ctrl+A sends 0x01, then
+  `CSI 97;5:3 u` on release.
+- **Flag 16 without flag 8** changes nothing; the specification calls it
+  undefined.
+- **The text field** holds the character the key types: present only
+  when the key types text, never on a release, never a control code.
+  With no modifier the field before it stays empty: `CSI 97;;97 u`, the
+  form of the specification's `CSI 0;;229 u` example.
+- **Lone modifiers** (flag 8) carry their own bit including the edge:
+  Left Shift sends `CSI 57441;2 u` on press and `CSI 57441;1:3 u` on
+  release. Caps Lock and Num Lock send 57358 and 57360, their lock bit
+  showing the state after the toggle.
+- **Scroll Lock** types no text, so under flag 1 it now sends
+  `CSI 57359 u`. Stage 2 sent nothing for it.
+- **Releases and lone modifiers** reach the session only while it is in
+  front, and do not snap the scrollback to live. Elsewhere the deck drops
+  them, as before.
+- **Held keys on the way out.** The session records the keys the remote
+  saw pressed (`keys_down_t` in `keys`). When the session loses the
+  front, the remote gets their releases: keys first, then modifiers,
+  each modifier clearing its own bit. A release or repeat of a key the
+  remote never saw pressed is dropped.
+- **F12 twice** now passes the second press through the session like any
+  key, so its release reaches the remote too.
+- **Simulator steps:** `mod-down:N` and `mod-up:N` press and release
+  modifier key N alone (HID bit order: 0 Left Ctrl, 1 Left Shift, 2 Left
+  Alt, 3 Left GUI, 4-7 the right ones). Scenarios `keys-kitty-events`
+  and `keys-kitty-all`.
 
 ## Decisions (2026-12-03)
 

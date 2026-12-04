@@ -1717,10 +1717,10 @@ void test_kitty_push_pop_query(void)
     expect_answer("\x1b[?0u");
     feed(t, "\x1b[>1u");
     TEST_ASSERT_EQUAL_UINT8(1, tsm_kitty_flags(t));
-    feed(t, "\x1b[>5u\x1b[>31u");          /* 2, 8, 16 are not built */
-    TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
+    feed(t, "\x1b[>5u\x1b[>63u");          /* 32 is not a flag */
+    TEST_ASSERT_EQUAL_UINT8(31, tsm_kitty_flags(t));
     feed(t, "\x1b[?u");
-    expect_answer("\x1b[?5u");
+    expect_answer("\x1b[?31u");
     feed(t, "\x1b[<u");
     TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
     feed(t, "\x1b[<1u");
@@ -1744,7 +1744,7 @@ void test_key_requests_out_of_range(void)
     TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
     feed(t, "\x1b[>4u\x1b[<99999999999u");
     TEST_ASSERT_EQUAL_UINT8(0, tsm_kitty_flags(t));
-    feed(t, "\x1b[>261u");                   /* 0x105: only 1 and 4 stay */
+    feed(t, "\x1b[>261u");                   /* 0x105: the deck drops bit 8 */
     TEST_ASSERT_EQUAL_UINT8(5, tsm_kitty_flags(t));
     feed(t, "\x1b[>4;99m");
     TEST_ASSERT_EQUAL_UINT8(2, tsm_mok_level(t));

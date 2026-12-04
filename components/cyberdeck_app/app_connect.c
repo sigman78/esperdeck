@@ -357,9 +357,22 @@ static void session_resume(intptr_t arg, uint64_t now)
     away_note(now);
 }
 
+/* Keys the remote saw pressed. It gets their releases when the session
+ * loses the front; kitty's flag 2 makes that visible. */
+static keys_down_t s_down;
+static void send_key_event(const keys_event_t *ke);
+
+static void session_exit(uint64_t now)
+{
+    (void)now;
+    keys_event_t ke;
+    while (keys_down_next_release(&s_down, &ke)) send_key_event(&ke);
+}
+
 static void session_enter(intptr_t arg, uint64_t now)
 {
     (void)arg;
+    memset(&s_down, 0, sizeof s_down);
     /* The display now belongs to remote content: blank every sprite slot so
      * terminal text in U+E000.. (e.g. Nerd-Font icons) renders blank cells,
      * not leftover HOME marquee art (font.h: local UI namespace). */
@@ -623,33 +636,41 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     if (ev->type != CYBERDECK_INPUT_KEY &&
         ev->type != CYBERDECK_INPUT_HIDKEY) return;
 
-    /* Any other key snaps to live, and is still sent. */
-    vterm_scroll_reset();
-
     if (ev->type == CYBERDECK_INPUT_HIDKEY) {
+        /* A key press snaps to live; releases and lone modifiers do not. */
+        if (ev->act != CYBERDECK_KEY_RELEASE && !keys_is_modifier(ev->key))
+            vterm_scroll_reset();
         session_send_key(ev);
         return;
     }
+
+    /* Any other key snaps to live, and is still sent. */
+    vterm_scroll_reset();
 
     ssh_client_send(ev->buf, ev->len);
 }
 
 /* The point of send: the one place a key becomes wire bytes, encoded
  * against the modes the remote set on THIS vterm. */
-void session_send_key(const cyberdeck_input_t *ev)
+static void send_key_event(const keys_event_t *ke)
 {
-    const keys_event_t ke = {
-        .usage = ev->key, .hid_mods = ev->mods,
-        .locks = ev->locks, .act = ev->act,
-    };
     keys_mode_t mode = {
         .app_cursor = vterm_app_cursor_keys(),
         .app_keypad = vterm_app_keypad(),
     };
     vterm_key_report(&mode.kitty, &mode.mok);
     uint8_t seq[KEYS_MAX_LEN];
-    const size_t n = keys_encode(&ke, &mode, seq, sizeof seq);
+    const size_t n = keys_encode(ke, &mode, seq, sizeof seq);
     if (n) ssh_client_send(seq, n);
+}
+
+void session_send_key(const cyberdeck_input_t *ev)
+{
+    const keys_event_t ke = {
+        .usage = ev->key, .hid_mods = ev->mods,
+        .locks = ev->locks, .act = ev->act,
+    };
+    if (keys_down_feed(&s_down, &ke)) send_key_event(&ke);
 }
 
 #ifdef BUILD_SIMULATOR
@@ -679,6 +700,7 @@ const nav_screen_t connecting_screen = {
  * scrollback indicator ride a self-managed pass in session_tick. */
 const nav_screen_t session_screen = {
     .name = "session", .enter = session_enter, .resume = session_resume,
+    .exit = session_exit,
     .tick = session_tick, .input = session_input,
     .chrome = NAV_CHROME_NONE, .cursor = NAV_CURSOR_SHOW,
 };

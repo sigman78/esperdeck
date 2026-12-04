@@ -248,7 +248,8 @@ static void touch_tick(uint64_t now)
  * up/down/left/right, f12, sbup/sbdn for scrollback paging, or a single
  * character; type:TEXT sends TEXT one character at a time).
  * chord:Shift+Tab presses and releases one key with modifiers, named as
- * in [keys]; it takes no gap. down:KEY and up:KEY send one edge.
+ * in [keys]; it takes no gap. down:KEY and up:KEY send one edge;
+ * rep:KEY sends one auto-repeat.
  * expect-sent:TEXT checks the bytes the
  * session sent since the last expect-sent (session:up only). wifi:up,
  * wifi:down and wifi:fail set the mocked link; wifi:rssi:N its signal.
@@ -266,7 +267,8 @@ static void touch_tick(uint64_t now)
  * percent (-1 = none). M is how many more records exist. "none" means
  * no record.
  * expect-bar:off|TONE,PERMILLE|TONE,moving checks the progress bar the
- * shell last set. session:up
+ * shell last set. expect-scrolled:on|off checks whether the view is
+ * paged back into the scrollback. session:up
  * opens a session with no transport to the first host; session:drop
  * drops it. Touch
  * steps: tap, hold (long press), press and release. drag:X,Y,X1,Y1
@@ -431,6 +433,26 @@ static void drive_chord(const char *name, bool down, bool up, uint64_t now)
                                    ((c.mods & KEYS_MOD_SUPER) ? 0x08u : 0u));
     if (down) send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
     if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
+    if (!down && !up)
+        send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_REPEAT, now);
+}
+
+/* mod-down:N / mod-up:N press or release modifier key N alone. N is the
+ * HID bit: 0 LCtrl, 1 LShift, 2 LAlt, 3 LGUI, 4-7 the right ones. The
+ * modifier byte includes the edge. */
+static uint8_t s_fake_mods;
+
+static void drive_mod(const char *arg, bool down, uint64_t now)
+{
+    const int b = atoi(arg);
+    if (b < 0 || b > 7) {
+        fprintf(stderr, "drive: bad modifier '%s'\n", arg);
+        exit(6);
+    }
+    if (down) s_fake_mods |= (uint8_t)(1u << b);
+    else      s_fake_mods &= (uint8_t)~(1u << b);
+    send_key_edge((uint8_t)(0xE0 + b), s_fake_mods, s_fake_locks,
+                  down ? CYBERDECK_KEY_PRESS : CYBERDECK_KEY_RELEASE, now);
 }
 
 /* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
@@ -505,6 +527,13 @@ static void drive_tick(uint64_t now)
         if (display_cursor_shown() != want) {
             fprintf(stderr, "drive: expected cursor %s on screen '%s'\n",
                     want ? "on" : "off", cyberdeck_app_debug_screen());
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-scrolled:", 16)) {
+        const bool want = !strcmp(step + 16, "on");
+        if ((vterm_scroll_offset() > 0) != want) {
+            fprintf(stderr, "drive: expected scrollback %s, offset %d\n",
+                    want ? "on" : "off", vterm_scroll_offset());
             exit(3);
         }
     } else if (!strncmp(step, "feed:", 5)) {
@@ -646,11 +675,20 @@ static void drive_tick(uint64_t now)
     } else if (!strncmp(step, "chord:", 6)) {
         drive_chord(step + 6, true, true, now);
         gap = 0;                   /* dispatch is synchronous: add a wait: */
+    } else if (!strncmp(step, "mod-down:", 9)) {
+        drive_mod(step + 9, true, now);
+        gap = 0;
+    } else if (!strncmp(step, "mod-up:", 7)) {
+        drive_mod(step + 7, false, now);
+        gap = 0;
     } else if (!strncmp(step, "down:", 5)) {
         drive_chord(step + 5, true, false, now);
         gap = 0;
     } else if (!strncmp(step, "up:", 3)) {
         drive_chord(step + 3, false, true, now);
+        gap = 0;
+    } else if (!strncmp(step, "rep:", 4)) {
+        drive_chord(step + 4, false, false, now);
         gap = 0;
     } else if (!strncmp(step, "expect-sent:", 12)) {
         char want[64], got[256];

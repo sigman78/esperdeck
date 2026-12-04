@@ -50,7 +50,7 @@ typedef struct {
 typedef struct {
     bool    app_cursor;  /* DECCKM                                  */
     bool    app_keypad;  /* DECKPAM                                 */
-    uint8_t kitty;       /* kitty keyboard flags, 1 and 4 only      */
+    uint8_t kitty;       /* kitty keyboard flags                    */
     uint8_t mok;         /* xterm modifyOtherKeys level, 0-2        */
 } keys_mode_t;
 
@@ -60,10 +60,10 @@ uint8_t keys_mods(uint8_t hid_mods);
 /** True for the eight modifier keys and the two lock keys. */
 bool keys_is_modifier(uint8_t usage);
 
-/** Bytes a press or repeat sends. kitty's flag 1 selects kitty's form.
- *  Else modifyOtherKeys encodes the keys it covers. Else the key takes
- *  xterm's legacy form. A release, a modifier or a key with no encoding
- *  writes nothing. Returns the count,
+/** Bytes a key event sends. kitty's flag 1 or 8 selects kitty's form,
+ *  and its flag 2 adds repeats and releases. Else modifyOtherKeys encodes
+ *  the keys it covers. Else the key takes xterm's legacy form. A key with
+ *  no encoding writes nothing. Returns the count,
  *  0 when nothing fits in @p cap. */
 size_t keys_encode(const keys_event_t *ev, const keys_mode_t *mode,
                    uint8_t *buf, size_t cap);
@@ -105,5 +105,24 @@ void keys_held_take(keys_held_t *h, uint8_t usage);
 /** Feed a repeat or release. True when the shell took the key: drop the
  *  event. A release clears the mark. A press clears a stale mark first. */
 bool keys_held_feed(keys_held_t *h, uint8_t usage, uint8_t act);
+
+/* Keys the remote saw pressed and has not seen released. A boot report
+ * holds 6 keys and 8 modifiers; the two lock keys fit as well. */
+#define KEYS_DOWN_MAX 16
+typedef struct {
+    uint8_t usage[KEYS_DOWN_MAX];
+    uint8_t n;
+    uint8_t hid_mods;   /* the modifier byte of the last event */
+    uint8_t locks;
+} keys_down_t;
+
+/** Record an event bound for the remote. False for a repeat or release
+ *  of a key the remote never saw pressed: drop that event. */
+bool keys_down_feed(keys_down_t *d, const keys_event_t *ev);
+
+/** The next release the remote needs: keys first, then modifiers. A
+ *  modifier's release clears its bit for the events after it. False when
+ *  the set is empty. */
+bool keys_down_next_release(keys_down_t *d, keys_event_t *out);
 
 #endif /* KEYS_H */

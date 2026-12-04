@@ -147,9 +147,10 @@ bool tsm_app_keypad(const tsm_t *tsm);
 /* Returns true while the alternate screen is active (?1049, ?47, ?1047). */
 bool tsm_alt_screen(const tsm_t *tsm);
 
-/* kitty keyboard flags the deck implements: 1 disambiguate, 4 alternate
- * keys. A request for others keeps only these, and the query says so. */
-#define TSM_KITTY_FLAGS  0x05u
+/* kitty keyboard flags the deck implements: 1 disambiguate, 2 events,
+ * 4 alternate keys, 8 all keys, 16 text. A request for others keeps only
+ * these, and the query says so. */
+#define TSM_KITTY_FLAGS  0x1Fu
 #define TSM_KITTY_DEPTH  16
 
 /* The current screen's kitty keyboard flags (top of its stack, 0 when

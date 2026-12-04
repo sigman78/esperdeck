@@ -137,7 +137,7 @@ static run_t run_in_session(sc_action_t a, const cyberdeck_input_t *ev,
     case SC_MENU:
         if (s_sc.f12_at && ev->key == s_sc.f12_usage) {
             s_sc.f12_at = 0;
-            session_send_key(ev);
+            return RUN_PASS;             /* the second press is the remote's */
         } else {
             s_sc.f12_at = now ? now : 1;
             s_sc.f12_usage = ev->key;
@@ -206,11 +206,12 @@ bool shortcut_route(const cyberdeck_input_t *ev, uint64_t now, ui_key_t *k)
                 run_in_session(s_sc.rep_action, ev, now);
             return true;
         }
-        if (ev->act == CYBERDECK_KEY_RELEASE) return true;
+        /* A release reaches only the session: its remote may want it. */
+        if (ev->act == CYBERDECK_KEY_RELEASE) return nav_current() != SCR_SESSION;
     } else {
         keys_held_feed(&s_sc.held, ev->key, CYBERDECK_KEY_PRESS);
     }
-    if (keys_is_modifier(ev->key)) return true;
+    if (keys_is_modifier(ev->key)) return nav_current() != SCR_SESSION;
     if (ev->act != CYBERDECK_KEY_PRESS) return false;
 
     const int a = action_of(ev);

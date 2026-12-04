@@ -1142,6 +1142,24 @@ SCENARIOS = {
         "|chord:Shift+PgUp|expect-sent:\\e[5;2~"
         + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
         + "|chord:Shift+PgUp|expect-sent:|quit",
+    # Legacy mode, with real modifier edges around a deck shortcut. The
+    # Shift edges reach the session. They send nothing and keep the view.
+    "keys-shortcut-mod-edges":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
+        + "|mod-down:1|chord:Shift+PgUp|mod-up:1|wait:300"
+        "|expect-scrolled:on|expect-sent:|chord:A|expect-scrolled:off"
+        "|expect-sent:a|quit",
+    # A held Shift+PgUp: its repeats page on and send nothing; letting go
+    # of Shift first leaves plain PgUp repeats, still the deck's.
+    "keys-shortcut-page-held":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 8
+        + "|mod-down:1|down:Shift+PgUp|rep:Shift+PgUp|rep:Shift+PgUp"
+        "|mod-up:1|rep:PgUp|up:PgUp|wait:300|expect-scrolled:on|expect-sent:"
+        "|mod-down:1|down:Shift+PgDn|rep:Shift+PgDn|rep:Shift+PgDn"
+        "|rep:Shift+PgDn|rep:Shift+PgDn|rep:Shift+PgDn|up:Shift+PgDn"
+        "|mod-up:1|wait:300|expect-sent:|quit",
     # The F12 wait ignores another key's late release: a second F12
     # still sends F12 to the remote.
     "keys-f12-release":
@@ -1163,6 +1181,25 @@ SCENARIOS = {
         "|chord:Enter|expect-sent:\\r|chord:Ctrl+Shift+Up"
         "|expect-sent:\\e[1;6A|chord:Super+R|wait:300|expect-sent:"
         "|chord:Ctrl+C|expect-sent:\\x03|quit",
+    # Flag 2: a release rides in the modifier field. A key still down
+    # when the menu opens gets its release then. The deck drops the real
+    # release later.
+    "keys-kitty-events":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[>3u|down:Ctrl+A|expect-sent:\\e[97;5u"
+        "|up:Ctrl+A|expect-sent:\\e[97;5:3u|down:Ctrl+B"
+        "|expect-sent:\\e[98;5u|chord:F12|wait:700"
+        "|expect-stack:session,menu|expect-sent:\\e[98;5:3u|up:Ctrl+B"
+        "|key:esc|wait:300|expect-stack:session|expect-sent:|quit",
+    # Flag 8: text keys, Enter and lone modifiers as escape codes;
+    # flag 16 adds the text.
+    "keys-kitty-all":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[>11u|mod-down:1|expect-sent:\\e[57441;2u"
+        "|mod-up:1|expect-sent:\\e[57441;1:3u|chord:A"
+        "|expect-sent:\\e[97u\\e[97;1:3u|chord:Enter"
+        "|expect-sent:\\e[13u\\e[13;1:3u|feed:\\e[=24u"
+        "|chord:Shift+A|expect-sent:\\e[97;2;65u|quit",
     # The alternate screen has its own stack.
     "keys-kitty-alt":
         "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
