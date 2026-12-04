@@ -28,6 +28,7 @@ static inline void do_clear(vtparse_t *p)
     p->prefix       = 0;
     p->nparams      = 0;
     p->param_cur    = 0;
+    p->colon        = 0;
     for (int i = 0; i < VTP_PARAMS_MAX; i++)
         p->params[i] = -1;
 }
@@ -37,8 +38,10 @@ static inline void do_clear(vtparse_t *p)
 static inline void do_param(vtparse_t *p, uint8_t b)
 {
     if (b == ';' || b == ':') {
-        if (p->param_cur < VTP_PARAMS_MAX - 1)
+        if (p->param_cur < VTP_PARAMS_MAX - 1) {
             p->param_cur++;
+            if (b == ':') p->colon |= 1u << p->param_cur;
+        }
         /* Update nparams to include the new slot. */
         if (p->param_cur + 1 > p->nparams)
             p->nparams = p->param_cur + 1;
@@ -155,6 +158,22 @@ static inline void emit_dcs(vtparse_t *p, uint8_t final)
     p->cb.dcs(p->prefix, p->intermediate, final, p->params, p->nparams, p->user);
 }
 
+/* The hook: report it, then collect the data until ST. */
+static inline void dcs_hook(vtparse_t *p, uint8_t final)
+{
+    emit_dcs(p, final);
+    p->dcs_len  = 0;
+    p->dcs_full = false;
+    p->state    = VTP_ST_DCS_PASS;
+}
+
+static inline void emit_dcs_end(vtparse_t *p)
+{
+    p->dcs_end = true;
+    emit_dcs(p, 0x5C);
+    p->dcs_end = false;
+}
+
 static inline void enter_ground(vtparse_t *p)
 {
     p->state       = VTP_ST_GROUND;
@@ -172,13 +191,14 @@ static inline void enter_esc(vtparse_t *p)
         case VTP_ST_OSC_STRING:
             p->prev_string = VTP_STR_OSC;
             break;
+        case VTP_ST_DCS_PASS:
+            p->prev_string = VTP_STR_DCS;
+            break;
+        /* A DCS that never hooked ends silently, like SOS. */
         case VTP_ST_DCS_ENTRY:
         case VTP_ST_DCS_PARAM:
         case VTP_ST_DCS_INT:
-        case VTP_ST_DCS_PASS:
         case VTP_ST_DCS_IGNORE:
-            p->prev_string = VTP_STR_DCS;
-            break;
         case VTP_ST_SOS_PM_APC:
             p->prev_string = VTP_STR_SOS;
             break;
@@ -222,7 +242,7 @@ static inline void esc_final(vtparse_t *p, uint8_t b)
         if (p->prev_string == VTP_STR_OSC)
             emit_osc(p);
         else if (p->prev_string == VTP_STR_DCS)
-            emit_dcs(p, b);
+            emit_dcs_end(p);
         /* SOS/PM/APC content is fully ignored; consume ST silently. */
     } else {
         emit_esc(p, b);
@@ -350,9 +370,7 @@ static inline void st_dcs_entry(vtparse_t *p, uint8_t b)
     } else if (b == 0x3A || (b >= 0x3C && b <= 0x3F)) {
         p->state = VTP_ST_DCS_IGNORE;
     } else if (b >= 0x40 && b <= 0x7E) {
-        /* DCS hook: emit stub event then collect passthrough data. */
-        emit_dcs(p, b);
-        p->state = VTP_ST_DCS_PASS;
+        dcs_hook(p, b);
     }
 }
 
@@ -366,8 +384,7 @@ static inline void st_dcs_param(vtparse_t *p, uint8_t b)
     } else if (b == 0x3A || (b >= 0x3C && b <= 0x3F)) {
         p->state = VTP_ST_DCS_IGNORE;
     } else if (b >= 0x40 && b <= 0x7E) {
-        emit_dcs(p, b);
-        p->state = VTP_ST_DCS_PASS;
+        dcs_hook(p, b);
     }
 }
 
@@ -378,17 +395,17 @@ static inline void st_dcs_int(vtparse_t *p, uint8_t b)
     } else if (b >= 0x30 && b <= 0x3F) {
         p->state = VTP_ST_DCS_IGNORE;
     } else if (b >= 0x40 && b <= 0x7E) {
-        emit_dcs(p, b);
-        p->state = VTP_ST_DCS_PASS;
+        dcs_hook(p, b);
     }
 }
 
-/* DCS passthrough data (Phase 1 stub: data bytes are silently consumed). */
-static inline  void st_dcs_pass(vtparse_t *p, uint8_t b)
+/* DCS data: the parser keeps printable ASCII for the ST event. 0x9C or
+ * ESC \ ends it through the "anywhere" transitions. */
+static inline void st_dcs_pass(vtparse_t *p, uint8_t b)
 {
-    (void)p;
-    (void)b;
-    /* Terminated by 0x9C or ESC \ via the "anywhere" transitions. */
+    if (b < 0x20 || b > 0x7E) return;
+    if (p->dcs_len < VTP_DCS_MAX) p->dcs_buf[p->dcs_len++] = b;
+    else                          p->dcs_full = true;
 }
 
 static inline void st_dcs_ignore(vtparse_t *p, uint8_t b)
@@ -563,9 +580,8 @@ void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len)
                 flush_print(p);
                 if (p->state == VTP_ST_OSC_STRING)
                     emit_osc(p);
-                else if (p->state == VTP_ST_DCS_PASS ||
-                         p->state == VTP_ST_DCS_IGNORE)
-                    emit_dcs(p, 0x5Cu); /* report as ESC \ equivalent */
+                else if (p->state == VTP_ST_DCS_PASS)
+                    emit_dcs_end(p);
                 enter_ground(p);
                 continue;
             }
@@ -605,4 +621,17 @@ void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len)
         }
     }
     flush_print(p);
+}
+
+bool vtparse_param_colon(const vtparse_t *p, int i)
+{
+    return i > 0 && i < VTP_PARAMS_MAX && ((p->colon >> i) & 1u) != 0;
+}
+
+bool vtparse_dcs_end(const vtparse_t *p, const uint8_t **data, int *len)
+{
+    if (!p->dcs_end) return false;
+    *data = p->dcs_full ? NULL : p->dcs_buf;
+    *len  = p->dcs_full ? 0 : p->dcs_len;
+    return true;
 }

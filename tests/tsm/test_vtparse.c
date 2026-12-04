@@ -40,10 +40,13 @@ typedef struct {
         struct { uint8_t byte; }                                    as_c0;
         struct { uint8_t intermediate; uint8_t final; }             as_esc;
         struct { uint8_t prefix; uint8_t intermediate; uint8_t final;
-                 int32_t params[VTP_PARAMS_MAX]; int nparams; }     as_csi;
+                 int32_t params[VTP_PARAMS_MAX]; int nparams;
+                 uint32_t colon; }                                   as_csi;
         struct { const uint8_t *osc; int osc_len; }                 as_osc;
         struct { uint8_t prefix; uint8_t intermediate; uint8_t final;
-                 int32_t params[VTP_PARAMS_MAX]; int nparams; }     as_dcs;
+                 int32_t params[VTP_PARAMS_MAX]; int nparams;
+                 bool end; bool has_data;
+                 char data[VTP_DCS_MAX + 1]; }                       as_dcs;
     };
 } recorded_event_t;
 
@@ -99,6 +102,9 @@ static void rec_csi(uint8_t prefix, uint8_t intermediate, uint8_t final,
     e->as_csi.nparams = nparams;
     for (int i = 0; i < nparams && i < VTP_PARAMS_MAX; i++)
         e->as_csi.params[i] = params[i];
+    e->as_csi.colon = 0;
+    for (int i = 0; i < VTP_PARAMS_MAX; i++)
+        if (vtparse_param_colon(&g_parser, i)) e->as_csi.colon |= 1u << i;
 }
 static void rec_osc(const uint8_t *data, int len, void *user)
 {
@@ -123,6 +129,15 @@ static void rec_dcs(uint8_t prefix, uint8_t intermediate, uint8_t final,
     e->as_dcs.nparams = nparams;
     for (int i = 0; i < nparams && i < VTP_PARAMS_MAX; i++)
         e->as_dcs.params[i] = params[i];
+    const uint8_t *data = NULL;
+    int len = 0;
+    e->as_dcs.end = vtparse_dcs_end(&g_parser, &data, &len);
+    e->as_dcs.has_data = data != NULL;
+    e->as_dcs.data[0] = 0;
+    if (data) {
+        memcpy(e->as_dcs.data, data, (size_t)len);
+        e->as_dcs.data[len] = 0;
+    }
 }
 
 static const vt_callbacks_t g_rec_cb = {
@@ -654,6 +669,65 @@ void test_dcs_hook_emitted(void)
     TEST_ASSERT_GREATER_OR_EQUAL(1, g_event_count);
     TEST_ASSERT_EQUAL_INT(VT_EV_DCS, g_events[0].type);
     TEST_ASSERT_EQUAL_UINT8('q', g_events[0].as_dcs.final);
+}
+
+/* ':' opens a sub-parameter slot; ';' does not. */
+void test_csi_colon_slots(void)
+{
+    feed_str("\x1b[38:2::1:2:3;4m");
+    TEST_ASSERT_EQUAL_INT(1, g_event_count);
+    TEST_ASSERT_EQUAL_INT(7, g_events[0].as_csi.nparams);
+    TEST_ASSERT_EQUAL_HEX32(0x3Eu, g_events[0].as_csi.colon);
+    TEST_ASSERT_EQUAL_INT(-1, g_events[0].as_csi.params[2]);
+    TEST_ASSERT_EQUAL_INT(3,  g_events[0].as_csi.params[5]);
+    feed_str("\x1b[1;2m");
+    TEST_ASSERT_EQUAL_HEX32(0u, g_events[1].as_csi.colon);
+}
+
+/* The ST event carries the data; the hook event does not. */
+void test_dcs_data_at_st(void)
+{
+    feed_str("\x1bP+q5463;524742\x1b\\");
+    TEST_ASSERT_EQUAL_INT(2, g_event_count);
+    TEST_ASSERT_FALSE(g_events[0].as_dcs.end);
+    TEST_ASSERT_EQUAL_UINT8('+', g_events[0].as_dcs.intermediate);
+    TEST_ASSERT_EQUAL_UINT8('q', g_events[0].as_dcs.final);
+    TEST_ASSERT_TRUE(g_events[1].as_dcs.end);
+    TEST_ASSERT_EQUAL_STRING("5463;524742", g_events[1].as_dcs.data);
+    /* 0x9C ends it the same way. */
+    uint8_t c1[] = { 0x1B, 'P', '$', 'q', 'm', 0x9C };
+    feed_bytes(c1, sizeof c1);
+    TEST_ASSERT_EQUAL_INT(4, g_event_count);
+    TEST_ASSERT_TRUE(g_events[3].as_dcs.end);
+    TEST_ASSERT_EQUAL_STRING("m", g_events[3].as_dcs.data);
+}
+
+/* Data past VTP_DCS_MAX drops the whole string. */
+void test_dcs_overflow_drops_data(void)
+{
+    uint8_t buf[VTP_DCS_MAX + 8];
+    size_t n = 0;
+    buf[n++] = 0x1B; buf[n++] = 'P'; buf[n++] = 'q';
+    while (n < sizeof buf - 2) buf[n++] = 'X';
+    buf[n++] = 0x1B; buf[n++] = '\\';
+    feed_bytes(buf, n);
+    TEST_ASSERT_EQUAL_INT(2, g_event_count);
+    TEST_ASSERT_TRUE(g_events[1].as_dcs.end);
+    TEST_ASSERT_FALSE(g_events[1].as_dcs.has_data);
+}
+
+/* A DCS that never hooked, or one cut by CAN or another ESC, sends no
+ * ST event. */
+void test_dcs_without_hook_has_no_end(void)
+{
+    uint8_t bs[] = { 0x1B, 'P', '1', ':', 'x', 0x1B, '\\',     /* ignored */
+                     0x1B, 'P', '+', 0x1B, '\\',               /* no final */
+                     0x1B, 'P', 'q', 'a', 0x18,                /* CAN */
+                     0x1B, 'P', 'q', 'b', 0x1B, '7' };         /* ESC 7 */
+    feed_bytes(bs, sizeof bs);
+    for (int i = 0; i < g_event_count; i++)
+        if (g_events[i].type == VT_EV_DCS)
+            TEST_ASSERT_FALSE(g_events[i].as_dcs.end);
 }
 
 void test_dcs_no_crash_on_data(void)
@@ -1202,6 +1276,10 @@ int main(void)
     /* DCS */
     RUN_TEST(test_dcs_hook_emitted);
     RUN_TEST(test_dcs_no_crash_on_data);
+    RUN_TEST(test_csi_colon_slots);
+    RUN_TEST(test_dcs_data_at_st);
+    RUN_TEST(test_dcs_overflow_drops_data);
+    RUN_TEST(test_dcs_without_hook_has_no_end);
 
     /* UTF-8 */
     RUN_TEST(test_utf8_2byte);
