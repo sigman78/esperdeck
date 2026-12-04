@@ -266,7 +266,8 @@ static void touch_tick(uint64_t now)
  * percent (-1 = none). M is how many more records exist. "none" means
  * no record.
  * expect-bar:off|TONE,PERMILLE|TONE,moving checks the progress bar the
- * shell last set. session:up
+ * shell last set. expect-scrolled:on|off checks whether the view is
+ * paged back into the scrollback. session:up
  * opens a session with no transport to the first host; session:drop
  * drops it. Touch
  * steps: tap, hold (long press), press and release. drag:X,Y,X1,Y1
@@ -523,6 +524,13 @@ static void drive_tick(uint64_t now)
         if (display_cursor_shown() != want) {
             fprintf(stderr, "drive: expected cursor %s on screen '%s'\n",
                     want ? "on" : "off", cyberdeck_app_debug_screen());
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-scrolled:", 16)) {
+        const bool want = !strcmp(step + 16, "on");
+        if ((vterm_scroll_offset() > 0) != want) {
+            fprintf(stderr, "drive: expected scrollback %s, offset %d\n",
+                    want ? "on" : "off", vterm_scroll_offset());
             exit(3);
         }
     } else if (!strncmp(step, "feed:", 5)) {

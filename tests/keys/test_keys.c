@@ -665,9 +665,14 @@ void test_kitty_event_types(void)
     kev("up", 0, 0, U, 3, "\x1b[1;1:3A");
     kev("delete", M_LSHIFT, 0, U, 3, "\x1b[3;2:3~");
     kev("f13", 0, 0, U, 3, "\x1b[57376;1:3u");
-    kev("a", 0, 0, R, 3, "a");
-    kev("a", 0, 0, U, 3, "");
-    kev("a", M_LSHIFT, 0, U, 3, "");
+    /* A text key's press types it; its events go as CSI u, no locks. */
+    kev("a", 0, 0, P, 3, "a");
+    kev("a", 0, 0, R, 3, "\x1b[97;1:2u");
+    kev("a", 0, 0, U, 3, "\x1b[97;1:3u");
+    kev("a", M_LSHIFT, 0, U, 3, "\x1b[97;2:3u");
+    kev("a", 0, CAPS, U, 3, "\x1b[97;1:3u");
+    kev("a", M_LSHIFT, 0, U, 7, "\x1b[97:65;2:3u");
+    kev("kp1", 0, NUM, R, 3, "\x1b[57400;1:2u");
     /* Enter, Tab, Backspace: no releases below flag 8. */
     kev("enter", 0, 0, R, 3, "\r");
     kev("enter", 0, 0, U, 3, "");
@@ -681,21 +686,24 @@ void test_kitty_event_types(void)
     kusage(0xE0, M_LCTRL, 0, P, 3, "");
 }
 
-/* Flag 2 without 1 or 8: the legacy CSI forms carry the event type. */
+/* Flag 2 without 1 or 8: presses stay legacy, events take kitty's form.
+ * The first four rows are kitty's own vectors (key_encoding_flags 0b10). */
 void test_kitty_events_on_legacy(void)
 {
+    kev("a", 0, 0, P, 2, "a");
+    kev("a", 0, 0, R, 2, "\x1b[97;1:2u");
+    kev("a", 0, 0, U, 2, "\x1b[97;1:3u");
+    kev("a", M_LSHIFT, 0, U, 2, "\x1b[97;2:3u");
     kev("up", 0, 0, P, 2, "\x1b[A");
     kev("up", 0, 0, R, 2, "\x1b[1;1:2A");
     kev("up", 0, 0, U, 2, "\x1b[1;1:3A");
     kev("pgdn", M_LCTRL, 0, U, 2, "\x1b[6;5:3~");
-    kev("f1", 0, 0, U, 2, "\x1b[1;1:3P");
-    kev("kp8", 0, 0, U, 2, "\x1b[1;1:3A");
-    kev("up", 0, NUM, U, 2, "\x1b[1;1:3A");      /* legacy has no lock bits */
     kev("a", M_LCTRL, 0, P, 2, "\x01");
-    kev("a", M_LCTRL, 0, R, 2, "\x01");
-    kev("a", M_LCTRL, 0, U, 2, "");
-    kev("esc", 0, 0, U, 2, "");
-    kev("printscreen", 0, 0, U, 2, "");
+    kev("a", M_LCTRL, 0, R, 2, "\x1b[97;5:2u");
+    kev("a", M_LCTRL, 0, U, 2, "\x1b[97;5:3u");
+    kev("esc", 0, 0, U, 2, "\x1b[27;1:3u");
+    kev("enter", 0, 0, R, 2, "\r");
+    kev("enter", 0, 0, U, 2, "");
     /* DECCKM still applies to the press. */
     expect_ext(key("up"), 0, 0, 2, 0, true, "\x1bOA", 3);
 }

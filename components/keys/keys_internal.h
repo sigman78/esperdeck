@@ -33,9 +33,6 @@ uint8_t keys_ctrl_byte(char c);
 /* The kitty and modifyOtherKeys forms. 0 when the key has none there:
  * kitty then sends nothing, modifyOtherKeys falls back to legacy. */
 size_t keys_kitty(const keys_event_t *ev, uint8_t flags, uint8_t *t);
-/* kitty flag 2 with neither 1 nor 8. A key with a legacy CSI form gets
- * its repeat or release form. Every other key gets 0. */
-size_t keys_kitty_events(const keys_event_t *ev, uint8_t *t);
 size_t keys_mok(const keys_event_t *ev, uint8_t level, uint8_t *t);
 
 #endif /* KEYS_INTERNAL_H */

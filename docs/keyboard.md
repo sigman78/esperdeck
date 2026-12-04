@@ -148,7 +148,9 @@ xterm's modified cursor and function keys (`CSI 1 ; 5 A`,
 
 Which form a key takes, first match wins:
 
-1. **kitty**, when the current screen's flags include 1.
+1. **kitty**, when the current screen's flags include 1 or 8. With
+   flag 2 alone, a press stays legacy and its repeat and release take
+   kitty's form.
 2. **MOK**, when the level is 1 or 2 and the key is one it covers.
 3. **Legacy**, as xterm sends it by default.
 
@@ -312,8 +314,9 @@ disagree" below lists each conflict.
 Where the build differs from the text above, or the text left a choice:
 
 - **Flags the deck does not build** are dropped when a program pushes
-  or sets them: `CSI > 31 u` stores 5, and `CSI ? u` answers 5. A
-  program learns what it got.
+  or sets them. Stage 2 stored 5 for `CSI > 31 u`; since stage 3 every
+  flag is built, and only bits past 16 drop (`CSI > 63 u` stores 31).
+  `CSI ? u` answers what was stored, so a program learns what it got.
 - **Flag 4 alone** changes nothing: alternate keys only add to the
   `CSI u` form, which flag 1 turns on. Keys stay legacy.
 - **MOK level 3** (xterm's "all keys") is stored as 2.
@@ -325,6 +328,7 @@ Where the build differs from the text above, or the text left a choice:
   CR, so read literally, a program could not tell them from Enter.
 - **Lock bits** (Caps 64, Num 128) are reported only on keys that do
   not type text. A letter with Caps Lock on still types its letter.
+  Under flag 8 every key is an escape code, so every key carries them.
 - **The keypad under flag 1:** with Num Lock on, a digit or operator
   with no modifier but Shift types it; any other modifier sends its
   kitty code (57399 and up). Keypad Enter always sends `CSI 57414 u`.
@@ -345,18 +349,18 @@ Stage 3, 2026-12-03: kitty flags 2 (event types), 8 (all keys as escape
 codes) and 16 (associated text), from the specification text. Where it
 differs from the text above, or the specification left a choice:
 
-- **Keys that type text get no events below flag 8.** The specification
-  says events "are not supported for them". A repeat types the text
-  again; a release sends nothing. This covers a key with Shift or no
-  modifier, on the main block and on the keypad with Num Lock on.
+- **Text keys under flag 2, below flag 8** (owner's choice, kitty's
+  behaviour). The press types the text; the repeat and release go as
+  `CSI 97;1:2 u` and `CSI 97;1:3 u`, with no lock bits. This follows
+  kitty and its test vectors. The specification's note says events "are
+  not supported" for keys that type text.
 - **Enter, Tab and Backspace send no releases below flag 8,** as the
-  specification's note on flag 2 says, so `reset` still works.
-- **Flag 2 without 1 or 8.** The specification does not say what it does
-  to legacy keys. The deck adds the event type wherever the legacy form
-  has a modifier field: the arrows, Home, End, Insert, Delete, PgUp,
-  PgDn and F1-F12, as `CSI 1;1:3 A` or `CSI 6;5:3 ~`. Their press keeps
-  its legacy form, SS3 included. Every other key stays legacy and sends
-  no release.
+  specification's note on flag 2 says, so `reset` still works. With no
+  modifier their repeat keeps its byte.
+- **Flag 2 without 1 or 8,** as kitty's vectors show it: the press keeps
+  its legacy form (SS3 and Ctrl bytes included), and the repeat and
+  release take the form flag 1 would give. Ctrl+A sends 0x01, then
+  `CSI 97;5:3 u` on release.
 - **Flag 16 without flag 8** changes nothing; the specification calls it
   undefined.
 - **The text field** holds the character the key types: present only

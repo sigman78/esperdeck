@@ -110,9 +110,11 @@ size_t keys_kitty(const keys_event_t *ev, uint8_t flags, uint8_t *t)
         .final = 'u',
     };
     /* With Shift alone or no modifier a key types its text. Flag 8 sends
-     * the key instead; without it, the text goes and no events do. */
-    const bool  text  = (real & (uint8_t)~KEYS_MOD_SHIFT) == 0;
-    const bool  plain = text && !all;
+     * the key instead. Below flag 8 the press types the text. Flag 2 then
+     * sends its repeat and release as events, with no lock bits. */
+    const bool text  = (real & (uint8_t)~KEYS_MOD_SHIFT) == 0;
+    const bool typed = text && !all && k.type == 1;
+    const uint32_t text_event_mods = 1u + real;
 
     if (keys_is_modifier(u)) {
         if (!all) return 0;                  /* lone modifiers need flag 8 */
@@ -140,11 +142,8 @@ size_t keys_kitty(const keys_event_t *ev, uint8_t flags, uint8_t *t)
     char base, shifted;
     if (keys_us_pair(u, &base, &shifted)) {
         const char ch = keys_char(u, ev->hid_mods, ev->locks);
-        if (plain) {
-            if (ev->act == KEYS_RELEASE) return 0;
-            t[0] = (uint8_t)ch;
-            return 1;
-        }
+        if (typed) { t[0] = (uint8_t)ch; return 1; }
+        if (text && !all) k.mods = text_event_mods;
         k.num = (uint8_t)base;
         if ((flags & KITTY_ALTERNATES) && (real & KEYS_MOD_SHIFT) && shifted != base)
             k.shifted = (uint8_t)shifted;
@@ -161,11 +160,8 @@ size_t keys_kitty(const keys_event_t *ev, uint8_t flags, uint8_t *t)
             return csi(t, &k);
         }
         const bool kp_text = text && kp->ch != '\r';
-        if (kp_text && !all) {
-            if (ev->act == KEYS_RELEASE) return 0;
-            t[0] = (uint8_t)kp->ch;
-            return 1;
-        }
+        if (kp_text && typed) { t[0] = (uint8_t)kp->ch; return 1; }
+        if (kp_text && !all) k.mods = text_event_mods;
         k.num = kp->kcode;
         if ((flags & KITTY_TEXT) && kp_text && ev->act != KEYS_RELEASE)
             k.text = (uint8_t)kp->ch;
@@ -181,19 +177,6 @@ size_t keys_kitty(const keys_event_t *ev, uint8_t flags, uint8_t *t)
     k.num = f->num;
     k.final = f->final;
     return csi(t, &k);
-}
-
-size_t keys_kitty_events(const keys_event_t *ev, uint8_t *t)
-{
-    /* Flag 2 alone. Only the legacy CSI forms of the navigation keys and
-     * F-keys have a modifier field for the event type. */
-    uint8_t u = ev->usage;
-    const keys_kp_t *kp = keys_keypad(u);
-    if (kp && kp->digit && !(ev->locks & KEYS_LOCK_NUM)) u = keys_nav(u, ev->locks);
-    const fkey_t *f = fkey(u);
-    if (!f || f->final == 'u') return 0;
-    const keys_event_t legacy = { u, ev->hid_mods, 0, ev->act };
-    return keys_kitty(&legacy, KITTY_DISAMBIGUATE | KITTY_EVENTS, t);
 }
 
 /* xterm's form: CSI 27 ; mods ; code ~. Shift stays in mods; the code is

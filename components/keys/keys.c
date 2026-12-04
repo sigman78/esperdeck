@@ -164,8 +164,10 @@ size_t keys_encode(const keys_event_t *ev, const keys_mode_t *mode,
         goto out;
     }
     if ((mode->kitty & 0x02u) && ev->act != KEYS_PRESS) {
-        n = keys_kitty_events(ev, t);
-        if (n || ev->act == KEYS_RELEASE) goto out;
+        /* Flag 2 alone: the press stays legacy, its events take kitty's
+         * form, as kitty sends them. */
+        n = keys_kitty(ev, mode->kitty | 0x01u, t);
+        goto out;
     }
     if (ev->act == KEYS_RELEASE || keys_is_modifier(ev->usage)) return 0;
     if (mode->mok && (n = keys_mok(ev, mode->mok, t)) != 0) goto out;

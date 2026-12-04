@@ -1132,6 +1132,14 @@ SCENARIOS = {
         "|chord:Shift+PgUp|expect-sent:\\e[5;2~"
         + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
         + "|chord:Shift+PgUp|expect-sent:|quit",
+    # Legacy mode, with real modifier edges around a deck shortcut. The
+    # Shift edges reach the session. They send nothing and keep the view.
+    "keys-shortcut-mod-edges":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
+        + "|mod-down:1|chord:Shift+PgUp|mod-up:1|wait:300"
+        "|expect-scrolled:on|expect-sent:|chord:A|expect-scrolled:off"
+        "|expect-sent:a|quit",
     # The F12 wait ignores another key's late release: a second F12
     # still sends F12 to the remote.
     "keys-f12-release":
