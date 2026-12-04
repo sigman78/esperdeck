@@ -144,6 +144,9 @@ bool tsm_app_cursor_keys(const tsm_t *tsm);
 /* Returns true when DECKPAM (application keypad mode) is active. */
 bool tsm_app_keypad(const tsm_t *tsm);
 
+/* Returns true while the alternate screen is active (?1049, ?47, ?1047). */
+bool tsm_alt_screen(const tsm_t *tsm);
+
 /* Returns true when synchronized output mode (?2026) is active.
  * While true, vterm must not flush dirty rows to the display buffer. */
 bool tsm_sync_update(const tsm_t *tsm);

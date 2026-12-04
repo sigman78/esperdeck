@@ -98,7 +98,7 @@ components/
   monocypher/        vendored Monocypher 4.0.2 — keystore crypto +
                      libssh2's ed25519 (one copy image-wide)
 idfsim/              host-compilable ESP-IDF stubs (esp_err, heap_caps, ...)
-tests/               host suites: tsm, font, keys, keystore, storage_kv,
+tests/               host suites: tsm, font, input, keys, keystore, storage_kv,
                      theme, esp_hid (report-map parser), idfsim
                      (compat-layer contract), render_simd (scan/dispatch),
                      ssh_txbuf (SSH TX FIFO);

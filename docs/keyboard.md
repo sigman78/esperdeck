@@ -287,8 +287,16 @@ Stage 1, 2026-12-03. Where it differs from the text above:
   routing that uses them (`app_shortcut.c`) has no host suite of its
   own; the simulator scenarios `keys-*` cover it.
 - **Shift+PgUp / Shift+PgDn** go to the remote while the scrollback is
-  empty, as the table says. On the simulator the drive steps `chord:`
-  and `expect-sent:` check the bytes a key sends.
+  empty, as the table says, and also while the alternate screen is
+  active: there the deck cannot page, so the key would do nothing.
+- **The F12 wait** ends early only on another key's press or on touch.
+  A release or a modifier edge leaves it running, because a keyboard
+  often reports the previous key's release after the F12 press.
+- **The BLE report diff** moved into `input/hid_report.c`, a pure
+  function with its own host suite (`tests/input`).
+- **Simulator steps:** `chord:` presses and releases a key, `down:` and
+  `up:` send one edge, and `expect-sent:` checks the bytes the session
+  sent.
 - **Num Lock** starts off on each keyboard link, so the keypad moves
   the cursor until you press Num Lock.
 

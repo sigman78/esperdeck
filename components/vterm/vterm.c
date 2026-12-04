@@ -566,6 +566,12 @@ bool vterm_app_keypad(void)
     return tsm_app_keypad(s_tsm);
 }
 
+bool vterm_alt_screen(void)
+{
+    if (!s_initialized) return false;
+    return tsm_alt_screen(s_tsm);
+}
+
 void vterm_bench_report(void)
 {
 #ifdef CONFIG_VTERM_BENCH

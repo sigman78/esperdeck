@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "input_hal.c"
         "ble_keyboard.c"
+        "hid_report.c"
         "ble_presence.c"
         "input_uart.c"
         "touch_input.c"

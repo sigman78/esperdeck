@@ -105,6 +105,9 @@ bool vterm_app_cursor_keys(void);
 /** True when the remote has set application keypad mode (DECKPAM, ESC =). */
 bool vterm_app_keypad(void);
 
+/** True while a full-screen program holds the alternate screen. */
+bool vterm_alt_screen(void);
+
 /*
  * Host messages — what the remote says to the person: the window title
  * and notifications. vterm stores them; the shell polls. Any program

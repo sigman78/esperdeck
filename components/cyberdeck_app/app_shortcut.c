@@ -119,7 +119,8 @@ static void session_reset(uint64_t now)
 
 static bool scroll(int rows, bool page, uint64_t now)
 {
-    if (page && vterm_scroll_len() <= 0) return false;   /* the remote's key */
+    /* No history to page, or a full-screen program: the remote's key. */
+    if (page && (vterm_scroll_len() <= 0 || vterm_alt_screen())) return false;
     if (page) vterm_scroll_page(rows);
     else      vterm_scroll(rows);
     session_scroll_seen(now);
@@ -190,9 +191,12 @@ bool shortcut_route(const cyberdeck_input_t *ev, uint64_t now, ui_key_t *k)
 {
     const bool hid = ev->type == CYBERDECK_INPUT_HIDKEY;
 
-    /* Anything but the waiting key itself opens the menu first; that
-     * input then lands on the menu. */
-    if (s_sc.f12_at && !(hid && ev->key == s_sc.f12_usage)) menu_now(now);
+    /* Another key's press, or touch, opens the menu first; that input
+     * then lands on the menu. Releases and modifier edges do not. */
+    if (s_sc.f12_at && (!hid || (ev->act == CYBERDECK_KEY_PRESS &&
+                                 ev->key != s_sc.f12_usage &&
+                                 !keys_is_modifier(ev->key))))
+        menu_now(now);
     if (!hid) return false;
 
     if (ev->act != CYBERDECK_KEY_PRESS) {

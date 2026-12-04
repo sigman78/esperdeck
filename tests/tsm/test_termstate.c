@@ -1673,6 +1673,11 @@ void test_keypad_mode(void)
     feed(t, "\x1b=");
     tsm_reset(t);
     TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    TEST_ASSERT_FALSE(tsm_alt_screen(t));
+    feed(t, "\x1b[?1049h");
+    TEST_ASSERT_TRUE(tsm_alt_screen(t));
+    feed(t, "\x1b[?1049l");
+    TEST_ASSERT_FALSE(tsm_alt_screen(t));
     tsm_free(t);
 }
 

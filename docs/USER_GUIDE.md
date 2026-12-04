@@ -230,8 +230,9 @@ work, in color, at your chosen font size.
   program may need restarting afterwards if its arrow keys misbehave.
 - **Scrollback:** **Shift+PageUp / Shift+PageDown**, or drag along the
   right edge of the screen. A position marker appears while you scroll;
-  any other key snaps back to live output. Until there is scrollback,
-  Shift+PageUp / Shift+PageDown go to the remote.
+  any other key snaps back to live output. Shift+PageUp / Shift+PageDown
+  go to the remote until there is scrollback, and while a full-screen
+  program (vim, less, tmux) runs.
 - **F12 twice:** two presses within half a second send F12 to the remote
   and open no menu. One press opens the menu after that half second.
 - **Deck shortcuts:** the deck keeps the chords below for itself. The

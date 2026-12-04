@@ -1189,6 +1189,7 @@ void tsm_reset(tsm_t *t)
 
 bool tsm_app_cursor_keys(const tsm_t *t) { return t->mode.decckm; }
 bool tsm_app_keypad(const tsm_t *t) { return t->mode.deckpam; }
+bool tsm_alt_screen(const tsm_t *t) { return t->mode.decalt; }
 
 bool tsm_sync_update(const tsm_t *t) { return t->mode.sync_update; }
 
