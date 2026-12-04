@@ -7,10 +7,10 @@
  * encoder", lists every rule and why.
  */
 
-#include "keys.h"
+#include "keys_internal.h"
 #include "vtkeys.h"
 
-#define ESC 0x1B
+#define ESC KEYS_ESC
 
 /* HID modifier byte: bit 0 LCtrl, 1 LShift, 2 LAlt, 3 LGUI, 4-7 right. */
 uint8_t keys_mods(uint8_t m)
@@ -52,24 +52,34 @@ static const char s_us[][2] = {
 #define LETTER_MAX 0x1Du
 #define NONUS_BSL  0x64u    /* the ISO key beside left Shift */
 
-/* Keypad usages, their character, and their SS3 final in DECKPAM. */
-typedef struct { uint8_t usage; char ch; char ss3; bool digit; } kp_t;
-static const kp_t s_kp[] = {
-    { 0x54, '/', 'o', false }, { 0x55, '*', 'j', false },
-    { 0x56, '-', 'm', false }, { 0x57, '+', 'k', false },
-    { 0x58, '\r', 'M', false },
-    { 0x59, '1', 'q', true }, { 0x5A, '2', 'r', true }, { 0x5B, '3', 's', true },
-    { 0x5C, '4', 't', true }, { 0x5D, '5', 'u', true }, { 0x5E, '6', 'v', true },
-    { 0x5F, '7', 'w', true }, { 0x60, '8', 'x', true }, { 0x61, '9', 'y', true },
-    { 0x62, '0', 'p', true }, { 0x63, '.', 'n', true },
-    { 0x67, '=', 'X', false },
+/* Keypad usages: character, SS3 final in DECKPAM, kitty codes. */
+static const keys_kp_t s_kp[] = {
+    { 0x54, '/', 'o', false, 57410, 0 }, { 0x55, '*', 'j', false, 57411, 0 },
+    { 0x56, '-', 'm', false, 57412, 0 }, { 0x57, '+', 'k', false, 57413, 0 },
+    { 0x58, '\r', 'M', false, 57414, 0 },
+    { 0x59, '1', 'q', true, 57400, 57424 }, { 0x5A, '2', 'r', true, 57401, 57420 },
+    { 0x5B, '3', 's', true, 57402, 57422 }, { 0x5C, '4', 't', true, 57403, 57417 },
+    { 0x5D, '5', 'u', true, 57404, 1 },     { 0x5E, '6', 'v', true, 57405, 57418 },
+    { 0x5F, '7', 'w', true, 57406, 57423 }, { 0x60, '8', 'x', true, 57407, 57419 },
+    { 0x61, '9', 'y', true, 57408, 57421 }, { 0x62, '0', 'p', true, 57399, 57425 },
+    { 0x63, '.', 'n', true, 57409, 57426 },
+    { 0x67, '=', 'X', false, 57415, 0 },
 };
 
-static const kp_t *keypad(uint8_t u)
+const keys_kp_t *keys_keypad(uint8_t u)
 {
     for (size_t i = 0; i < sizeof s_kp / sizeof s_kp[0]; i++)
         if (s_kp[i].usage == u) return &s_kp[i];
     return NULL;
+}
+
+bool keys_us_pair(uint8_t u, char *base, char *shifted)
+{
+    if (u == NONUS_BSL) { *base = '\\'; *shifted = '|'; return true; }
+    if (u < US_MIN || u > US_MAX || !s_us[u - US_MIN][0]) return false;
+    *base    = s_us[u - US_MIN][0];
+    *shifted = s_us[u - US_MIN][1];
+    return true;
 }
 
 /* Num Lock off: the keypad's printed navigation key. 5 has none. */
@@ -93,14 +103,13 @@ char keys_char(uint8_t u, uint8_t hid_mods, uint8_t locks)
         return s_us[u - US_MIN][up ? 1 : 0];
     }
     if (u == NONUS_BSL) return shift ? '|' : '\\';
-    const kp_t *k = keypad(u);
+    const keys_kp_t *k = keys_keypad(u);
     if (k && k->ch != '\r' && (!k->digit || (locks & KEYS_LOCK_NUM)))
         return k->ch;
     return 0;
 }
 
-/* kitty's legacy Ctrl table; ASCII not in it stays as it is. */
-static uint8_t ctrl_map(char c)
+uint8_t keys_ctrl_byte(char c)
 {
     if (c >= 'a' && c <= 'z') return (uint8_t)(c - 'a' + 1);
     if (c >= 'A' && c <= 'Z') return (uint8_t)(c - 'A' + 1);
@@ -148,15 +157,21 @@ size_t keys_encode(const keys_event_t *ev, const keys_mode_t *mode,
     const keys_mode_t none = { 0 };
     if (!mode) mode = &none;
 
+    uint8_t t[KEYS_MAX_LEN];
+    size_t  n = 0;
+    if (mode->kitty & 0x01u) {               /* flag 4 alone changes nothing */
+        n = keys_kitty(ev, mode->kitty, t);
+        goto out;
+    }
+    if (mode->mok && (n = keys_mok(ev, mode->mok, t)) != 0) goto out;
+
     const uint8_t m     = keys_mods(ev->hid_mods);
     const bool    alt   = m & KEYS_MOD_ALT;
     const bool    ctrl  = m & KEYS_MOD_CTRL;
     const bool    shift = m & KEYS_MOD_SHIFT;
     uint8_t       u     = ev->usage;
-    uint8_t       t[KEYS_MAX_LEN];
-    size_t        n = 0;
 
-    const kp_t *kp = keypad(u);
+    const keys_kp_t *kp = keys_keypad(u);
     if (kp && kp->digit && !(ev->locks & KEYS_LOCK_NUM)) {
         u = keys_nav(u, ev->locks);
         if (u == 0x5D) {
@@ -182,7 +197,7 @@ size_t keys_encode(const keys_event_t *ev, const keys_mode_t *mode,
     } else {
         const char c = keys_char(u, ev->hid_mods, ev->locks);
         if (c) {
-            n = one(alt, ctrl ? ctrl_map(c) : (uint8_t)c, t);
+            n = one(alt, ctrl ? keys_ctrl_byte(c) : (uint8_t)c, t);
         } else {
             n = vtkeys_encode(vtkeys_from_hid(u),
                               vtkeys_mods_from_hid(ev->hid_mods),

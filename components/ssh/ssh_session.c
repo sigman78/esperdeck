@@ -258,6 +258,7 @@ void ssh_session_debug_fake_up(const conn_profile_t *profile,
     s_ss.attempt = 0;
     s_ss.pending = 0;
     vterm_session_begin();
+    vterm_set_response_cb(response_cb, NULL);
     ssh_client_debug_fake(true);
     s_ss.state = SSH_SESSION_UP;
 }

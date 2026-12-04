@@ -572,6 +572,16 @@ bool vterm_alt_screen(void)
     return tsm_alt_screen(s_tsm);
 }
 
+void vterm_key_report(uint8_t *kitty_flags, uint8_t *mok_level)
+{
+    *kitty_flags = *mok_level = 0;
+    if (!s_initialized) return;
+    vt_lock();
+    *kitty_flags = tsm_kitty_flags(s_tsm);
+    *mok_level   = tsm_mok_level(s_tsm);
+    vt_unlock();
+}
+
 void vterm_bench_report(void)
 {
 #ifdef CONFIG_VTERM_BENCH

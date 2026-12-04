@@ -13,7 +13,8 @@ CPMAddPackage(
 )
 
 set(KEYS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/keys)
-set(KEYS_SRCS ${KEYS_DIR}/keys.c ${KEYS_DIR}/keys_chord.c ${KEYS_DIR}/vtkeys.c)
+set(KEYS_SRCS ${KEYS_DIR}/keys.c ${KEYS_DIR}/keys_chord.c ${KEYS_DIR}/keys_proto.c
+              ${KEYS_DIR}/vtkeys.c)
 
 # keys is pure C with no ESP-IDF dependency — no idfsim needed.
 add_executable(test_keys test_keys.c ${KEYS_SRCS})
