@@ -405,8 +405,8 @@ SCENARIOS = {
         PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|expect-text:Deck locked"
         "|key:esc|wait:200|expect:unlock|type:1234|sleep:2500|wait:700"
         "|expect:home|quit",
-    # A keyboard's key events (HIDKEY), not the old byte events, type the
-    # code: main-row digits with an erase, then the keypad with Num Lock.
+    # A keyboard types the code with HIDKEY events, not the old byte events.
+    # One run uses main-row digits and an erase, one the keypad with Num Lock.
     "pad-unlock-keyboard":
         PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|chord:1|chord:2"
         "|chord:9|chord:Backspace|chord:3|chord:4|sleep:2500|wait:700"
