@@ -1150,6 +1150,18 @@ SCENARIOS = {
         + "|mod-down:1|chord:Shift+PgUp|mod-up:1|wait:300"
         "|expect-scrolled:on|expect-sent:|chord:A|expect-scrolled:off"
         "|expect-sent:a|quit",
+    # kitten show-key's start and exit codes, with and without the alt
+    # screen: CSI ? r shows the cursor again and pops the key flags.
+    "term-kitten-exit-alt":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e7\\e[?s\\e[?25h\\e[?1049h\\e[H\\e[2J\\e[>31u\\e[?25l"
+        "|expect-cursor:off|feed:\\e[<u\\e[?1049l\\e[?r\\e8|wait:200"
+        "|expect-cursor:on|chord:A|expect-sent:a|quit",
+    "term-kitten-exit-inline":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|feed:\\e[?s\\e[?25h\\e[>31u\\e[?25l|expect-cursor:off"
+        "|feed:\\e[<u\\e7\\e[?r\\e8|wait:200|expect-cursor:on"
+        "|chord:A|expect-sent:a|quit",
     # A held Shift+PgUp: its repeats page on and send nothing; letting go
     # of Shift first leaves plain PgUp repeats, still the deck's.
     "keys-shortcut-page-held":
