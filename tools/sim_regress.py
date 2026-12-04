@@ -1132,6 +1132,17 @@ SCENARIOS = {
         "|chord:Shift+PgUp|expect-sent:\\e[5;2~"
         + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
         + "|chord:Shift+PgUp|expect-sent:|quit",
+    # The F12 wait ignores another key's late release: a second F12
+    # still sends F12 to the remote.
+    "keys-f12-release":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|down:A|down:F12|up:A|up:F12|chord:F12|wait:700|expect-stack:session|expect-sent:a\\e[24~|quit",
+    # A full-screen program owns Shift+PgUp, even with history behind it.
+    "keys-alt-page":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
+        + "|feed:\\e[?1049h|expect-sent:|chord:Shift+PgUp"
+        "|expect-sent:\\e[5;2~|quit",
     # [keys] rebinds the menu; F12 then goes to the remote.
     "keys-rebind":
         "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"

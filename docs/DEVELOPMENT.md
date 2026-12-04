@@ -121,6 +121,9 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   tables still decode pixel-exact after any regeneration
 - **`keystore`** — the PIN-unlock wrapped key store
   (create/unlock/backoff)
+- **`input`** — the BLE keyboard's report diff (`hid_report.c`): edge
+  order, modifier edges, ErrorRollOver, report lengths, the deck-owned
+  Caps Lock and Num Lock
 - **`keys`** — a key event to terminal bytes: the US layout, the Ctrl
   table, Enter/Tab/Backspace rules, the keypad with Num Lock and
   DECKPAM (keypad application mode), shortcut chords and taken keys;

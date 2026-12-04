@@ -248,7 +248,8 @@ static void touch_tick(uint64_t now)
  * up/down/left/right, f12, sbup/sbdn for scrollback paging, or a single
  * character; type:TEXT sends TEXT one character at a time).
  * chord:Shift+Tab presses and releases one key with modifiers, named as
- * in [keys]; it takes no gap. expect-sent:TEXT checks the bytes the
+ * in [keys]; it takes no gap. down:KEY and up:KEY send one edge.
+ * expect-sent:TEXT checks the bytes the
  * session sent since the last expect-sent (session:up only). wifi:up,
  * wifi:down and wifi:fail set the mocked link; wifi:rssi:N its signal.
  * With --fake-ble, kbd:up and kbd:down link the keyboard; kbd:caps and
@@ -415,8 +416,9 @@ static void drive_key(const char *name, uint64_t now)
 }
 
 /* chord:Super+S presses and releases one key with its modifiers, under
- * the fake keyboard's locks (kbd:caps, kbd:num). */
-static void drive_chord(const char *name, uint64_t now)
+ * the fake keyboard's locks (kbd:caps, kbd:num). down: and up: send one
+ * edge each. */
+static void drive_chord(const char *name, bool down, bool up, uint64_t now)
 {
     keys_chord_t c;
     if (!keys_chord_parse(name, &c)) {
@@ -427,8 +429,8 @@ static void drive_chord(const char *name, uint64_t now)
                                    ((c.mods & KEYS_MOD_SHIFT) ? 0x02u : 0u) |
                                    ((c.mods & KEYS_MOD_ALT)   ? 0x04u : 0u) |
                                    ((c.mods & KEYS_MOD_SUPER) ? 0x08u : 0u));
-    send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
-    send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
+    if (down) send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
+    if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
 }
 
 /* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
@@ -642,8 +644,14 @@ static void drive_tick(uint64_t now)
     } else if (!strncmp(step, "key:", 4)) {
         drive_key(step + 4, now);
     } else if (!strncmp(step, "chord:", 6)) {
-        drive_chord(step + 6, now);
+        drive_chord(step + 6, true, true, now);
         gap = 0;                   /* dispatch is synchronous: add a wait: */
+    } else if (!strncmp(step, "down:", 5)) {
+        drive_chord(step + 5, true, false, now);
+        gap = 0;
+    } else if (!strncmp(step, "up:", 3)) {
+        drive_chord(step + 3, false, true, now);
+        gap = 0;
     } else if (!strncmp(step, "expect-sent:", 12)) {
         char want[64], got[256];
         const size_t wn = drive_unescape(step + 12, want);
