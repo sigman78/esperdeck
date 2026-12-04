@@ -114,8 +114,8 @@ typedef enum {
 
 /*
  * Real bold glyphs (Terminus bold face, sparse subset A: ASCII,
- * Latin-1/Extended-A, Cyrillic). Device builds can opt out via Kconfig to
- * reclaim DRAM; the simulator always compiles it.
+ * Latin-1/Extended-A, Cyrillic). Device builds can opt out via Kconfig;
+ * the simulator always compiles it.
  */
 #if defined(CONFIG_CYBERDECK_FONT_BOLD) || defined(BUILD_SIMULATOR)
 #define FONT_BOLD_ENABLED 1

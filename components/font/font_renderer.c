@@ -1,13 +1,6 @@
 /*
- * Font rendering implementation — compressed glyph table format ("v2").
- *
- * Glyph tables are not flat per-codepoint row arrays. A directory maps a
- * codepoint to a slot; a small index maps the slot to a variable-length
- * PackBits record in a pool. Braille is drawn by rule and most bold glyphs
- * are smeared from the regular ones. terminus_font.h has the exact format.
- * Rendering always goes through font_decode_glyph(), which expands a
- * record into a plain row buffer. No cached pointer points to a ready-made
- * glyph.
+ * Font renderer: decodes the compressed "v2" glyph tables
+ * (docs/font-format.md). Every glyph goes through font_decode_glyph().
  */
 
 #include "font.h"
@@ -59,9 +52,7 @@ static const font_variant_t s_variants[FONT_SIZE_COUNT] = {
 };
 
 /* DRAM-resident active state — must be readable from the ISR with the flash
- * cache disabled, so every field the decode path touches lives here. s_tab
- * is a copy of the size's FontTables whose pointers lead into one DRAM
- * block (or, if DRAM ran out at boot, back into flash). */
+ * cache disabled, so every field the decode path touches lives here. */
 static DRAM_ATTR FontTables       s_tab;
 static DRAM_ATTR const uint8_t   *s_qrec           = NULL;  /* '?' record */
 
@@ -92,7 +83,7 @@ static void gcache_init(void);   /* decoded-glyph cache; see below */
 static int            lookup_slot(uint16_t cp);
 static const uint8_t *slot_record(unsigned slot);
 
-static uint8_t *s_tab_owned;     /* the DRAM block behind s_tab, if any */
+static uint8_t *s_tab_owned;
 
 static void *take(uint8_t **p, const void *src, size_t n)
 {
@@ -104,11 +95,9 @@ static void *take(uint8_t **p, const void *src, size_t n)
     return d;
 }
 
-/* Copy the size's arrays into one internal-DRAM block, so the bounce ISR
- * can read them while an NVS write disables the flash cache. All or
- * nothing: if DRAM runs out, s_tab keeps the flash arrays, which render
- * fine except during flash writes. Runs in the simulator too, so the host
- * tests cover it. Returns the bytes copied. */
+/* The bounce ISR reads the tables while NVS writes disable the flash
+ * cache, so they move to DRAM. All or nothing: without DRAM, the flash
+ * arrays stay and render, except during flash writes. */
 static size_t load_tables(const FontTables *src)
 {
     const size_t b_bits = (size_t)src->bold_words * sizeof(uint32_t);
@@ -202,7 +191,6 @@ void font_init(font_size_t size)
  * the flash cache while it runs. Everything below is reachable from
  * font_decode_glyph(). ---- */
 
-/* Binary search over the directory; returns the slot of @p cp, or -1. */
 static IRAM_ATTR int lookup_slot(uint16_t cp)
 {
     const FontDirEntry *d = s_tab.dir;
@@ -222,7 +210,6 @@ static IRAM_ATTR int lookup_slot(uint16_t cp)
     return -1;
 }
 
-/* The record of @p slot, alias followed; NULL for an empty slot. */
 static IRAM_ATTR const uint8_t *slot_record(unsigned slot)
 {
     const unsigned d = s_tab.delta[slot];
@@ -332,8 +319,7 @@ static IRAM_ATTR void decode_record(const uint8_t *p, void *out)
     }
 }
 
-/* Braille U+2800 + @p bits from the size's dot rule (terminus_font.h).
- * Dots 1-3 and 7 form the left column, dots 4-6 and 8 the right. */
+/* Dots 1-3 and 7 form the left column, dots 4-6 and 8 the right. */
 static IRAM_ATTR void decode_braille(unsigned bits, void *out)
 {
     const FontBraille *b = &s_tab.braille;
@@ -353,8 +339,7 @@ static IRAM_ATTR void decode_braille(unsigned bits, void *out)
     }
 }
 
-/* Regular-face decode. An empty slot or a codepoint outside every range
- * decodes '?'; if '?' itself is missing, `out` stays zeroed. */
+/* If '?' itself is missing, `out` stays zeroed. */
 static IRAM_ATTR void decode_regular(uint16_t cp, void *out)
 {
     zero_fill(out, s_glyph_bytes);
@@ -426,7 +411,6 @@ static IRAM_ATTR unsigned popcount32(uint32_t v)
     return (((v + (v >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24;
 }
 
-/* Bold for @p cp: returns false when cp is outside the bold ranges. */
 static IRAM_ATTR bool decode_bold(uint16_t cp, void *out)
 {
     unsigned n = 0;

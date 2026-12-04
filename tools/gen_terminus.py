@@ -3,22 +3,23 @@
 
 The script fetches the upstream Terminus Font release (BDF sources),
 caching the download once in tools/.cache/. It compresses each size with
-the "v1" record format: crop, dedup, PackBits, and a row palette (spec in
-components/font/terminus_font.h). It self-verifies the encoded pools:
-each pool must decode pixel-exact against the BDF cells. Finally, it
-emits one .c translation unit per size into components/font/. Developers
-commit the emitted files to the repo; the build performs no generation
-step.
+format "v2": braille by rule, then crop, dedup (aliases), PackBits and a
+row palette, behind a directory and an anchor + delta slot index (spec
+in components/font/terminus_font.h, walkthrough in docs/font-format.md).
+It self-verifies the emitted arrays: every codepoint must decode
+pixel-exact against the BDF cells. Finally, it emits one .c translation
+unit per size into components/font/. Developers commit the emitted files
+to the repo; the build performs no generation step.
 
 Coverage: the regular face carries the full Terminus repertoire (1356
 glyphs) plus 15 original Esperdeck symbols from components/font/tui_symbols.json.
 The script merges adjacent codepoint ranges whose gap is 3
-codepoints or less. The gap codepoints then point at the '?' record.
+codepoints or less. The gap codepoints get empty slots, which draw '?'.
 
-The bold face covers BOLD_SUBSET only. The script synthesizes matching
-codepoints at decode time, using the 0xFFFF idx sentinel. A codepoint
-matches when smearing the regular glyph one pixel reproduces its true
-bold bitmap. Only the exceptions store a record.
+The bold face covers BOLD_SUBSET only. A codepoint is computed at decode
+time when smearing the regular glyph one pixel, in the size's default
+direction or the opposite one, reproduces its true bold bitmap; two
+bitmaps record which. Only the rest store a record.
 
 Usage:
     python gen_terminus.py                  # all sizes, cached download.
