@@ -483,7 +483,7 @@ void test_kitty_disambiguate_vectors(void)
     kitty("up", M_LCTRL, 0, "\x1b[1;5A");
 }
 
-/* Cases kitty's tests leave out, as its encoder writes them. */
+/* Cases kitty's tests leave out, from the spec's functional key table. */
 void test_kitty_disambiguate_rules(void)
 {
     kitty("a", M_LSHIFT, 0, "A");
