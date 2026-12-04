@@ -15,7 +15,7 @@
 /* Decoded UI keys — decoded once by the core, screens get the result. */
 typedef enum {
     K_NONE = 0, K_UP, K_DOWN, K_LEFT, K_RIGHT,
-    K_ENTER, K_ESC, K_F12, K_CHAR, K_BACKSPACE, K_TAB,
+    K_ENTER, K_ESC, K_MENU, K_CHAR, K_BACKSPACE, K_TAB,
     K_SCROLL_UP, K_SCROLL_DOWN,
     K_HOLD,                        /* long-press, from a key chord        */
 } ui_key_t;

@@ -13,26 +13,11 @@ CPMAddPackage(
 )
 
 set(INPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/input)
-set(VTERM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/vterm)
-set(IDFSIM    ${CMAKE_CURRENT_SOURCE_DIR}/../../idfsim)
 
-# hid_keymap.c pulls in input_hal.h for INPUT_EVENT_MAX_LEN, which needs the
-# esp_err.h shim; the translator itself is pure C.
-add_executable(test_hid_keymap
-    test_hid_keymap.c
-    ${INPUT_DIR}/hid_keymap.c
-    ${VTERM_DIR}/vtkeys.c
-)
-
-target_include_directories(test_hid_keymap PRIVATE
-    ${INPUT_DIR}
-    ${INPUT_DIR}/include
-    ${VTERM_DIR}/include
-    ${IDFSIM}
-    ${unity_SOURCE_DIR}/src
-)
-
-target_link_libraries(test_hid_keymap PRIVATE unity)
+# hid_report is pure C: no ESP-IDF, no idfsim.
+add_executable(test_hid_report test_hid_report.c ${INPUT_DIR}/hid_report.c)
+target_include_directories(test_hid_report PRIVATE ${INPUT_DIR} ${unity_SOURCE_DIR}/src)
+target_link_libraries(test_hid_report PRIVATE unity)
 
 enable_testing()
-add_test(NAME hid_keymap_tests COMMAND test_hid_keymap)
+add_test(NAME hid_report_tests COMMAND test_hid_report)

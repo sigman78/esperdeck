@@ -2,19 +2,21 @@
 emitted scan_band_8x16: instruction mix, register pressure, stack traffic."""
 import json, os, re, shlex, subprocess, sys, collections
 
-BIN = 'C:/Espressif/tools/xtensa-esp-elf/esp-14.2.0_20251107/xtensa-esp-elf/bin'
-GCC = os.path.join(BIN, 'xtensa-esp32s3-elf-gcc.exe')
-OBJDUMP = os.path.join(BIN, 'xtensa-esp32s3-elf-objdump.exe')
-REPO = 'D:/esp32/unbreezy/cyberdeck'
 SCRATCH = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(SCRATCH)
 FILES = ['components/display/render_scan.c',
          'components/display/render_scan.inc',
-         'components/display/render_internal.h']
+         'components/display/render_internal.h',
+         'components/display/render_simd.h']
 
+# The device build's compile command names the toolchain, so the script follows
+# whichever ESP-IDF configured build/.
 cc = json.load(open(os.path.join(REPO, 'build/compile_commands.json')))
 entry = next(e for e in cc
              if os.path.basename(e['file'].replace('\\', '/')) == 'render_scan.c')
 argv = shlex.split(entry['command'].replace('\\', '/'))
+GCC = argv[0]
+OBJDUMP = re.sub(r'gcc(\.exe)?$', r'objdump\1', GCC)
 
 
 def build(rev, tag):
@@ -24,7 +26,9 @@ def build(rev, tag):
         blob = subprocess.run(['git', '-C', REPO, 'show', '%s:%s' % (rev, f)],
                               capture_output=True)
         if blob.returncode:
-            sys.exit('git show failed for %s @ %s' % (f, rev))
+            if f == FILES[0]:
+                sys.exit('git show failed for %s @ %s' % (f, rev))
+            continue  # header added after this revision
         open(os.path.join(d, os.path.basename(f)), 'wb').write(blob.stdout)
 
     obj = os.path.join(d, 'render_scan.o').replace('\\', '/')

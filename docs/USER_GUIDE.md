@@ -230,7 +230,35 @@ work, in color, at your chosen font size.
   program may need restarting afterwards if its arrow keys misbehave.
 - **Scrollback:** **Shift+PageUp / Shift+PageDown**, or drag along the
   right edge of the screen. A position marker appears while you scroll;
-  any other key snaps back to live output.
+  any other key snaps back to live output. Shift+PageUp / Shift+PageDown
+  go to the remote until there is scrollback, and while a full-screen
+  program (vim, less, tmux) runs.
+- **F12 twice:** two presses within half a second send F12 to the remote
+  and open no menu. One press opens the menu after that half second.
+- **Deck shortcuts:** the deck keeps the chords below for itself. The
+  remote never sees them. **Super** is the Windows or Command key.
+
+  | Keys | Does |
+  |------|------|
+  | F12 | the menu |
+  | Shift+PageUp / Shift+PageDown | a page of scrollback |
+  | Super+Up / Super+Down | a line of scrollback |
+  | Super+End | back to live output |
+  | Super+S | the status page |
+  | Super+N | the notification history |
+  | Super+R | Reset terminal |
+  | Super+L | lock the deck (on HOME and other pages; in a session it says to disconnect first) |
+
+  To change them, edit the `[keys]` section of `settings.ini`. Each line
+  is an action and up to two chords split by a comma, such as
+  `menu=F12, Super+M`. An empty value turns the shortcut off. Actions:
+  `menu`, `page_up`, `page_down`, `line_up`, `line_down`, `live`,
+  `status`, `notes`, `reset`, `lock`, plus `disconnect` and `bar`
+  (progress bar on/off), which have no default keys. A line that does
+  not parse keeps its default.
+- **Keypad:** with Num Lock off the keypad moves the cursor (8 up, 2
+  down, and so on); with it on, it types digits. The deck starts each
+  keyboard link with Num Lock off.
 - **Disconnect:** menu → Disconnect (the screen does a CRT power-off
   collapse, then HOME). If the remote side ends the session, you land back
   on HOME too.
@@ -253,7 +281,7 @@ edge and slides back out when it leaves.
 
 - The card leaves after the popup time, when you tap it, or when
   **F12** opens the menu. No key takes it down: in a session every key
-  but F12 goes to the remote.
+  but the deck shortcuts goes to the remote.
 - A newer notification replaces the card, and "+N" on its first row
   counts the ones that came with it.
 - A card shows only over the live terminal. If a notification arrives

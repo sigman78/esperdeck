@@ -82,6 +82,8 @@ components/
   pstatus/           program status store (OSC, Operating System Command,
                      7501 and 9;4): records,
                      lifetimes, urgency; fed by vterm, no OS headers
+  keys/              a key event to terminal bytes (legacy xterm encoding),
+                     the US layout, shortcut chords; no OS headers
   ssh/               libssh2 client (connect, host-key check, PTY, read task)
   wifi/              profile-driven STA (client) + SoftAP (own hotspot) provisioning
   storage/           INI profiles, known-hosts, BLE registry, key blobs,
@@ -96,8 +98,8 @@ components/
   monocypher/        vendored Monocypher 4.0.2 — keystore crypto +
                      libssh2's ed25519 (one copy image-wide)
 idfsim/              host-compilable ESP-IDF stubs (esp_err, heap_caps, ...)
-tests/               host suites: tsm, font, input, keystore, storage_kv,
-                     vtkeys, theme, esp_hid (report-map parser), idfsim
+tests/               host suites: tsm, font, input, keys, keystore, storage_kv,
+                     theme, esp_hid (report-map parser), idfsim
                      (compat-layer contract), render_simd (scan/dispatch),
                      ssh_txbuf (SSH TX FIFO);
                      tests/sim is a Python check of the sim storage dir
@@ -361,11 +363,17 @@ diagram traces both pipes; the bullets below it restate each one in words.
   Program status (OSC 7501, OSC 9;4) takes the same callback into a
   `pstatus` store that `vterm` owns; a new session and "Reset terminal"
   both empty it ([`program-status.md`](program-status.md)).
-- **Keyboard → remote.** The BLE HID, touch, and UART backends translate
-  input into terminal byte sequences and post them to the `input_hal`
-  queue. `main_task` drains the queue into the shell. In `STATE_SESSION`
-  every key byte goes straight to `ssh_client_send()`. The exceptions are
-  the menu hotkey (F12) and touch long-press, which open the overlay menu.
+- **Keyboard → remote.** The BLE HID backend posts every key edge to the
+  `input_hal` queue as a HID usage, the modifier byte, the action (press,
+  repeat, release) and the lock state; it decides nothing about what a
+  key types. The UART posts raw bytes. `main_task` drains the queue into
+  the shell, where every key passes the shortcut table first
+  (`app_shortcut.c`): a bound chord runs a deck action and the remote
+  never sees that key. Releases and lone modifiers stop there too. On the
+  session screen the rest is encoded by `keys_encode()` against the
+  terminal's DECCKM and DECKPAM state and sent with `ssh_client_send()`.
+  Touch long-press opens the overlay menu. The rules and defaults are in
+  [`keyboard.md`](keyboard.md).
 
 ### SSH uplink and liveness — one TX buffer, one silence clock
 
@@ -549,6 +557,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
 | `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
 | `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |
+| `cyberdeck_app → keys` | the shortcut table matches chords; the session encodes key edges at the point of send | sound |
 | `ui → display`, `ui → font` | overlay cells + style table; cell size for touch pixel→cell mapping | sound |
 | `wifi → storage` | profile types + wifi.ini persistence | sound |
 | `input → storage` | the BLE bond registry (`storage_ble_*`) | sound |
@@ -557,7 +566,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `input → esp_hid` | the BLE HID host API | sound — vendored SDK component |
 | `display → esp_lcd`, `input → esp_lcd` | the SDK driver API: RGB panel, touch panel IO over I2C | sound — vendored SDK component |
 
-The sound edges, in one breath: `tsm`, `pstatus` and `board` depend on nothing;
+The sound edges, in one breath: `tsm`, `pstatus`, `keys` and `board` depend on nothing;
 `font → board` supplies only panel constants for cache bounds;
 `vterm → tsm/display` is the deliberate data-plane fusion — the render
 ISR reads the very cells `tsm` produces, byte-compatible by static

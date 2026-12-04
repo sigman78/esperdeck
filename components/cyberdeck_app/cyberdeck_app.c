@@ -24,7 +24,7 @@
 #include "display_fx.h"
 #include "keystore.h"       /* keystore_wipe for the cred scratch */
 #include "storage_cred.h"   /* the shared credential staging buffer */
-#include "vtkeys.h"         /* HIDKEY events -> ui_key_t */
+#include "keys.h"           /* HIDKEY events -> ui_key_t */
 #include "wifi_manager.h"
 
 static const char *TAG = "cyberdeck_app";
@@ -35,18 +35,25 @@ struct app_state app;
 static ui_key_t decode_key(const cyberdeck_input_t *ev, char *ch)
 {
     if (ev->type == CYBERDECK_INPUT_HIDKEY) {
-        const bool shift = vtkeys_mods_from_hid(ev->mods) & VTMOD_SHIFT;
-        switch (vtkeys_from_hid(ev->key)) {
-        case VTKEY_UP:    return K_UP;
-        case VTKEY_DOWN:  return K_DOWN;
-        case VTKEY_LEFT:  return K_LEFT;
-        case VTKEY_RIGHT: return K_RIGHT;
-        case VTKEY_F12:   return K_F12;
-        /* Shift+PageUp / Shift+PageDown — scrollback, kept by the deck. */
-        case VTKEY_PGUP:  return shift ? K_SCROLL_UP   : K_NONE;
-        case VTKEY_PGDN:  return shift ? K_SCROLL_DOWN : K_NONE;
-        default:          return K_NONE;
+        switch (keys_nav(ev->key, ev->locks)) {
+        case 0x52: return K_UP;
+        case 0x51: return K_DOWN;
+        case 0x50: return K_LEFT;
+        case 0x4F: return K_RIGHT;
+        case 0x4B: return K_SCROLL_UP;      /* PgUp */
+        case 0x4E: return K_SCROLL_DOWN;    /* PgDn */
+        case 0x28: case 0x58: return K_ENTER;
+        case 0x29: return K_ESC;
+        case 0x2A: return K_BACKSPACE;
+        case 0x2B: return K_TAB;
+        default:   break;
         }
+        if (keys_mods(ev->mods) & (KEYS_MOD_CTRL | KEYS_MOD_ALT | KEYS_MOD_SUPER))
+            return K_NONE;
+        const char c = keys_char(ev->key, ev->mods, ev->locks);
+        if (!c) return K_NONE;
+        if (ch) *ch = c;
+        return K_CHAR;
     }
 
     const uint8_t *b = ev->buf;
@@ -303,6 +310,7 @@ esp_err_t cyberdeck_app_init(const cyberdeck_app_config_t *cfg, uint64_t now_ms)
     session_guard_init(now_ms);   /* [saver] load + idle timer starts at boot */
     notify_init(now_ms);
     progress_init();
+    shortcut_load();
 
     esp_err_t err = ui_init();
     if (err != ESP_OK) return err;
@@ -389,6 +397,7 @@ void cyberdeck_app_tick(uint64_t now)
     session_guard_tick(now);     /* idle + walk-away lock, saver or not */
     notify_tick(now);            /* notifications from the remote */
     progress_tick(now);          /* program status: the top-edge bar */
+    shortcut_tick(now);          /* a lone F12 opens the menu */
     top_swipe_arm();
 
     for (int i = 0; i < cyberdeck_plugin_count; i++) {
@@ -448,10 +457,13 @@ void cyberdeck_app_handle_input(const cyberdeck_input_t *ev, uint64_t now)
     session_guard_activity(now);   /* every input feeds the idle timer */
     if (touch_dropped(ev, now)) return;
 
+    ui_key_t k = K_NONE;
+    if (shortcut_route(ev, now, &k)) return;
+
     char ch = 0;
     const bool key = ev->type == CYBERDECK_INPUT_KEY ||
                      ev->type == CYBERDECK_INPUT_HIDKEY;
-    ui_key_t k = key ? decode_key(ev, &ch) : K_NONE;
+    if (key && k == K_NONE) k = decode_key(ev, &ch);
     if (key) progress_key(now);
 
     nav_dispatch_input(ev, k, ch, now);

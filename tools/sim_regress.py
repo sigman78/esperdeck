@@ -405,6 +405,16 @@ SCENARIOS = {
         PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|expect-text:Deck locked"
         "|key:esc|wait:200|expect:unlock|type:1234|sleep:2500|wait:700"
         "|expect:home|quit",
+    # A keyboard types the code with HIDKEY events, not the old byte events.
+    # One run uses main-row digits and an erase, one the keypad with Num Lock.
+    "pad-unlock-keyboard":
+        PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|chord:1|chord:2"
+        "|chord:9|chord:Backspace|chord:3|chord:4|sleep:2500|wait:700"
+        "|expect:home|quit",
+    "pad-unlock-keypad":
+        PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|kbd:num"
+        "|chord:KP1|chord:KP2|chord:KP3|chord:KP4|sleep:2500|wait:700"
+        "|expect:home|quit",
     "pad-unlock-tap-drops":
         PAD_MAKE + "|key:up|key:enter|wait:400|expect:unlock|type:1234"
         "|sleep:2500|wait:100|expect:home|tap:130,64|wait:200|expect:home"
@@ -1097,6 +1107,58 @@ SCENARIOS = {
         "|key:enter|wait:300|expect-stack:session,menu,status"
         "|key:right|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:300|expect-stack:session|quit",
+    # Shift+Tab is CSI Z. Ctrl+/ is 0x1f, Ctrl+2 is NUL, Ctrl+[ is ESC,
+    # Ctrl+8 is DEL; Alt adds an ESC prefix. A release sends nothing.
+    "keys-legacy":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|chord:Shift+Tab|expect-sent:\\e[Z|chord:Ctrl+Slash|expect-sent:\\x1f"
+        "|chord:Ctrl+2|expect-sent:\\x00|chord:Ctrl+LBracket|expect-sent:\\e"
+        "|chord:Ctrl+8|expect-sent:\\x7f|chord:Alt+A|expect-sent:\\ea"
+        "|chord:Ctrl+Backspace|expect-sent:\\x08|chord:Shift+A|expect-sent:A"
+        "|quit",
+    # The keypad: num lock off navigates (5 is CSI E), on types digits.
+    # DECKPAM (ESC =) makes digits SS3 codes; DECKPNM (ESC >) undoes it.
+    "keys-keypad":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|chord:KP8|expect-sent:\\e[A|chord:KP5|expect-sent:\\e[E"
+        "|chord:KPEnter|expect-sent:\\r|chord:KPStar|expect-sent:*"
+        "|kbd:num|chord:KP8|expect-sent:8|feed:\\e=|chord:KP8|expect-sent:\\eOx"
+        "|chord:KPEnter|expect-sent:\\eOM|feed:\\e>|chord:KP8|expect-sent:8"
+        "|quit",
+    # A lone F12 opens the menu after 0.5 s. Two within 0.5 s send F12 to
+    # the remote and open nothing.
+    "keys-f12":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|chord:F12|wait:700|expect-stack:session,menu|expect-sent:"
+        "|key:esc|wait:300|expect-stack:session"
+        "|chord:F12|chord:F12|wait:700|expect-stack:session"
+        "|expect-sent:\\e[24~|quit",
+    # Super+S opens the status page from a session; the remote sees none
+    # of it. Shift+PgUp goes to the remote until scrollback exists.
+    "keys-shortcuts":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|chord:Super+S|wait:300|expect-stack:session,status|expect-sent:"
+        "|key:esc|wait:300|expect-stack:session"
+        "|chord:Shift+PgUp|expect-sent:\\e[5;2~"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
+        + "|chord:Shift+PgUp|expect-sent:|quit",
+    # The F12 wait ignores another key's late release: a second F12
+    # still sends F12 to the remote.
+    "keys-f12-release":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|down:A|down:F12|up:A|up:F12|chord:F12|wait:700|expect-stack:session|expect-sent:a\\e[24~|quit",
+    # A full-screen program owns Shift+PgUp, even with history behind it.
+    "keys-alt-page":
+        "key:esc|wait:400|expect:home|session:up|wait:300"
+        + "|feed:\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n" * 5
+        + "|feed:\\e[?1049h|expect-sent:|chord:Shift+PgUp"
+        "|expect-sent:\\e[5;2~|quit",
+    # [keys] rebinds the menu; F12 then goes to the remote.
+    "keys-rebind":
+        "key:esc|wait:400|expect:home|session:up|wait:300|expect-sent:"
+        "|chord:Super+M|wait:700|expect-stack:session,menu"
+        "|key:esc|wait:300|chord:F12|wait:700|expect-stack:session"
+        "|expect-sent:\\e[24~|quit",
 }
 
 # Per-scenario edits to the fixture's profiles.ini (old text, new text).
@@ -1190,6 +1252,7 @@ FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
 FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
 FIXTURE_FILES["saver-turns"] = {"settings.ini": "[saver]\non=fire, snow\n"}
+FIXTURE_FILES["keys-rebind"] = {"settings.ini": "[keys]\nmenu=Super+M\n"}
 
 # Lines a scenario must leave in a section of settings.ini.
 FIXTURE_WROTE = {

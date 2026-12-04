@@ -8,7 +8,8 @@
 #include "freertos/queue.h"
 #include "esp_log.h"
 
-#define INPUT_QUEUE_LEN  16
+/* A key is two events (press, release) and a chord adds its modifiers. */
+#define INPUT_QUEUE_LEN  32
 
 static const char *TAG = "input_hal";
 static QueueHandle_t s_queue = NULL;

@@ -1657,6 +1657,30 @@ void test_decset_list_cvvis_shows_cursor(void)
     tsm_free(t);
 }
 
+/* DECKPAM / DECKPNM, and both resets put the keypad back to numeric. */
+void test_keypad_mode(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    feed(t, "\x1b=");
+    TEST_ASSERT_TRUE(tsm_app_keypad(t));
+    feed(t, "\x1b>");
+    TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    feed(t, "\x1b=\x1b[!p");
+    TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    feed(t, "\x1b=\x1b" "c");
+    TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    feed(t, "\x1b=");
+    tsm_reset(t);
+    TEST_ASSERT_FALSE(tsm_app_keypad(t));
+    TEST_ASSERT_FALSE(tsm_alt_screen(t));
+    feed(t, "\x1b[?1049h");
+    TEST_ASSERT_TRUE(tsm_alt_screen(t));
+    feed(t, "\x1b[?1049l");
+    TEST_ASSERT_FALSE(tsm_alt_screen(t));
+    tsm_free(t);
+}
+
 void test_decrst_list_resets_every_mode(void)
 {
     tsm_t *t = tsm_new(80, 24, 0);
@@ -2795,6 +2819,7 @@ int main(void)
 
     /* mode lists */
     RUN_TEST(test_decset_list_cvvis_shows_cursor);
+    RUN_TEST(test_keypad_mode);
     RUN_TEST(test_decrst_list_resets_every_mode);
     RUN_TEST(test_decset_list_applies_in_order);
     RUN_TEST(test_decset_list_skips_empty_and_unknown_slots);

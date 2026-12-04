@@ -30,54 +30,45 @@
 #include "storage.h"
 #include "storage_sim.h"
 #include "vterm.h"
-#include "vtkeys.h"
+#include "keys.h"
 #include "wifi_manager.h"
 
 
 /* SDL modifier state → the HID modifier byte the input event carries.
- * Bit0 LCtrl, bit1 LShift, bit2 LAlt; bits 4-6 the right-hand copies. */
+ * Bit0 LCtrl, bit1 LShift, bit2 LAlt, bit3 LGUI; bits 4-7 the right. */
 static uint8_t sdl_to_hidmods(SDL_Keymod mod)
 {
     return (uint8_t)(((mod & KMOD_LCTRL)  ? 0x01u : 0u) |
                      ((mod & KMOD_LSHIFT) ? 0x02u : 0u) |
                      ((mod & KMOD_LALT)   ? 0x04u : 0u) |
+                     ((mod & KMOD_LGUI)   ? 0x08u : 0u) |
                      ((mod & KMOD_RCTRL)  ? 0x10u : 0u) |
                      ((mod & KMOD_RSHIFT) ? 0x20u : 0u) |
-                     ((mod & KMOD_RALT)   ? 0x40u : 0u));
+                     ((mod & KMOD_RALT)   ? 0x40u : 0u) |
+                     ((mod & KMOD_RGUI)   ? 0x80u : 0u));
 }
 
-/*
- * Translate an SDL keydown event to its bytes — the layout-free singles
- * and Ctrl-letter combos only. Returns NULL for printable characters
- * (SDL_TEXTINPUT handles those) and for special keys, which travel as
- * HID usages instead. SDL defines its scancodes FROM the USB HID usage
- * tables. The keydown's scancode IS the value the device's BLE backend
- * would post. The two backends share one currency by construction.
- */
-static const char *translate_key(SDL_Keycode sym, SDL_Keymod mod)
+static uint8_t sdl_to_locks(SDL_Keymod mod)
 {
-    if ((mod & KMOD_CTRL) && sym >= SDLK_a && sym <= SDLK_z) {
-        static char ctrl_buf[2];
-        ctrl_buf[0] = (char)(sym - SDLK_a + 1);
-        ctrl_buf[1] = '\0';
-        return ctrl_buf;
-    }
-
-    switch (sym) {
-    case SDLK_RETURN:    return "\r";
-    case SDLK_KP_ENTER:  return "\r";
-    case SDLK_BACKSPACE: return "\x7f";
-    case SDLK_TAB:       return "\t";
-    case SDLK_ESCAPE:    return "\x1b";
-    default:             return NULL;
-    }
+    return (uint8_t)(((mod & KMOD_CAPS) ? CYBERDECK_KBD_LOCK_CAPS : 0u) |
+                     ((mod & KMOD_NUM)  ? CYBERDECK_KBD_LOCK_NUM  : 0u));
 }
 
+/* One key edge. SDL takes its scancodes from the USB HID usage tables.
+ * So a scancode IS the usage that the BLE backend posts on the device. */
+static void send_key_edge(uint8_t usage, uint8_t mods, uint8_t locks,
+                          uint8_t act, uint64_t now)
+{
+    cyberdeck_input_t ev = { .type = CYBERDECK_INPUT_HIDKEY, .key = usage,
+                             .mods = mods, .act = act, .locks = locks };
+    cyberdeck_app_handle_input(&ev, now);
+}
+
+/* A whole key stroke, for the drive script. */
 static void send_hidkey(uint8_t usage, uint8_t mods, uint64_t now)
 {
-    cyberdeck_input_t ev = { .type = CYBERDECK_INPUT_HIDKEY,
-                             .key = usage, .mods = mods };
-    cyberdeck_app_handle_input(&ev, now);
+    send_key_edge(usage, mods, 0, CYBERDECK_KEY_PRESS, now);
+    send_key_edge(usage, mods, 0, CYBERDECK_KEY_RELEASE, now);
 }
 
 static void send_key_bytes(const char *seq, size_t len, uint64_t now)
@@ -255,7 +246,11 @@ static void touch_tick(uint64_t now)
  * scripted input for UI screenshot automation and regression runs
  * (framebuffer pixel coords; key names: enter, esc, tab, bs (backspace),
  * up/down/left/right, f12, sbup/sbdn for scrollback paging, or a single
- * character; type:TEXT sends TEXT one character at a time). wifi:up,
+ * character; type:TEXT sends TEXT one character at a time).
+ * chord:Shift+Tab presses and releases one key with modifiers, named as
+ * in [keys]; it takes no gap. down:KEY and up:KEY send one edge.
+ * expect-sent:TEXT checks the bytes the
+ * session sent since the last expect-sent (session:up only). wifi:up,
  * wifi:down and wifi:fail set the mocked link; wifi:rssi:N its signal.
  * With --fake-ble, kbd:up and kbd:down link the keyboard; kbd:caps and
  * kbd:num flip its locks. settle waits until the
@@ -418,6 +413,24 @@ static void drive_key(const char *name, uint64_t now)
     else if (!strcmp(name, "sbup"))  send_hidkey(SDL_SCANCODE_PAGEUP,   SHIFT, now);
     else if (!strcmp(name, "sbdn"))  send_hidkey(SDL_SCANCODE_PAGEDOWN, SHIFT, now);
     if (seq) send_key_bytes(seq, strlen(seq), now);
+}
+
+/* chord:Super+S presses and releases one key with its modifiers, under
+ * the fake keyboard's locks (kbd:caps, kbd:num). down: and up: send one
+ * edge each. */
+static void drive_chord(const char *name, bool down, bool up, uint64_t now)
+{
+    keys_chord_t c;
+    if (!keys_chord_parse(name, &c)) {
+        fprintf(stderr, "drive: bad chord '%s'\n", name);
+        exit(6);
+    }
+    const uint8_t mods = (uint8_t)(((c.mods & KEYS_MOD_CTRL)  ? 0x01u : 0u) |
+                                   ((c.mods & KEYS_MOD_SHIFT) ? 0x02u : 0u) |
+                                   ((c.mods & KEYS_MOD_ALT)   ? 0x04u : 0u) |
+                                   ((c.mods & KEYS_MOD_SUPER) ? 0x08u : 0u));
+    if (down) send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
+    if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
 }
 
 /* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
@@ -630,6 +643,27 @@ static void drive_tick(uint64_t now)
         send_touch(CYBERDECK_INPUT_RELEASE, (uint16_t)x, (uint16_t)y, now);
     } else if (!strncmp(step, "key:", 4)) {
         drive_key(step + 4, now);
+    } else if (!strncmp(step, "chord:", 6)) {
+        drive_chord(step + 6, true, true, now);
+        gap = 0;                   /* dispatch is synchronous: add a wait: */
+    } else if (!strncmp(step, "down:", 5)) {
+        drive_chord(step + 5, true, false, now);
+        gap = 0;
+    } else if (!strncmp(step, "up:", 3)) {
+        drive_chord(step + 3, false, true, now);
+        gap = 0;
+    } else if (!strncmp(step, "expect-sent:", 12)) {
+        char want[64], got[256];
+        const size_t wn = drive_unescape(step + 12, want);
+        const size_t gn = ssh_client_debug_sent(got, sizeof got);
+        if (gn != wn || memcmp(got, want, wn) != 0) {
+            fprintf(stderr, "drive: expected sent '%s' (%zu bytes), got %zu bytes:",
+                    step + 12, wn, gn);
+            for (size_t i = 0; i < gn; i++) fprintf(stderr, " %02x", (uint8_t)got[i]);
+            fprintf(stderr, "\n");
+            exit(3);
+        }
+        gap = 0;
     } else if (!strncmp(step, "type:", 5)) {
         for (const char *c = step + 5; *c; c++) send_key_bytes(c, 1, now);
     }
@@ -809,21 +843,22 @@ static int sim_main(int argc, char *argv[])
                     if (ev.key.keysym.sym == SDLK_F6) { display_fx_collapse(); break; }
                     if (ev.key.keysym.sym == SDLK_F7) { display_fx_static();   break; }
                 }
-                const char *seq = translate_key(ev.key.keysym.sym,
-                                                ev.key.keysym.mod);
-                if (seq) {
-                    send_key_bytes(seq, strlen(seq), now);
-                } else if (vtkeys_from_hid((uint8_t)ev.key.keysym.scancode)
-                           != VTKEY_NONE) {
-                    send_hidkey((uint8_t)ev.key.keysym.scancode,
-                                sdl_to_hidmods(ev.key.keysym.mod), now);
-                }
+                if (ev.key.keysym.scancode < 256)
+                    send_key_edge((uint8_t)ev.key.keysym.scancode,
+                                  sdl_to_hidmods(ev.key.keysym.mod),
+                                  sdl_to_locks(ev.key.keysym.mod),
+                                  ev.key.repeat ? CYBERDECK_KEY_REPEAT
+                                                : CYBERDECK_KEY_PRESS, now);
                 got_input = true;
                 break;
             }
 
-            case SDL_TEXTINPUT:
-                send_key_bytes(ev.text.text, strlen(ev.text.text), now);
+            case SDL_KEYUP:
+                if (ev.key.keysym.scancode < 256)
+                    send_key_edge((uint8_t)ev.key.keysym.scancode,
+                                  sdl_to_hidmods(ev.key.keysym.mod),
+                                  sdl_to_locks(ev.key.keysym.mod),
+                                  CYBERDECK_KEY_RELEASE, now);
                 got_input = true;
                 break;
 

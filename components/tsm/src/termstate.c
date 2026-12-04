@@ -462,6 +462,7 @@ static void do_soft_reset(tsm_t *t)
     t->mode.irm     = false;
     t->mode.decom   = false;
     t->mode.decckm  = false;
+    t->mode.deckpam = false;
     t->mode.decawm  = true;
     t->mode.dectcem = true;
     reset_cursor_slot(cursor_slot(t));
@@ -733,6 +734,8 @@ static void do_esc(tsm_t *t, uint8_t intermediate, uint8_t final)
         switch (final) {
         case '7': save_cursor(t, cursor_slot(t));    break; /* DECSC */
         case '8': restore_cursor(t, cursor_slot(t)); break; /* DECRC */
+        case '=': t->mode.deckpam = true;  break;           /* DECKPAM */
+        case '>': t->mode.deckpam = false; break;           /* DECKPNM */
         case 'D': /* IND — index (like LF) */
             if (t->cy == t->scroll_bot) scroll_up(t, 1);
             else if (t->cy + 1 < t->rows) t->cy++;
@@ -1185,6 +1188,8 @@ void tsm_reset(tsm_t *t)
 }
 
 bool tsm_app_cursor_keys(const tsm_t *t) { return t->mode.decckm; }
+bool tsm_app_keypad(const tsm_t *t) { return t->mode.deckpam; }
+bool tsm_alt_screen(const tsm_t *t) { return t->mode.decalt; }
 
 bool tsm_sync_update(const tsm_t *t) { return t->mode.sync_update; }
 

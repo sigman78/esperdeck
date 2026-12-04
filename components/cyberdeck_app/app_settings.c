@@ -18,6 +18,7 @@ const char app_fx_section[]         = "fx";
 const char app_saver_section[]      = "saver";
 const char app_touch_section[]      = "touch";
 const char app_status_section[]     = "status";
+const char app_keys_section[]       = "keys";
 const char app_wifi_section[]       = "wifi";
 
 const storage_kv_field_t app_fx_fields[] = {

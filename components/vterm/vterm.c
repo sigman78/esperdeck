@@ -560,6 +560,18 @@ bool vterm_app_cursor_keys(void)
     return tsm_app_cursor_keys(s_tsm);
 }
 
+bool vterm_app_keypad(void)
+{
+    if (!s_initialized) return false;
+    return tsm_app_keypad(s_tsm);
+}
+
+bool vterm_alt_screen(void)
+{
+    if (!s_initialized) return false;
+    return tsm_alt_screen(s_tsm);
+}
+
 void vterm_bench_report(void)
 {
 #ifdef CONFIG_VTERM_BENCH
