@@ -207,31 +207,15 @@ still hides the cursor, as it hides the text
 
 ### Glyph tables & the row cache — compressed tables, decode once per row
 
-The Terminus glyph tables are **compressed** ("format v1"): per-glyph row
-cropping, record dedup, PackBits row-RLE, and — for the 16-bit-row sizes —
-a shared 255-entry row palette. Bold is synthesized by smearing the
-regular glyph one pixel; only the ~60–150 real exceptions are stored. The
-result is 17.2 / 19.2 / 20.8 KB per size, against 30.8 / 76.0 / 91.1 KB
-flat. The boot copy of the selected size is what lives in internal DRAM.
-
-The tables are **committed generated sources**
-(`components/font/terminusWxH.c`), emitted by `tools/gen_terminus.py`. The
-tool downloads the pinned upstream Terminus BDF release (cached under
-`tools/.cache/`) and merges the 15 original, size-specific TUI drawings
-from `components/font/tui_symbols.json` before encoding. It verifies that
-every codepoint decodes pixel-exact against its source cells, and writes
-each file with size stats in its header. The format and runtime decoder
-are unchanged; see [font sources](../components/font/README.md).
-
-**Decision:** an earlier pipeline committed binary blobs and expanded them
-to `.c` at build time. That src→bin→src round trip added a build step, a
-container format, and a second tool for no benefit. Regeneration is rare —
-a font-version bump or a subset change — so the repo now commits what the
-compiler eats.
-
-Regenerate with `python tools/gen_terminus.py`. The `tests/font` suite
-(golden CRCs per codepoint, captured from the original uncompressed
-tables) proves any regeneration is still pixel-exact.
+The Terminus glyph tables are **compressed** ("format v1"). Rows are
+cropped, identical glyphs are stored once, rows are run-length coded, and
+10×20 and 12×24 add a shared row palette. Bold is mostly computed by
+smearing the regular glyph one pixel; only 150 / 67 / 56 exceptions are
+stored. The result is 17,407 / 19,472 / 21,126 B per size, against
+31,120 / 76,776 / 91,984 B flat. At boot the selected size is copied into
+internal DRAM. The tables are generated `.c` files, committed. The
+format, the generator, the tests and a worked example are in
+[font-format.md](font-format.md).
 
 The records are variable-length, so the ISR cannot point at a glyph — it
 must **decode**. `font_decode_glyph()` expands a record into plain rows.
