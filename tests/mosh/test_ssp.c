@@ -452,6 +452,42 @@ static void resize_case(int w, int h, mosh_ssp_state_t want)
     mosh_ocb_free(&W.ocb);
 }
 
+static int bells;
+static void count_bells(void *user) { (void)user; bells++; }
+
+static void send_bytes(uint64_t from, uint64_t to, const char *bytes)
+{
+    uint8_t diff[64];
+    const size_t dl = mosh_pb_user_keys(diff, sizeof(diff), (const uint8_t *)bytes,
+                                        strlen(bytes));
+    server_send_inst(from, to, diff, dl);
+    W.now += 10;
+    W.delay = 0;
+}
+
+/* A diff from an older base repeats a bell the deck already rang; a new
+ * bell on such a diff still rings. */
+static void test_bell_once(void)
+{
+    uint8_t key[16] = { 9 };
+    world_init(7, key);
+    const mosh_ssp_cfg_t cfg = cfg_of(COLS, ROWS, 4);
+    mosh_ssp_t *c = mosh_ssp_new(&cfg, key, 0);
+    mosh_ssp_set_host_cbs(c, count_bells, NULL, NULL);
+    bells = 0;
+    send_bytes(0, 1, "\a");          deliver(c);
+    TEST_ASSERT_EQUAL_INT(1, bells);
+    send_bytes(0, 2, "x\a");         deliver(c);   /* state 1's bell again */
+    TEST_ASSERT_EQUAL_INT(1, bells);
+    send_bytes(1, 3, "\a");          deliver(c);   /* a new one */
+    TEST_ASSERT_EQUAL_INT(2, bells);
+    send_bytes(0, 4, "y\a");         deliver(c);   /* count 1 after 2: mosh rings */
+    TEST_ASSERT_EQUAL_INT(3, bells);
+    TEST_ASSERT_EQUAL_UINT64(4, mosh_ssp_screen_num(c));
+    mosh_ssp_free(c);
+    mosh_ocb_free(&W.ocb);
+}
+
 static void test_resize(void)
 {
     resize_case(COLS, ROWS, MOSH_SSP_RUNNING);
@@ -606,6 +642,7 @@ int main(void)
     RUN_TEST(test_real_session_receive);
     RUN_TEST(test_inflate_cap_fails);
     RUN_TEST(test_resize);
+    RUN_TEST(test_bell_once);
     RUN_TEST(test_key_cap);
     RUN_TEST(test_client_shutdown_gives_up);
     RUN_TEST(test_client_shutdown);

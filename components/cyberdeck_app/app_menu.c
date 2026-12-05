@@ -10,7 +10,7 @@
 #include "app_settings.h"
 #include "app_widgets.h"
 #include "font.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 #include "vterm.h"
 #include "wifi_manager.h"
 
@@ -620,7 +620,7 @@ void menu_open_status(uint64_t now)
 static void menu_tick(uint64_t now)
 {
     /* Only the in-session menu has a session to monitor. */
-    if (s_menu.root == MS_MAIN && !ssh_client_is_connected()) {
+    if (s_menu.root == MS_MAIN && !ssh_session_is_connected()) {
         session_dropped(now);
         return;
     }

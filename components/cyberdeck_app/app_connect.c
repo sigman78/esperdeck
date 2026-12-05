@@ -15,7 +15,6 @@
 #include "font.h"        /* font_height() — drag pixels to terminal rows */
 #include "keystore.h"
 #include "session_guard.h"
-#include "ssh_client.h"
 #include "ssh_session.h"
 #include "ui_pure.h"     /* line wrap, UTF-8 put */
 #include "vterm.h"
@@ -39,6 +38,17 @@ uint64_t conn_session_start(void)         { return s_session_start; }
 void conn_creds_wipe(void)
 {
     ssh_session_creds_wipe();
+}
+
+/* Each Wi-Fi rejoin gives a mosh session a fresh socket. The old one
+ * may sit on a dead route. */
+void conn_tick(uint64_t now)
+{
+    static bool s_joined;
+    const bool joined = wifi_manager_get_state() == WIFI_MGR_CONNECTED;
+    if (joined && !s_joined) ssh_session_net_changed();
+    s_joined = joined;
+    ssh_session_service(now);
 }
 
 /* The controller policy is app config plus the display grid. */
@@ -326,7 +336,7 @@ void connect_arm_pinned(const char *fp, uint64_t now)
 void session_dropped(uint64_t now)
 {
     uint32_t dur = (uint32_t)((now - s_session_start) / 1000);
-    const char *why = ssh_client_last_error();
+    const char *why = ssh_session_last_error();
     display_bell();
     if (why[0]) display_fx_static();   /* transport error: signal-loss snow */
     if (why[0])
@@ -419,7 +429,7 @@ static void conn_failed(const char *reason, uint64_t now)
 static bool handle_session_event(ssh_session_event_t ev, uint64_t now)
 {
     char why[128];
-    const char *err = ssh_client_last_error();
+    const char *err = ssh_session_last_error();
 
     switch (ev) {
     case SSH_SESSION_EV_CONNECTED:
@@ -496,15 +506,24 @@ static void session_tick(uint64_t now)
         nav_replace(SCR_CONNECTING, 0, now);
         return;
     case SSH_SESSION_EV_DROPPED:
-        if (ssh_client_session_eof()) {
+        if (ssh_session_eof()) {
             /* Remote closed the channel cleanly (exit/logout): a
              * deliberate end, not a drop — release the transport now. */
-            ssh_client_disconnect();
+            ssh_session_end(now);
         }
         session_dropped(now);
         return;
     default:
         break;
+    }
+
+    /* mosh never drops a silent link: it says so and keeps trying. */
+    const uint32_t silent = ssh_session_silent_ms();
+    static uint32_t s_silent_shown;
+    if (silent / 1000 != s_silent_shown) {
+        s_silent_shown = silent / 1000;
+        if (silent) toast(now, "no reply for %u s - still trying",
+                          (unsigned)(silent / 1000));
     }
 
 #ifdef CONFIG_DISPLAY_ISR_BENCH
@@ -647,7 +666,7 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     /* Any other key snaps to live, and is still sent. */
     vterm_scroll_reset();
 
-    ssh_client_send(ev->buf, ev->len);
+    ssh_session_send(ev->buf, ev->len);
 }
 
 /* The point of send: the one place a key becomes wire bytes, encoded
@@ -661,7 +680,7 @@ static void send_key_event(const keys_event_t *ke)
     vterm_key_report(&mode.kitty, &mode.mok);
     uint8_t seq[KEYS_MAX_LEN];
     const size_t n = keys_encode(ke, &mode, seq, sizeof seq);
-    if (n) ssh_client_send(seq, n);
+    if (n) ssh_session_send(seq, n);
 }
 
 void session_send_key(const cyberdeck_input_t *ev)
@@ -680,7 +699,7 @@ void session_send_key(const cyberdeck_input_t *ev)
 void cyberdeck_app_debug_session(bool up, uint64_t now)
 {
     if (!up) {
-        ssh_client_debug_fake(false);
+        ssh_session_debug_fake_down();
         return;
     }
     ssh_session_policy_t pol = conn_policy();

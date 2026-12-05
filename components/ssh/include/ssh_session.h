@@ -67,6 +67,33 @@ void ssh_session_cancel(uint64_t now);
 /* Advance the state machine; call once per screen tick. */
 ssh_session_event_t ssh_session_poll(uint64_t now);
 
+/* The live session, whatever carries it: the app calls these, never a
+ * transport directly. */
+
+/* Send key bytes. Returns the bytes taken, or -1 with no live session. */
+int  ssh_session_send(const uint8_t *data, size_t len);
+bool ssh_session_is_connected(void);
+/* Ask the remote to repaint after a local terminal reset. 0 when asked,
+ * -1 with no live session. */
+int  ssh_session_request_redraw(void);
+/* End the live session at the user's request. */
+void ssh_session_end(uint64_t now);
+/* Housekeeping on every app tick, on any screen: frees an ended mosh
+ * session once its shutdown is over. */
+void ssh_session_service(uint64_t now);
+/* The deck joined a network again: a mosh session takes a new socket. */
+void ssh_session_net_changed(void);
+/* How long a live mosh session has heard nothing, in ms; 0 while the
+ * server answers, and always 0 over SSH. */
+uint32_t ssh_session_silent_ms(void);
+/* True when the last session ended because the remote side closed it
+ * (the remote shell exited), not on an error. */
+bool ssh_session_eof(void);
+/* Why the last try or session failed; "" when it did not. */
+const char *ssh_session_last_error(void);
+/* The host-key fingerprint the last connect saw (64 hex characters). */
+const char *ssh_session_fingerprint(void);
+
 ssh_session_state_t   ssh_session_state(void);
 const conn_profile_t *ssh_session_profile(void);   /* the snapshot     */
 uint64_t ssh_session_retry_at(void);               /* countdown target */
@@ -78,6 +105,8 @@ int      ssh_session_attempt(void);                /* 0 = user-started */
  * The terminal starts fresh, as on a real connect. */
 void ssh_session_debug_fake_up(const conn_profile_t *profile,
                                const ssh_session_policy_t *policy);
+/* Simulator test hook: the fake session drops. */
+void ssh_session_debug_fake_down(void);
 #endif
 
 /* Wipe the snapshot's secret (the app_creds_wipe companion). */

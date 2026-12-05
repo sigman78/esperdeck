@@ -13,7 +13,7 @@
 #include "font.h"
 #include "island.h"
 #include "keystore.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 #include "vterm.h"         /* vterm_reset(): in-session terminal reset */
 #include "wifi_manager.h"
 
@@ -34,7 +34,7 @@
 
 void menu_act_disconnect(uint64_t now)
 {
-    ssh_client_disconnect();
+    ssh_session_end(now);
     enter_home_after_collapse(now);   /* deliberate CRT power-off */
 }
 
@@ -45,7 +45,7 @@ void menu_act_disconnect(uint64_t now)
 void menu_act_reset_terminal(uint64_t now)
 {
     vterm_reset();
-    int rc = ssh_client_request_redraw();
+    int rc = ssh_session_request_redraw();
     menu_back(now);
     toast(now, rc == 0 ? "terminal reset - remote asked to redraw"
                        : "terminal reset - remote NOT nudged");

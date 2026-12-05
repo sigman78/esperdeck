@@ -206,6 +206,9 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max)
             copy_str(p->password, sizeof(p->password), val);
         } else if (strcmp(key, "key_id") == 0) {
             copy_str(p->key_id, sizeof(p->key_id), val);
+        } else if (strcmp(key, "transport") == 0) {
+            p->transport = strcmp(val, "mosh") == 0 ? STORAGE_TRANSPORT_MOSH
+                                                    : STORAGE_TRANSPORT_SSH;
         }
         /* Unknown keys silently ignored for forward compatibility */
     }
@@ -233,6 +236,41 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max)
     return ESP_OK;
 }
 
+static const char *const OWNED_KEYS[] = {
+    "host", "port", "user", "auth", "key_id", "password", "transport",
+};
+
+/* Copy the keys of section @p name in @p old that the struct does not
+ * hold. A rename leaves them behind under the old name. */
+static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
+{
+    if (!old) return;
+    rewind(old);
+    char line[256], section[32], key[32], val[224];
+    bool in = false;
+    while (fgets(line, sizeof(line), old)) {
+        const bool whole = strchr(line, '\n') || feof(old);
+        rtrim(line);
+        if (line[0] == '#' || line[0] == ';') {
+            /* a comment: the load skips it, so the save drops it */
+        } else if (parse_section(line, section, sizeof(section))) {
+            in = strcmp(section, name) == 0;
+        } else if (in && whole &&
+                   parse_kv(line, key, sizeof(key), val, sizeof(val))) {
+            bool owned = false;
+            for (size_t k = 0; k < sizeof(OWNED_KEYS) / sizeof(OWNED_KEYS[0]); k++)
+                if (strcmp(key, OWNED_KEYS[k]) == 0) owned = true;
+            if (!owned) fprintf(out, "%s=%s\n", key, val);
+        }
+        if (!whole) {                   /* drop the rest of an overlong line */
+            int c;
+            while ((c = fgetc(old)) != EOF && c != '\n') {}
+        }
+    }
+    keystore_wipe(line, sizeof(line));
+    keystore_wipe(val, sizeof(val));
+}
+
 /* A row with its bit in @p bundled gets the @bundle marker instead of its
  * password. The diverting save writes straight from the caller's array,
  * with no staging copy. */
@@ -247,6 +285,7 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
     storage_atomic_file_t af;
     FILE *f = storage_atomic_open(&af, path);
     if (!f) return ESP_FAIL;
+    FILE *old = fopen(path, "r");
 
     for (int i = 0; i < count; i++) {
         const conn_profile_t *p = &profiles[i];
@@ -267,8 +306,12 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
         } else {
             fprintf(f, "password=%s\n", pw);
         }
+        if (p->transport == STORAGE_TRANSPORT_MOSH)
+            fprintf(f, "transport=mosh\n");
+        copy_foreign_keys(old, p->name, f);
         fprintf(f, "\n");
     }
+    if (old) fclose(old);
 
     if (storage_atomic_close(&af) != ESP_OK) return ESP_FAIL;
     ESP_LOGI(TAG, "Saved %d profile(s) to '%s'", count, path);

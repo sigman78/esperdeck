@@ -24,7 +24,7 @@ typedef struct {
     tsm_bell_fn_t      on_bell;     /* mosh task, may be NULL          */
     tsm_msg_fn_t       on_msg;      /* mosh task, may be NULL          */
     void              *user;
-    uint32_t           stack;       /* task stack bytes                */
+    uint32_t           stack;       /* task stack bytes, PSRAM first   */
     unsigned           prio;
     int                core;
 } mosh_net_cfg_t;
@@ -49,6 +49,9 @@ size_t mosh_net_keys(mosh_net_t *n, const uint8_t *keys, size_t len);
 
 /* Start a clean shutdown; the task ends once the server acks it. */
 void mosh_net_shutdown(mosh_net_t *n);
+
+/* Hand the newest screen to on_screen again, as after a local reset. */
+void mosh_net_republish(mosh_net_t *n);
 
 /* Take a fresh local socket now, as after a Wi-Fi reconnect. */
 void mosh_net_reopen(mosh_net_t *n);

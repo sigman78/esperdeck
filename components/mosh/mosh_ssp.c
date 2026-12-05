@@ -38,6 +38,7 @@ typedef struct {
     uint64_t num;
     bool     used;
     bool     acked;             /* named as ack_num in a packet we sent */
+    uint32_t bells;             /* bells rung on the way to this state  */
     uint8_t *snap;
 } slot_t;
 
@@ -69,6 +70,10 @@ struct mosh_ssp {
     void            *tinfl;
     tsm_t           *work;
     uint64_t         work_num;
+    uint32_t         work_bells;         /* slot_t.bells of work_num */
+    bool             fed_bell;           /* the diff now applied rang */
+    tsm_bell_fn_t    bell_fn;
+    void            *bell_user;
     size_t           snap_size;
     slot_t          *slots;
     int              newest;             /* slot index */
@@ -495,7 +500,9 @@ static void apply(mosh_ssp_t *s, const mosh_pb_inst_t *in, uint64_t now)
     if (base >= 0) {
         tsm_load(s->work, s->slots[base].snap);
         s->work_num = in->old_num;
+        s->work_bells = s->slots[base].bells;
     }
+    s->fed_bell = false;
 
     mosh_pb_reader_t r;
     mosh_pb_op_t op;
@@ -516,9 +523,17 @@ static void apply(mosh_ssp_t *s, const mosh_pb_inst_t *in, uint64_t now)
         return;
     }
 
+    /* The server sends one BEL when the bell count differs between base
+     * and new state. A diff from an older base repeats an old bell. Ring
+     * only when the count differs from the newest state's, as mosh does. */
+    if (s->fed_bell) s->work_bells++;
+    if (s->work_bells != s->slots[s->newest].bells && s->bell_fn)
+        s->bell_fn(s->bell_user);
+
     const int slot = slot_take(s);
     tsm_save(s->work, s->slots[slot].snap);
     s->slots[slot] = (slot_t){ .num = in->new_num, .used = true, .acked = false,
+                               .bells = s->work_bells,
                                .snap = s->slots[slot].snap };
     s->work_num = in->new_num;
     s->newest = slot;
@@ -694,10 +709,17 @@ void mosh_ssp_set_sender(mosh_ssp_t *s, mosh_ssp_send_fn fn, void *user)
     s->send_user = user;
 }
 
+static void count_bell(void *user)
+{
+    ((mosh_ssp_t *)user)->fed_bell = true;
+}
+
 void mosh_ssp_set_host_cbs(mosh_ssp_t *s, tsm_bell_fn_t bell, tsm_msg_fn_t msg,
                            void *user)
 {
-    tsm_set_bell_cb(s->work, bell, user);
+    s->bell_fn = bell;
+    s->bell_user = user;
+    tsm_set_bell_cb(s->work, count_bell, s);
     tsm_set_msg_cb(s->work, msg, user);
 }
 

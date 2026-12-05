@@ -426,6 +426,36 @@ So:
   so `mosh` must keep power saving off for its own session, or every
   key echo waits for the access point's beacon.
 
+**Built (stage 3).** The app calls only `ssh_session_*`: send,
+is-connected, request-redraw, end, eof, last-error and fingerprint.
+No app file includes `ssh_client.h` now. There is no resize: the size
+is fixed. `ssh_session.c` holds both paths:
+
+- `ssh_client` gained an exec mode (`exec_cmd` in `ssh_config_t`). It
+  runs one command on a channel with a PTY at the grid size and hands
+  each output line to a callback. It stops at EOF, or 3 s after the
+  callback reports success, so `mosh-server` can detach. Then it closes
+  SSH. The peer address comes from the connected `addrinfo`, which is
+  what `getpeername` would return.
+- `mosh_start` builds the command line and scans the lines. A line
+  that starts with `MOSH CONNECT ` never reaches the error page's tail:
+  it may hold the key. The scan state is wiped after use.
+- The session reports CONNECTED only once the first server state
+  arrives. So the 5 s firewall failure lands on the connect page, not
+  in the terminal. Cancel works in that window too.
+- Start-up errors are final: no retry, even with auto-reconnect on. A
+  mosh session never gives "dropped, retrying".
+- A user end sends the shutdown and parks the session. `ssh_session_service()`,
+  on every app tick, frees it when its task is over. A new connect
+  stops a session still draining.
+- Reset republishes the newest snapshot (`mosh_net_republish()`).
+- `ssh_client_radio_hold()` keeps power saving off while a mosh
+  session is up.
+- The `mosh` task's stack is in PSRAM, like `ssh_read`'s. It parks
+  when done, and `mosh_net_free()` deletes it from outside: a static
+  task that deletes itself leaves its task control block (TCB) to the
+  idle task.
+
 ### Start-up errors
 
 Each needs its own message:
@@ -508,6 +538,30 @@ the session snapshot and the editor draft). A 64-byte command, a
 32-byte locale and a few numbers come to about 110 bytes per profile,
 over 2 KB of scarce internal RAM in all. Store the mosh keys in a
 separate PSRAM table, or load them only for the active profile.
+
+**Built (stage 3).** Only `transport` joins `conn_profile_t`, in a
+padding byte. The other keys stay in the profile's own
+`profiles.ini` section, and the connect reads them with
+`storage_kv_load()`. So only the active profile's copy is ever in RAM.
+`profiles_write()` copies the keys it does not own from the old file,
+so a save from the editor keeps them; it drops comment lines, as
+before. A rename leaves them behind: the copy matches by name. The
+`transport` key moves with the profile, so a renamed mosh host falls
+back to the default command and locale. The editor has a **Via** switch (ssh,
+mosh); the rest are hand-edited for now.
+
+| Key | Default |
+|---|---|
+| `transport` | `ssh`; written only as `transport=mosh` |
+| `mosh_command` | `mosh-server` |
+| `mosh_locale` | `LANG=en_US.UTF-8` |
+| `mosh_port_lo`, `mosh_port_hi` | 0: the server's own range |
+| `mosh_orphan_s` | 86400; 0 = never |
+| `mosh_truecolor` | 0 |
+
+The local echo key comes with stage 6. The start-up command refuses a
+command or locale with a quote or a control character; it quotes the
+locale for the shell.
 
 ### Keys
 
@@ -749,6 +803,21 @@ Each stage is one pull request and leaves the deck usable.
    in `ssh_session` and `app_connect`, the profile keys, application
    cursor mode, Reset and request-redraw under mosh. End to end in the
    sim.
+   Done: everything above (see "Built (stage 3)" under "A transport
+   interface" and "Profiles"), plus title and bell forwarding, the
+   Wi-Fi rejoin reopen, and the editor's **Via** switch. The silent
+   state shows as a toast for now; the NET chip stays with stage 5.
+   `tests/mosh/e2e.py` drives the headless sim through a real sshd
+   and mosh-server 1.3.2: a session with a login shell, typing, Reset,
+   a remote `exit`, a user end, a cancel during start-up, a 300-line
+   login script, and each start-up error. It also checks the Up key in
+   application cursor mode, a title, a Wi-Fi rejoin (new socket) and a
+   frozen server (the toast, then recovery). No `mosh-server` stays
+   behind. The device build passes but nothing ran on the deck.
+   A bell rings once per server state: a diff rebuilt from an older
+   base carries the bell again, so `mosh_ssp` counts bells per state
+   and rings when the count differs from the newest state's. This is
+   the mosh client's rule.
 4. **On the deck.** lwIP socket, task, Wi-Fi power saving, memory
    measured, receive-queue drops measured. Tests: Wi-Fi off and on, an
    IP change, a long outage, typing during an outage, and the
@@ -756,6 +825,12 @@ Each stage is one pull request and leaves the deck usable.
 5. **Status.** The silent state, last-heard time on the NET chip, and
    the end-of-session toasts.
 6. **Local echo prediction**, behind its per-profile switch.
+7. **Fuzzing** (later, user request 2026-12-04). libFuzzer targets with
+   AddressSanitizer, as `tests/tsm/fuzz` has, for every parser that
+   takes bytes from the network or the server: the datagram open and
+   fragment assembler, inflate, the protobuf instruction and diff
+   readers, the start-up output parser, and `mosh_ssp_recv` as a whole
+   with a fixed key. The seed corpus comes from the recorded sessions.
 
 ## Decisions
 

@@ -199,6 +199,8 @@ const conn_profile_t *conn_active(void);
 uint64_t conn_session_start(void);
 /** Wipe the snapshot's secret (app_creds_wipe companion). */
 void conn_creds_wipe(void);
+/** Session housekeeping on every tick, whatever screen is up. */
+void conn_tick(uint64_t now);
 /** Arm a connect to profile @p idx (snapshots it into the conn state). */
 void start_connect(int idx, uint64_t not_before, uint64_t now);
 /** Re-arm a connect to the ACTIVE snapshot (unlock-screen resume). */

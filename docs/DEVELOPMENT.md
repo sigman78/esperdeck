@@ -158,9 +158,13 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   rebuild the fixtures. `test_ssp`: the SSP (State Synchronization
   Protocol) client. It replays the recorded session, then runs a fake
   server over a lossy, reordering, duplicating link. The screen must
-  match the host's, and every key must arrive. On Windows the suite
-  also builds two tools for a real server: `mosh_live` and `conf_cmp`
-  (see "mosh against a real server" below)
+  match the host's, and every key must arrive. A bell rings once per
+  state, even when a later diff repeats it. `test_start`: the
+  start-up command line and the scan of its output (`MOSH CONNECT`, a
+  missing server, the locale error, a malformed line, a noisy login
+  script). On Windows the suite also builds two tools for a real
+  server: `mosh_live` and `conf_cmp` (see "mosh against a real server"
+  below)
 - **`ui`** — the UI kit's layout and interaction logic at every grid
   (rect cuts, grids, fit-one-screen capacity, hit test, focus walk, tap
   and press)
@@ -213,6 +217,14 @@ Windows build can reach over UDP.
   mosh-server. `scroll.sh` and `lscolor.sh` are two more CMDs. `pane.sh`
   prints the pane. `conf_cmp SNAP PANE COLS ROWS` compares it cell by
   cell with the screen `mosh_live --snap` saved.
+- `sshd.sh CLIENT_KEY_OUT` starts an unprivileged sshd on port 2222
+  with key sign-in, and fake start-up commands for the error cases. It
+  writes the client key and prints the host key fingerprint.
+  `tests/mosh/e2e.py IP CLIENT_KEY HOST_FP [--remote PREFIX]` then runs
+  the whole path in the headless sim: sign-in, the start-up command,
+  UDP, Reset, both ways to end, a cancel, and each start-up error.
+  With `--remote`, a command prefix that runs a shell on the server
+  side, it also checks that no `mosh-server` is left behind.
 
 ## Comment lint — `unwaffle` gates new comments
 
@@ -270,6 +282,7 @@ cmake --build build-sim
   `feed:TEXT` hands TEXT to the terminal as if the remote had sent it
   (`\e` is ESC, `\a` is BEL, `\xHH` is one byte); `expect-title:TEXT`
   checks the window title the remote set, and no TEXT means none.
+  `expect-term:TEXT` checks that a terminal row holds TEXT.
   `expect-notes:K,U,M` checks the notification history: entries kept,
   entries unread, and notifications missed in a burst.
   `expect-status:S,P,M` checks the most urgent program status record:

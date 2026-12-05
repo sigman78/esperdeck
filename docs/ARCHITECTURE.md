@@ -84,12 +84,15 @@ components/
                      lifetimes, urgency; fed by vterm, no OS headers
   keys/              a key event to terminal bytes (legacy xterm encoding),
                      the US layout, shortcut chords; no OS headers
-  ssh/               libssh2 client (connect, host-key check, PTY, read task)
+  ssh/               libssh2 client (connect, host-key check, PTY, read task,
+                     exec of one command); ssh_session = the session the app
+                     sees, over SSH or mosh
   mosh/              mosh client: AES-OCB (Offset Codebook mode) on the
                      PSA (Platform Security Architecture) crypto API, zlib,
                      protobuf, datagrams and fragments, SSP (State
-                     Synchronization Protocol) states, the UDP task
-                     (docs/mosh.md); the sim's --mosh path only so far
+                     Synchronization Protocol) states, the UDP task,
+                     the start-up command and its MOSH CONNECT scan
+                     (docs/mosh.md)
   wifi/              profile-driven STA (client) + SoftAP (own hotspot) provisioning
   storage/           INI profiles, known-hosts, BLE registry, key blobs,
                      PIN-unlocked keystore (see storage_auth.md)
@@ -106,7 +109,8 @@ idfsim/              host-compilable ESP-IDF stubs (esp_err, heap_caps, ...)
 tests/               host suites: tsm, font, input, keys, keystore, storage_kv,
                      theme, esp_hid (report-map parser), idfsim
                      (compat-layer contract), render_simd (scan/dispatch),
-                     ssh_txbuf (SSH TX FIFO), mosh (transport codecs);
+                     ssh_txbuf (SSH TX FIFO), mosh (transport codecs, SSP,
+                     start-up scan; e2e.py drives the sim through SSH);
                      tests/sim is a Python check of the sim storage dir
 cmake/               cyberdeck_component_register() — IDF/sim dual registration
 docs/                this and the other guides — see the doc index in README
@@ -326,7 +330,7 @@ diagram traces both pipes; the bullets below it restate each one in words.
                                               (core 1)     + _handle_input
                                                              │
                                         in SESSION: key bytes ▼
-                                                       ssh_client_send ──► remote
+                                                     ssh_session_send ──► remote
 ```
 
 - **Remote → screen.** `ssh_read_task` drains the libssh2 channel until
@@ -348,6 +352,12 @@ diagram traces both pipes; the bullets below it restate each one in words.
   which *buffers* the reply instead of writing mid-parse. The reason:
   the sink parse runs inside `ssh_read_task`, which is inside libssh2,
   so a direct write would re-enter the library.
+- **Under mosh** the server keeps the terminal. The `mosh` task applies
+  each server state to its own `tsm` and hands vterm a snapshot through
+  `vterm_load()`. The response callback is off: the server answers
+  queries itself. Bell and title come through `vterm_host_bell()` and
+  `vterm_host_msg()`. The app sees one session either way: it calls
+  `ssh_session_*` for keys, redraw, end and state, never a transport.
 - **Host messages.** The remote can also name the session (the window
   title) and raise a notification. `tsm` reports both through a message
   callback, which runs inside the parse on `ssh_read_task`. `vterm` only
@@ -368,7 +378,8 @@ diagram traces both pipes; the bullets below it restate each one in words.
   (`app_shortcut.c`): a bound chord runs a deck action and the remote
   never sees that key. Releases and lone modifiers stop there too. On the
   session screen the rest is encoded by `keys_encode()` against the
-  terminal's DECCKM and DECKPAM state and sent with `ssh_client_send()`.
+  terminal's DECCKM and DECKPAM state and sent with `ssh_session_send()`:
+  `ssh_client_send()` for SSH, the `mosh` task's key queue under mosh.
   Touch long-press opens the overlay menu. The rules and defaults are in
   [`keyboard.md`](keyboard.md).
 
@@ -419,6 +430,7 @@ These rules live in `components/ssh/ssh_client.c`.
 |---------|------|-------|-----|
 | `main_task` | 1 | 12 KB **internal DRAM** | shell tick + input pump; writes flash (profiles, known-hosts) |
 | `ssh_read_task` | 0 | PSRAM (static) | remote drain → byte sink (vterm via `ssh_session`) |
+| `mosh` | 0 | PSRAM (static) | a mosh session: UDP, SSP timers, screens → `vterm_load` ([`mosh.md`](mosh.md)) |
 | NimBLE host | 0 | (NimBLE) | BLE HID keyboard |
 | LCD DMA ISR | 1 | IRAM | rasterize bands from the cell + overlay buffers (~55% of the core) |
 
@@ -553,6 +565,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
+| `ssh → mosh` | the controller starts mosh-server over SSH, then runs the UDP session (`docs/mosh.md`) | sound |
 | `mosh → tsm` | the client keeps each server state as a `tsm` grid and a snapshot (`tsm_save`, `tsm_load`) | sound |
 | `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
 | `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |

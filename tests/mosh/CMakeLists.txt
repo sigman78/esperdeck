@@ -40,6 +40,7 @@ add_library(mosh_lib STATIC
     ${MOSH_DIR}/mosh_pb.c
     ${MOSH_DIR}/mosh_wire.c
     ${MOSH_DIR}/mosh_ssp.c
+    ${MOSH_DIR}/mosh_start.c
     ${TSM_DIR}/src/vtparse.c
     ${TSM_DIR}/src/color.c
     ${TSM_DIR}/src/charsets.c
@@ -56,7 +57,7 @@ target_include_directories(mosh_lib PRIVATE ${TSM_DIR}/src)
 target_link_libraries(mosh_lib PUBLIC tfpsacrypto miniz)
 
 enable_testing()
-foreach(t test_mosh test_ssp)
+foreach(t test_mosh test_ssp test_start)
     add_executable(${t} ${t}.c)
     target_include_directories(${t} PRIVATE ${unity_SOURCE_DIR}/src)
     target_link_libraries(${t} PRIVATE unity mosh_lib)

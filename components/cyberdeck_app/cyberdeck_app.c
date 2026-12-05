@@ -392,6 +392,7 @@ void cyberdeck_app_tick(uint64_t now)
     /* A pressed flash ends on its own. A still page draws that frame too. */
     if (next && ui_hot_animating()) nav_invalidate();
 
+    conn_tick(now);              /* mosh: Wi-Fi rejoin, ended-session cleanup */
     status_tick(now);            /* toast expiry + chip announcements */
     app_settings_idle_flush();   /* deferred settings saves, once held pages close */
     session_guard_tick(now);     /* idle + walk-away lock, saver or not */

@@ -6,7 +6,6 @@
 #include "app_internal.h"
 #include "app_screens.h"
 #include "app_widgets.h"
-#include "ssh_client.h"
 
 #include "esp_log.h"
 

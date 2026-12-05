@@ -260,7 +260,8 @@ static void touch_tick(uint64_t now)
  * overlay still shows TEXT. expect-stack:a,b checks the whole nav
  * stack, bottom first. expect-cursor:on|off checks whether the terminal
  * cursor would draw. feed:TEXT hands TEXT to the terminal as remote
- * output (\e is ESC, \a is BEL, \xHH is one byte). expect-title:TEXT
+ * output (\e is ESC, \a is BEL, \xHH is one byte). expect-term:TEXT
+ * checks that a terminal row holds TEXT. expect-title:TEXT
  * checks the window title the remote set; no TEXT means none.
  * expect-notes:K,U,M checks the notification history: kept, unread
  * and missed. expect-status:S,P,M checks the most urgent program status
@@ -542,6 +543,11 @@ static void drive_tick(uint64_t now)
         const size_t len = drive_unescape(step + 5, raw);
         vterm_write(raw, len);
         gap = 0;
+    } else if (!strncmp(step, "expect-term:", 12)) {
+        if (!vterm_debug_contains(step + 12)) {
+            fprintf(stderr, "drive: expected terminal text '%s'\n", step + 12);
+            exit(3);
+        }
     } else if (!strncmp(step, "expect-title:", 13)) {
         char got[VTERM_TITLE_MAX], want[sizeof(step)];
         want[drive_unescape(step + 13, want)] = '\0';

@@ -18,6 +18,9 @@
 #include <netdb.h>
 #include <unistd.h>
 #include <string.h>
+#include "esp_log.h"
+
+static const char *TAG = "mosh";
 
 #define KEY_POLL_MS        10u      /* how long a queued key may wait */
 #define PORT_HOP_MS     10000u
@@ -32,7 +35,7 @@ struct mosh_net {
     /* shared, under lock */
     uint8_t          *keyq;
     size_t            keyq_cap, keyq_len;
-    bool              want_shutdown, want_reopen, stop;
+    bool              want_shutdown, want_reopen, want_republish, stop;
     volatile bool     done;
     mosh_net_status_t status;
 
@@ -42,6 +45,11 @@ struct mosh_net {
     uint32_t          screen_gen;
     struct sockaddr_in peer;
     uint8_t           rx[MOSH_RECV_MAX + 64];
+
+    /* The stack lives in PSRAM, as ssh_read's does; the TCB stays internal. */
+    StaticTask_t     *tcb;
+    StackType_t      *stack;
+    TaskHandle_t      task;
 };
 
 static uint64_t now_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
@@ -121,7 +129,8 @@ static void mosh_task(void *arg)
 
         xSemaphoreTake(n->lock, portMAX_DELAY);
         const bool stop = n->stop, reopen = n->want_reopen, bye = n->want_shutdown;
-        n->want_reopen = n->want_shutdown = false;
+        if (n->want_republish) n->screen_gen = mosh_ssp_screen_gen(n->ssp) - 1;
+        n->want_reopen = n->want_shutdown = n->want_republish = false;
         if (n->keyq_len) {
             mosh_ssp_keys(n->ssp, n->keyq, n->keyq_len);
             n->keyq_len = 0;
@@ -129,6 +138,7 @@ static void mosh_task(void *arg)
         xSemaphoreGive(n->lock);
         if (stop) break;
         if (bye) mosh_ssp_shutdown(n->ssp, now);
+        if (reopen) ESP_LOGI(TAG, "network changed: new socket");
         if (reopen ||
             (now - n->last_hop >= PORT_HOP_MS &&
              now - mosh_ssp_last_round_trip(n->ssp) >= PORT_HOP_MS))
@@ -171,7 +181,10 @@ static void mosh_task(void *arg)
     if (n->old_sock >= 0) close(n->old_sock);
     n->sock = n->old_sock = -1;
     n->done = true;
-    vTaskDelete(NULL);
+    /* Park: mosh_net_free() deletes the task from outside. A static task
+     * that deletes itself leaves its TCB to the idle task. The free could
+     * then race that cleanup. */
+    for (;;) vTaskDelay(portMAX_DELAY);
 }
 
 mosh_net_t *mosh_net_start(const mosh_net_cfg_t *cfg)
@@ -198,8 +211,14 @@ mosh_net_t *mosh_net_start(const mosh_net_cfg_t *cfg)
     }
     mosh_ssp_set_sender(n->ssp, send_dg, n);
     mosh_ssp_set_host_cbs(n->ssp, cfg->on_bell, cfg->on_msg, cfg->user);
-    if (xTaskCreatePinnedToCore(mosh_task, "mosh", cfg->stack, n, cfg->prio,
-                                NULL, cfg->core) != pdPASS) {
+    n->tcb = heap_caps_calloc(1, sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    n->stack = heap_caps_malloc(cfg->stack, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!n->stack) n->stack = heap_caps_malloc(cfg->stack, MALLOC_CAP_8BIT);
+    if (n->tcb && n->stack)
+        n->task = xTaskCreateStaticPinnedToCore(mosh_task, "mosh",
+                                                cfg->stack / sizeof(StackType_t),
+                                                n, cfg->prio, n->stack, n->tcb, cfg->core);
+    if (!n->task) {
         n->done = true;
         mosh_net_free(n);
         return NULL;
@@ -232,6 +251,13 @@ void mosh_net_reopen(mosh_net_t *n)
     xSemaphoreGive(n->lock);
 }
 
+void mosh_net_republish(mosh_net_t *n)
+{
+    xSemaphoreTake(n->lock, portMAX_DELAY);
+    n->want_republish = true;
+    xSemaphoreGive(n->lock);
+}
+
 void mosh_net_status(mosh_net_t *n, mosh_net_status_t *out)
 {
     xSemaphoreTake(n->lock, portMAX_DELAY);
@@ -251,12 +277,17 @@ void mosh_net_free(mosh_net_t *n)
         for (uint32_t t = 0; !n->done && t < STOP_WAIT_MS; t += 5)
             vTaskDelay(pdMS_TO_TICKS(5));
         if (!n->done) return;           /* leak rather than free under it */
-        vTaskDelay(pdMS_TO_TICKS(5));   /* let the task finish deleting */
+    }
+    if (n->task) {
+        vTaskDelay(pdMS_TO_TICKS(5));   /* the task sets done, then parks */
+        vTaskDelete(n->task);
     }
     if (n->sock >= 0) close(n->sock);
     mosh_ssp_free(n->ssp);
     if (n->lock) vSemaphoreDelete(n->lock);
     heap_caps_free(n->keyq);
+    heap_caps_free(n->stack);
+    heap_caps_free(n->tcb);
     memset(n, 0, sizeof(*n));
     heap_caps_free(n);
 }

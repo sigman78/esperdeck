@@ -15,6 +15,7 @@
 
 #include "ssh_client.h"
 #include "ssh_txbuf.h"
+#include "keystore.h"       /* keystore_wipe: exec output may hold a key */
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -568,10 +569,106 @@ static esp_err_t tcp_connect(int sock, const struct sockaddr *addr, socklen_t le
     return ESP_FAIL;   /* cancelled */
 }
 
+/* Exec mode (docs/mosh.md, "Start-up over SSH"). */
+#define EXEC_LINE_MAX     256
+#define EXEC_OUTPUT_MAX   (64 * 1024)   /* a runaway command stops here   */
+#define EXEC_TIMEOUT_MS   20000
+#define EXEC_GRACE_MS     3000          /* time for mosh-server to detach */
+
+static volatile bool s_exec_ran;
+static volatile int  s_exec_exit = -1;
+static uint32_t      s_peer_ip;
+
+/* Read the command's output line by line until it closes, then tear the
+ * link down. The output may carry a session key: the end wipes both
+ * buffers. */
+static esp_err_t run_exec(const ssh_config_t *cfg)
+{
+    if (libssh2_channel_exec(s_channel, cfg->exec_cmd) != 0) {
+        log_last_error("exec");
+        set_last_error("The server refused the start-up command");
+        ssh_cleanup();
+        return ESP_FAIL;
+    }
+    s_exec_ran = true;
+    libssh2_session_set_blocking(s_session, 0);
+
+    char buf[256], line[EXEC_LINE_MAX];
+    size_t n = 0, total = 0;
+    bool ok = false, eof = false;
+    TickType_t until = xTaskGetTickCount() + pdMS_TO_TICKS(EXEC_TIMEOUT_MS);
+
+    while (!s_connect_cancel && (int32_t)(until - xTaskGetTickCount()) > 0 &&
+           total < EXEC_OUTPUT_MAX) {
+        ssize_t r = libssh2_channel_read(s_channel, buf, sizeof(buf));
+        if (r == LIBSSH2_ERROR_EAGAIN) {
+            r = libssh2_channel_read_stderr(s_channel, buf, sizeof(buf));
+            if (r == LIBSSH2_ERROR_EAGAIN || r == 0) {
+                if (libssh2_channel_eof(s_channel)) { eof = true; break; }
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
+        }
+        if (r < 0) break;
+        if (r == 0) {
+            if (libssh2_channel_eof(s_channel)) { eof = true; break; }
+            continue;
+        }
+        total += (size_t)r;
+        for (ssize_t i = 0; i < r; i++) {
+            if (buf[i] != '\n' && n < sizeof(line)) { line[n++] = buf[i]; continue; }
+            if (!ok && cfg->exec_line(line, n, cfg->exec_user)) {
+                ok = true;
+                const TickType_t grace = xTaskGetTickCount() + pdMS_TO_TICKS(EXEC_GRACE_MS);
+                if ((int32_t)(until - grace) > 0) until = grace;
+            }
+            n = 0;
+            if (buf[i] != '\n') line[n++] = buf[i];   /* an overlong line splits */
+        }
+    }
+    if (n && !ok) ok = cfg->exec_line(line, n, cfg->exec_user);
+    keystore_wipe(buf, sizeof(buf));
+    keystore_wipe(line, sizeof(line));
+
+    if (eof) {
+        libssh2_session_set_blocking(s_session, 1);
+        libssh2_session_set_timeout(s_session, SSH_CLOSE_TIMEOUT_MS);
+        libssh2_channel_close(s_channel);
+        libssh2_channel_wait_closed(s_channel);
+        s_exec_exit = libssh2_channel_get_exit_status(s_channel);
+    }
+    const bool cancelled = s_connect_cancel;
+    ssh_cleanup();
+    ESP_LOGI(TAG, "exec done: %s, %u bytes, exit %d", ok ? "matched" : "no match",
+             (unsigned)total, s_exec_exit);
+    if (cancelled && !ok) {
+        set_last_error("Cancelled");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+bool ssh_client_exec_result(int *exit_status, uint32_t *peer_ip)
+{
+    if (exit_status) *exit_status = s_exec_exit;
+    if (peer_ip) *peer_ip = s_peer_ip;
+    return s_exec_ran;
+}
+
+void ssh_client_radio_hold(bool on)
+{
+#if CONFIG_SSH_WIFI_PS_NONE
+    esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+#else
+    (void)on;
+#endif
+}
+
 esp_err_t ssh_client_connect(const ssh_config_t *config)
 {
+    const bool exec = config && config->exec_cmd;
     if (!config || !config->host || !config->username ||
-        !config->sink || !config->sink->data) {
+        (exec ? !config->exec_line : !config->sink || !config->sink->data)) {
         ESP_LOGE(TAG, "Invalid config");
         return ESP_ERR_INVALID_ARG;
     }
@@ -584,6 +681,9 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
 
     s_fingerprint[0] = '\0';
     s_last_error[0]  = '\0';
+    s_exec_ran  = false;
+    s_exec_exit = -1;
+    s_peer_ip   = 0;
 
     /* ── 0. Release any leftover state from a previous session ──
      * ssh_read_task sets s_connected=false on disconnect. It does not
@@ -619,6 +719,7 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
 
     ESP_LOGI(TAG, "Connecting TCP socket...");
     esp_err_t crc = tcp_connect(s_sock, res->ai_addr, (socklen_t)res->ai_addrlen);
+    s_peer_ip = ((const struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr;
     freeaddrinfo(res);
     if (crc != ESP_OK) {
         ESP_LOGE(TAG, "TCP connect %s",
@@ -817,6 +918,8 @@ auth_done:
         ssh_cleanup();
         return ESP_FAIL;
     }
+
+    if (exec) return run_exec(config);
 
     /* Programs look for truecolor here. sshd drops it unless its AcceptEnv
      * lists COLORTERM; the session goes on either way. */
