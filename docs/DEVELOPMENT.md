@@ -182,6 +182,11 @@ VT corpus, and chunk-boundary equivalence checks. See
 and crash-minimization commands. Enable them with `-DTSM_BUILD_FUZZERS=ON` in
 a separate host build directory; firmware builds are unaffected.
 
+mosh has five more, one for each parser that reads network or server
+bytes, seeded from a recorded session. See
+[`tests/mosh/fuzz/README.md`](../tests/mosh/fuzz/README.md). Enable them
+with `-DMOSH_BUILD_FUZZERS=ON` in a separate build of `tests/mosh`.
+
 ### Host SDK adapter tests
 
 Run in a Windows C compiler environment:

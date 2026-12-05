@@ -34,7 +34,7 @@ set(MOSH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/mosh)
 set(TSM_DIR  ${CMAKE_CURRENT_SOURCE_DIR}/../../components/tsm)
 set(IDFSIM   ${CMAKE_CURRENT_SOURCE_DIR}/../../idfsim)
 
-add_library(mosh_lib STATIC
+set(MOSH_LIB_SRC
     ${MOSH_DIR}/mosh_ocb.c
     ${MOSH_DIR}/mosh_zlib.c
     ${MOSH_DIR}/mosh_pb.c
@@ -48,12 +48,14 @@ add_library(mosh_lib STATIC
     ${TSM_DIR}/src/termstate.c
     ${TSM_DIR}/src/wcwidth.c
 )
-target_include_directories(mosh_lib PUBLIC
+set(MOSH_LIB_INC
     ${MOSH_DIR}/include
     ${TSM_DIR}/include
     ${IDFSIM}
     ${mbedtls_SOURCE_DIR}/include
 )
+add_library(mosh_lib STATIC ${MOSH_LIB_SRC})
+target_include_directories(mosh_lib PUBLIC ${MOSH_LIB_INC})
 target_include_directories(mosh_lib PRIVATE ${TSM_DIR}/src)
 target_link_libraries(mosh_lib PUBLIC tfpsacrypto miniz)
 
@@ -81,4 +83,10 @@ if(WIN32)
     add_executable(dg_dump dg_dump.c)
     target_link_libraries(dg_dump PRIVATE mosh_lib)
     target_link_libraries(conf_cmp PRIVATE mosh_lib)
+endif()
+
+# libFuzzer targets with AddressSanitizer (fuzz/README.md).
+option(MOSH_BUILD_FUZZERS "Build host libFuzzer targets with sanitizers" OFF)
+if(MOSH_BUILD_FUZZERS)
+    add_subdirectory(fuzz)
 endif()

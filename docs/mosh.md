@@ -950,6 +950,16 @@ Each stage is one pull request and leaves the deck usable.
    fragment assembler, inflate, the protobuf instruction and diff
    readers, the start-up output parser, and `mosh_ssp_recv` as a whole
    with a fixed key. The seed corpus comes from the recorded sessions.
+   Done (`tests/mosh/fuzz/README.md`): five targets, `fuzz_wire`,
+   `fuzz_inflate`, `fuzz_pb`, `fuzz_start` and `fuzz_ssp`. The ssp
+   target also runs local echo on each screen, and it opens and decodes
+   every datagram the client sends. It uses the recorded session's key,
+   so its seeds pass the tag check: the session replays to 7 applied
+   states and a clean server close. `fuzz_seeds` writes the corpus from
+   that session and from made-up cases. CTest replays the corpus.
+   First campaign, 10 minutes per target with MSVC ASan: about 45
+   million inputs and no failure. The ssp target ran 316 thousand inputs
+   at about 500 a second, and its coverage was still growing.
 
 ## Decisions
 
