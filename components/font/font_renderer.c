@@ -221,6 +221,15 @@ static IRAM_ATTR const uint8_t *slot_record(unsigned slot)
     return p;
 }
 
+bool font_has_glyph(uint16_t cp)
+{
+    /* Braille comes from the rule; range gaps are empty slots. */
+    if (s_tab.braille.dot_h && (unsigned)cp - 0x2800u < 256u)
+        return true;
+    const int slot = lookup_slot(cp);
+    return slot >= 0 && slot_record((unsigned)slot) != NULL;
+}
+
 /* Runs before EVERY glyph decode, so its width matters. Measured on internal
  * SRAM: a byte store costs the same as a word store (~5 cyc either way).
  * The cost is per instruction, not per byte, so byte-at-a-time fills pay

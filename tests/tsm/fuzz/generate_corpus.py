@@ -102,6 +102,11 @@ def main():
         (1, 6, 7, 25, 47, 1047, 1049, 2004, 2026) for op in (b'h', b'l')),
         'generated/mode-switches')
     add(esc + b'(0lqqk\r\nx  x\r\nmqqj' + esc + b'(B' + esc + b'c', 'generated/charset-reset')
+    wide, grin, acute = '中'.encode(), '😀'.encode(), '́'.encode()
+    add(b'ab' + wide * 3 + b'e' + acute + grin + esc + b'[2G' + b'x' +
+        esc + b'[3G' + esc + b'[@' + esc + b'[2P' + esc + b'[K' + b'\r\n' +
+        esc + b'[4h' + wide * 5 + esc + b'[4l' + esc + b'[?7l' + wide * 50 +
+        esc + b'[?7h' + wide + esc + b'[300b' + esc + b'[6n', 'generated/wide-chars')
     for name in previous.keys() - manifest.keys():
         if re.fullmatch(r'[0-9a-f]{24}\.vt', name):
             (corpus / name).unlink(missing_ok=True)
@@ -110,7 +115,8 @@ def main():
               b'[!p', b'[!\"p', b'[?12;25h', b'[b', b'[I', b'[Z', b'[38;2;', b'[48;5;', b'[?6h', b'[2;3r', b'[6n', b'[?2026h', b'[?2026l', b'c',
               b']0;', b']9;', b']9;4;', b']777;notify;', b']7501;', b']7501;?',
               b']133;A')]
-    tokens += [b'state=', b':id=', b':progress=', b':msg=', b'2147483647', b'2147483648', b';', b':', b'\x18', b'\x1a', b'\xc2', b'\xe2\x82\xac']
+    tokens += [b'state=', b':id=', b':progress=', b':msg=', b'2147483647', b'2147483648', b';', b':', b'\x18', b'\x1a', b'\xc2', b'\xe2\x82\xac',
+               '中'.encode(), '😀'.encode(), '́'.encode(), 'Ａ'.encode()]
     (ROOT / 'vt.dict').write_text(''.join('"' + ''.join(f'\\x{b:02x}' for b in t) + '"\n' for t in tokens), encoding='ascii')
     print(f'{len(manifest)} seeds, {sum(item["bytes"] for item in manifest.values())} bytes')
 

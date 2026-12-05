@@ -341,7 +341,7 @@ int main(int argc, char *argv[])
     if (!s_term) return 1;
     term_blank(s_cols, s_rows);
     display_set_text_buffer(s_term, s_cols, s_rows);
-    display_set_cursor(-1, -1, CURSOR_NONE);
+    display_set_cursor(-1, -1, 1, CURSOR_NONE);
 
     /* A shot must not depend on its capture time: keep the static CRT
      * look, drop every animated effect. */

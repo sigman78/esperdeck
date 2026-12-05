@@ -193,15 +193,15 @@ static void island_tick(uint64_t now, bool front)
     const ui_island_t wide = island_of(&s_pg.isl_rec, s_pg.isl_more, true);
     const ui_island_t compact = island_of(&s_pg.isl_rec, s_pg.isl_more, false);
     const uint8_t st = s_pg.isl_rec.state;
-    int cx = 0, cy = 0;
-    const bool cur = display_cursor_at(&cx, &cy);
+    int cx = 0, cy = 0, cw = 1;
+    const bool cur = display_cursor_at(&cx, &cy, &cw);
     const island_in_t in = {
         .top = s_pg.have ? &s_pg.top : NULL,
         .wide_w = ui_island_w(&wide), .compact_w = ui_island_w(&compact),
         .hold = st == PSTATUS_BLOCKED || st == PSTATUS_ERROR,
         .mode = s_pg.cfg.line,
         .toast = now < app.toast_until && app.toast[0],
-        .cols = ui_cols(), .cursor = cur, .cur_x = cx, .cur_y = cy,
+        .cols = ui_cols(), .cursor = cur, .cur_x = cx, .cur_y = cy, .cur_cells = cw,
         .peek_on = s_pg.cfg.peek, .card = notify_card(&extra) != NULL,
         .tree = s_pg.peek_tree, .peek_n = s_pg.peek_total,
         .peek_w = s_pg.peek_w, .now = now,

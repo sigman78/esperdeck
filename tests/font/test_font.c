@@ -245,7 +245,7 @@ static void test_tui_symbols_have_distinct_bitmaps(void)
 
 static void test_related_symbols_mirror(void)
 {
-    const uint16_t pairs[][2] = {{0x276F, 0x276E}, {0x25D0, 0x25D1}};
+    const uint16_t pairs[][2] = {{0x276F, 0x276E}, {0x25D0, 0x25D1}, {0xFDD0, 0xFDD1}};
     uint8_t left[GB], right[GB];
     for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
         font_decode_glyph(pairs[i][0], false, left);
@@ -306,6 +306,29 @@ static void test_removed_circled_operators_fall_back(void)
     }
 }
 
+/* Every code point: the font claims a glyph exactly when it does not draw
+ * the '?' fallback. 1373 = the regular face's glyph count, symbols included. */
+static void test_has_glyph_matches_decode(void)
+{
+    uint8_t question[GB], out[GB];
+    font_decode_glyph('?', false, question);
+    int count = 0;
+    for (uint32_t cp = 0; cp <= 0xFFFF; cp++) {
+        if (cp >= FONT_SPRITE_BASE && cp < FONT_SPRITE_BASE + FONT_SPRITE_COUNT)
+            continue;
+        const bool has = font_has_glyph((uint16_t)cp);
+        font_decode_glyph((uint16_t)cp, false, out);
+        if (cp != '?')
+            TEST_ASSERT_EQUAL_INT(has, memcmp(question, out, GB) != 0);
+        count += has;
+    }
+    TEST_ASSERT_EQUAL_INT(1373, count);
+    TEST_ASSERT_TRUE(font_has_glyph('?'));
+    TEST_ASSERT_TRUE(font_has_glyph(0x231B));
+    TEST_ASSERT_FALSE(font_has_glyph(0x2295));
+    TEST_ASSERT_FALSE(font_has_glyph(0x4E2D));
+}
+
 int main(void)
 {
     font_init(TEST_SIZE);
@@ -319,6 +342,7 @@ int main(void)
     RUN_TEST(test_all_bold);
     RUN_TEST(test_fallback);
     RUN_TEST(test_every_uncovered_cp_is_question_mark);
+    RUN_TEST(test_has_glyph_matches_decode);
     RUN_TEST(test_blank);
     RUN_TEST(test_cache_hit_and_refill);
     RUN_TEST(test_sprites);

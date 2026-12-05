@@ -19,6 +19,7 @@
 #include "vterm.h"
 #include "display.h"
 #include "display_fx.h"
+#include "font.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -118,25 +119,52 @@ static void vterm_msg_cb(const tsm_msg_t *msg, void *user)
     }
 }
 
+/* A wide character the font cannot draw shows as a two-cell box
+ * (docs/wide-chars.md). tsm never stores these noncharacters. */
+#define BOX_LEFT   0xFDD0u
+#define BOX_RIGHT  0xFDD1u
+
+/* A glyph the font has, such as U+231B, draws in the left cell. The right
+ * cell stays blank. U+FFFD stands for a character tsm could not store, so
+ * it takes the box. */
+static inline bool wide_drawable(uint16_t cp)
+{
+    return cp != 0xFFFDu && font_has_glyph(cp);
+}
+
 /* Copy one full row of the current view into the display buffer. */
 static inline void copy_row(int row, int l, int r)
 {
     const tsm_cell_t *src = tsm_row(s_tsm, row) + l;
     terminal_cell_t  *dst = s_buffer          + row * s_cols + l;
     for (int col = l; col <= r; col++, src++, dst++) {
-        dst->cp       = src->cp;
+        const uint8_t wide = src->attrs2 & (CELL_ATTR2_WIDE | CELL_ATTR2_WIDE_RIGHT);
+        if (!wide)
+            dst->cp = src->cp;
+        else if (wide & CELL_ATTR2_WIDE)
+            dst->cp = wide_drawable(src->cp) ? src->cp : BOX_LEFT;
+        else    /* right half: its left half is at col - 1 */
+            dst->cp = wide_drawable(src[-1].cp) ? ' ' : BOX_RIGHT;
         dst->fg_color = src->fg;
         dst->bg_color = src->bg;
         dst->attrs    = src->attrs;
     }
 }
 
-/* Push tsm's live cursor to the display. Callers hold the vterm lock. */
+/* Push tsm's live cursor to the display. Callers hold the vterm lock.
+ * On either half of a wide character it covers both cells, from the left
+ * one (xterm, VTE). Only called on the live view (sb offset 0). */
 static void cursor_refresh(void)
 {
     int cx, cy; bool vis;
     tsm_cursor(s_tsm, &cx, &cy, &vis);
-    display_set_cursor(cx, cy, vis ? CURSOR_BLOCK : CURSOR_NONE);
+    int cells = 1;
+    if (cx >= 0 && cx < s_cols && cy >= 0 && cy < s_rows) {
+        const tsm_cell_t *row = tsm_row(s_tsm, cy);
+        if (cx > 0 && (row[cx].attrs2 & CELL_ATTR2_WIDE_RIGHT)) cx--;
+        if (row[cx].attrs2 & CELL_ATTR2_WIDE) cells = 2;
+    }
+    display_set_cursor(cx, cy, cells, vis ? CURSOR_BLOCK : CURSOR_NONE);
 }
 
 /* repaint_all() runs when the view moves, not the content. Dirty spans
@@ -150,7 +178,7 @@ static void repaint_all(void)
     /* Scrolled back, the cursor is off-screen — drawing it at its live
      * coordinates would plant a block on an unrelated line of history. */
     if (tsm_sb_offset(s_tsm) > 0)
-        display_set_cursor(0, 0, CURSOR_NONE);
+        display_set_cursor(0, 0, 1, CURSOR_NONE);
     else
         cursor_refresh();
 }
@@ -261,7 +289,7 @@ esp_err_t vterm_init(int cols, int rows)
         tsm_set_msg_cb(s_tsm, vterm_msg_cb, NULL);
 
     display_set_text_buffer(s_buffer, cols, rows);
-    display_set_cursor(0, 0, CURSOR_BLOCK);
+    display_set_cursor(0, 0, 1, CURSOR_BLOCK);
     s_initialized = true;
     ESP_LOGI(TAG, "vterm ready: %dx%d", cols, rows);
     return ESP_OK;

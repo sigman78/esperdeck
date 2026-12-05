@@ -36,7 +36,7 @@ add_executable(test_termstate
     ${TSM_SRC}/vtparse.c
     ${TSM_SRC}/color.c
     ${TSM_SRC}/charsets.c
-    ${TSM_SRC}/termstate.c
+    ${TSM_SRC}/termstate.c ${TSM_SRC}/wcwidth.c
 )
 
 target_include_directories(test_termstate PRIVATE

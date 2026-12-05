@@ -7,7 +7,7 @@ declares the structures and points here.
 - **The code:** `tools/gen_terminus.py` writes the tables, and
   `components/font/font_renderer.c` decodes them. The generator's
   self-check and the `tests/font` golden checksums keep the two in step.
-- **Glyph sources and the 15 original symbols:**
+- **Glyph sources and the 17 original symbols:**
   [`components/font/README.md`](../components/font/README.md).
 - **Why the render caches are sized as they are:**
   [ARCHITECTURE.md § Glyph tables & the row cache](ARCHITECTURE.md#glyph-tables--the-row-cache--compressed-tables-decode-once-per-row).
@@ -33,9 +33,9 @@ Units: 1 KB = 1,024 B.
 - **Bold is mostly computed.** A bold glyph is the regular glyph smeared
   sideways by one pixel, left or right as chosen per glyph. Only the
   glyphs where neither direction gives the real bold glyph are stored.
-- **Result:** 12,068 / 14,181 / 15,624 B per size, against 31,120 /
-  76,776 / 91,984 B uncompressed. That is 61% / 82% / 83% smaller.
-  Format v1, before it, took 17,407 / 19,472 / 21,126 B.
+- **Result:** 12,090 / 14,203 / 15,646 B per size, against 31,160 /
+  76,864 / 92,088 B uncompressed. That is 61% / 82% / 83% smaller.
+  Format v1, before it, took 17,433 / 19,500 / 21,154 B.
 - **At run time:**
   - At boot, the selected size's tables are copied into internal data
     RAM (DRAM).
@@ -70,23 +70,23 @@ header. Each column adds up exactly to its total.
 
 | | 8×16 | 10×20 | 12×24 |
 |---|---|---|---|
-| Regular glyphs | 1,371 | 1,371 | 1,371 |
+| Regular glyphs | 1,373 | 1,373 | 1,373 |
 | of which braille, drawn by rule | 256 | 256 | 256 |
-| of which in the tables, in 88 ranges | 1,115 | 1,115 | 1,115 |
+| of which in the tables, in 89 ranges | 1,117 | 1,117 | 1,117 |
 | Code points that map to '?' (range gaps) | 117 | 117 | 117 |
-| Slots (regular + stored bold) | 1,312 (1,232 + 80) | 1,281 (1,232 + 49) | 1,262 (1,232 + 30) |
-| Directory | 356 B | 356 B | 356 B |
-| Index: anchors | 328 B | 322 B | 316 B |
-| Index: deltas | 1,312 B | 1,281 B | 1,262 B |
-| Pool | 9,943 B | 11,583 B | 13,051 B |
+| Slots (regular + stored bold) | 1,314 (1,234 + 80) | 1,283 (1,234 + 49) | 1,264 (1,234 + 30) |
+| Directory | 360 B | 360 B | 360 B |
+| Index: anchors | 330 B | 322 B | 316 B |
+| Index: deltas | 1,314 B | 1,283 B | 1,264 B |
+| Pool | 9,957 B | 11,599 B | 13,067 B |
 | of which aliases | 126 × 3 B | 136 × 3 B | 123 × 3 B |
 | Row palette | — | 510 B | 510 B |
 | Bold ranges and bitmaps | 129 B | 129 B | 129 B |
-| **Total, copied to DRAM at boot** | **12,068 B** | **14,181 B** | **15,624 B** |
-| Format v1, for comparison | 17,407 B | 19,472 B | 21,126 B |
-| Uncompressed (flat row tables) | 31,120 B | 76,776 B | 91,984 B |
+| **Total, copied to DRAM at boot** | **12,090 B** | **14,203 B** | **15,646 B** |
+| Format v1, for comparison | 17,433 B | 19,500 B | 21,154 B |
+| Uncompressed (flat row tables) | 31,160 B | 76,864 B | 92,088 B |
 
-The 1,371 regular glyphs are 1,356 from Terminus plus the deck's 15
+The 1,373 regular glyphs are 1,356 from Terminus plus the deck's 17
 original symbols. The bold face covers 415 code points.
 
 The v2 decoder takes 288 B more internal RAM than v1's, measured as the
@@ -245,7 +245,7 @@ bold form, so it is stored too (usually as an alias) if smearing changes
 it.
 
 Bold text outside the three ranges shows the regular glyph, unsmeared.
-That includes braille and the deck's 15 symbols.
+That includes braille and the deck's 17 symbols.
 
 **Bold switched off.** With `CYBERDECK_FONT_BOLD` off, the bold ranges
 and bitmaps are compiled out. The stored bold glyphs stay in the shared
@@ -381,7 +381,7 @@ The `tests/font` suite builds on a PC with any C compiler.
   regular and bold, and compares a CRC (cyclic redundancy check) of the
   decoded rows with golden values. The golden values were captured from
   the original uncompressed tables.
-- **The 15 symbols:** they have their own golden CRCs, kept in
+- **The 17 symbols:** they have their own golden CRCs, kept in
   `tui_symbols_golden.h`.
 
 None of these references comes from the compressor, so a regeneration

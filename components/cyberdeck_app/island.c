@@ -75,11 +75,17 @@ static int slot_x(int slot, int w, int cols)
     return (cols - w) / 2;
 }
 
+/* The cursor's cells overlap columns [x, x + w). */
+static bool cursor_in(const island_in_t *in, int x, int w)
+{
+    const int cw = in->cur_cells > 1 ? 2 : 1;
+    return in->cur_x < x + w && in->cur_x + cw > x;
+}
+
 static bool covers(const island_in_t *in, int slot, int w)
 {
     if (!in->cursor || in->cur_y != 0) return false;
-    const int x = slot_x(slot, w, in->cols);
-    return in->cur_x >= x && in->cur_x < x + w;
+    return cursor_in(in, slot_x(slot, w, in->cols), w);
 }
 
 /* Aside less than ISLAND_ASIDE_MS: top centre is not a choice yet. */
@@ -135,8 +141,8 @@ static bool peek_blocked(const island_t *s, const island_in_t *in)
 {
     if (!in->cursor || in->cur_y > peek_rows(in)) return false;
     if (in->cur_y == 0) return true;
-    const int w = peek_w(in), x = slot_x(s->slot, w, in->cols);
-    return in->cur_x >= x && in->cur_x < x + w;
+    const int w = peek_w(in);
+    return cursor_in(in, slot_x(s->slot, w, in->cols), w);
 }
 
 /* A change to the remote's tree opens the peek, at most once every

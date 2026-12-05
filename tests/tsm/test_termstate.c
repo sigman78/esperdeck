@@ -14,6 +14,8 @@
 #include "tsm.h"
 #include "color.h"
 #include "charsets.h"
+#define TSM_WCWIDTH_MACROS_ONLY   /* the checksum, not the tables */
+#include "wcwidth_table.h"
 
 /* Feed a C string (no NUL) to the terminal. */
 static void feed(tsm_t *t, const char *s)
@@ -1666,22 +1668,28 @@ static void assert_same_rep_view(tsm_t *a, tsm_t *b)
                                  (size_t)tsm_cols(a) * sizeof(tsm_cell_t));
 }
 
-void test_csi_rep_matches_literal_printing(void)
+/* Compare REP of @p glyph (UTF-8) with printing it count times. Try every
+ * width in @p widths and every mode that changes where the glyph lands. */
+static void check_rep_matches_literal(const char *glyph, const int *widths,
+                                      int nwidths)
 {
     const int counts[] = {1, 11, 120, 511};
-    for (int cols = 1; cols <= 5; cols += 4)
+    for (int w = 0; w < nwidths; w++)
     for (int rows = 1; rows <= 4; rows += 3)
     for (int flags = 0; flags < 32; flags++)
     for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        const int cols = widths[w];
         tsm_t *a = tsm_new(cols, rows, 3);
         tsm_t *b = tsm_new(cols, rows, 3);
+        char last[32];
+        snprintf(last, sizeof last, "\x1b[2;3H\x1b[1;31m%s", glyph);
         const char *setup[] = {
             "abc\r\ndef\r\nghi\r\njkl\r\nmno\r\npqr",
             flags & 1 ? "\x1b[?7l" : "\x1b[?7h",
             flags & 2 ? "\x1b[4h" : "\x1b[4l",
             flags & 4 ? "\x1b[?1049h" : "",
             flags & 8 && rows > 1 ? "\x1b[2;3r" : "",
-            "\x1b[2;3H\x1b[1;31m#"
+            last
         };
         for (size_t j = 0; j < sizeof(setup) / sizeof(setup[0]); j++) {
             feed(a, setup[j]); feed(b, setup[j]);
@@ -1691,7 +1699,7 @@ void test_csi_rep_matches_literal_printing(void)
         char seq[32];
         snprintf(seq, sizeof(seq), "\x1b[%db", counts[i]);
         feed(a, seq);
-        for (int j = 0; j < counts[i]; j++) feed(b, "#");
+        for (int j = 0; j < counts[i]; j++) feed(b, glyph);
         TEST_ASSERT_EQUAL_INT(cursor_col(b), cursor_col(a));
         TEST_ASSERT_EQUAL_INT(cursor_row(b), cursor_row(a));
         TEST_ASSERT_EQUAL_INT(tsm_sb_len(b), tsm_sb_len(a));
@@ -1712,6 +1720,18 @@ void test_csi_rep_matches_literal_printing(void)
         TEST_ASSERT_EQUAL_INT(cursor_row(b), cursor_row(a));
         tsm_free(a); tsm_free(b);
     }
+}
+
+void test_csi_rep_matches_literal_printing(void)
+{
+    const int widths[] = {1, 5};
+    check_rep_matches_literal("#", widths, 2);
+}
+
+void test_csi_rep_matches_literal_printing_wide(void)
+{
+    const int widths[] = {1, 2, 3, 4, 5};
+    check_rep_matches_literal("\xe4\xb8\xad", widths, 5);
 }
 
 static bool cursor_visible(tsm_t *t)
@@ -2914,6 +2934,387 @@ void test_status_ris_reports_reset_but_tsm_reset_does_not(void)
     tsm_free(t);
 }
 
+
+/* ── Wide characters (docs/wide-chars.md, stage 1) ───────────────────────── */
+
+#define ZHONG "\xe4\xb8\xad"        /* U+4E2D, width 2 */
+#define WEN   "\xe6\x96\x87"        /* U+6587, width 2 */
+#define GRIN  "\xf0\x9f\x98\x80"    /* U+1F600, width 2, above the BMP */
+#define ACUTE "\xcc\x81"            /* U+0301, width 0 */
+
+#define WB (CELL_ATTR2_WIDE | CELL_ATTR2_WIDE_RIGHT)
+
+/* Every WIDE cell has a WIDE_RIGHT right of it and nothing else does. */
+static void assert_pairs(tsm_t *t)
+{
+    for (int r = 0; r < tsm_rows(t); r++) {
+        const tsm_cell_t *row = tsm_row(t, r);
+        for (int c = 0; c < tsm_cols(t); c++) {
+            bool left  = (row[c].attrs2 & CELL_ATTR2_WIDE) != 0;
+            bool right = (row[c].attrs2 & CELL_ATTR2_WIDE_RIGHT) != 0;
+            TEST_ASSERT_FALSE(left && right);
+            if (left) {
+                TEST_ASSERT_TRUE_MESSAGE(c + 1 < tsm_cols(t), "pair at margin");
+                TEST_ASSERT_TRUE(row[c + 1].attrs2 & CELL_ATTR2_WIDE_RIGHT);
+            }
+            if (right) {
+                TEST_ASSERT_TRUE(c > 0);
+                TEST_ASSERT_TRUE(row[c - 1].attrs2 & CELL_ATTR2_WIDE);
+            }
+        }
+    }
+}
+
+static void assert_plain(tsm_t *t, int col, int row, uint16_t cp)
+{
+    TEST_ASSERT_EQUAL_HEX16(cp, cp_at(t, col, row));
+    TEST_ASSERT_EQUAL_HEX8(0, cell(t, col, row).attrs2 & WB);
+}
+
+static void assert_wide(tsm_t *t, int col, int row, uint16_t cp)
+{
+    TEST_ASSERT_EQUAL_HEX16(cp, cp_at(t, col, row));
+    TEST_ASSERT_EQUAL_HEX8(CELL_ATTR2_WIDE, cell(t, col, row).attrs2 & WB);
+    TEST_ASSERT_EQUAL_HEX16(' ', cp_at(t, col + 1, row));
+    TEST_ASSERT_EQUAL_HEX8(CELL_ATTR2_WIDE_RIGHT, cell(t, col + 1, row).attrs2 & WB);
+}
+
+static void assert_cursor(tsm_t *t, int col, int row)
+{
+    int c, r; bool v;
+    tsm_cursor(t, &c, &r, &v);
+    TEST_ASSERT_EQUAL_INT(col, c);
+    TEST_ASSERT_EQUAL_INT(row, r);
+}
+
+void test_wcwidth_table(void)
+{
+    static const struct { uint32_t cp; int w; const char *name; } cases[] = {
+        {0x0041,   1, "Latin A"},
+        {0x00AD,   1, "soft hyphen"},
+        {0x0301,   0, "combining acute"},
+        {0x0410,   1, "Cyrillic A"},
+        {0x0600,   1, "prepended mark"},
+        {0x1160,   0, "Hangul medial"},
+        {0x200B,   0, "zero width space"},
+        {0x200D,   0, "ZWJ"},
+        {0x2500,   1, "box drawing"},
+        {0x2800,   1, "braille"},
+        {0x231A,   2, "watch, emoji"},
+        {0x3000,   2, "ideographic space"},
+        {0x3248,   2, "glibc's extra"},
+        {0x4E2D,   2, "CJK ideograph"},
+        {0xAC00,   2, "Hangul syllable"},
+        {0xE000,   1, "Private Use"},
+        {0xFE0F,   0, "VS16"},
+        {0xFF21,   2, "fullwidth A"},
+        {0xFFFD,   1, "replacement character"},
+        {0x1F600,  2, "emoji above the BMP"},
+        {0x20000,  2, "CJK Ext B"},
+        {0xE0100,  0, "VS17"},
+        {0x10FFFF, 1, "last code point"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+        TEST_ASSERT_EQUAL_INT_MESSAGE(cases[i].w, tsm_wcwidth(cases[i].cp), cases[i].name);
+}
+
+/* The decoder against the generator: every code point, one checksum. */
+void test_wcwidth_matches_generator_everywhere(void)
+{
+    uint32_t h = 0x811C9DC5u;
+    for (uint32_t cp = 0; cp <= 0x10FFFFu; cp++)
+        h = (h ^ (uint32_t)tsm_wcwidth(cp)) * 0x01000193u;
+    TEST_ASSERT_EQUAL_HEX32(TSM_WCWIDTH_CHECK, h);
+}
+
+void test_wide_takes_two_cells(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, "a" ZHONG "b");
+    assert_plain(t, 0, 0, 'a');
+    assert_wide(t, 1, 0, 0x4E2D);
+    assert_plain(t, 3, 0, 'b');
+    assert_cursor(t, 4, 0);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_wide_carries_sgr_on_both_halves(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, "\x1b[4;41m" ZHONG);
+    TEST_ASSERT_EQUAL_HEX16(cell(t, 0, 0).bg, cell(t, 1, 0).bg);
+    TEST_ASSERT_TRUE(cell(t, 1, 0).attrs & CELL_ATTR_UNDERLINE);
+    tsm_free(t);
+}
+
+void test_wide_above_bmp_stores_fffd(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, GRIN "x");
+    assert_wide(t, 0, 0, 0xFFFD);
+    assert_plain(t, 2, 0, 'x');
+    assert_cursor(t, 3, 0);
+    tsm_free(t);
+}
+
+void test_zero_width_is_dropped(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, "e" ACUTE "x\xe2\x80\x8d" "y");      /* ZWJ between x and y */
+    assert_plain(t, 0, 0, 'e');
+    assert_plain(t, 1, 0, 'x');
+    assert_plain(t, 2, 0, 'y');
+    assert_cursor(t, 3, 0);
+    tsm_free(t);
+}
+
+void test_noncharacters_never_reach_the_grid(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, "\xef\xb7\x90" "\xef\xb7\xaf");      /* U+FDD0, U+FDEF */
+    assert_plain(t, 0, 0, 0xFFFD);
+    assert_plain(t, 1, 0, 0xFFFD);
+    tsm_free(t);
+}
+
+void test_wide_at_last_column_wraps_first(void)
+{
+    tsm_t *t = tsm_new(5, 3, 0);
+    feed(t, "abcd" ZHONG);
+    assert_plain(t, 3, 0, 'd');
+    assert_plain(t, 4, 0, ' ');
+    assert_wide(t, 0, 1, 0x4E2D);
+    assert_cursor(t, 2, 1);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_wide_filling_the_row_leaves_wrap_pending(void)
+{
+    tsm_t *t = tsm_new(4, 3, 0);
+    feed(t, "ab" ZHONG);
+    assert_wide(t, 2, 0, 0x4E2D);
+    assert_cursor(t, 3, 0);
+    feed(t, "x");
+    assert_wide(t, 2, 0, 0x4E2D);
+    assert_plain(t, 0, 1, 'x');
+    tsm_free(t);
+}
+
+void test_wide_without_autowrap_is_dropped(void)
+{
+    /* xterm drops a wide character that does not fit; the cursor stays. */
+    tsm_t *t = tsm_new(5, 3, 0);
+    feed(t, "\x1b[?7l" "abcd" ZHONG);
+    assert_plain(t, 3, 0, 'd');
+    assert_plain(t, 4, 0, ' ');
+    assert_cursor(t, 4, 0);
+    feed(t, "x");
+    assert_plain(t, 4, 0, 'x');
+    feed(t, "\x1b[4G" WEN);                      /* fits at 3..4 */
+    assert_wide(t, 3, 0, 0x6587);
+    assert_cursor(t, 4, 0);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_wide_in_one_column_terminal_is_dropped(void)
+{
+    tsm_t *t = tsm_new(1, 3, 0);
+    feed(t, ZHONG ZHONG "x");
+    assert_plain(t, 0, 0, 'x');
+    assert_plain(t, 0, 1, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_dropped_half_takes_current_colours(void)
+{
+    /* As an erase leaves it (xterm), not the pair's old colours. */
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, "\x1b[42m" ZHONG "\x1b[44m\r" "x");
+    TEST_ASSERT_EQUAL_HEX16(cell(t, 0, 0).bg, cell(t, 1, 0).bg);
+    assert_plain(t, 1, 0, ' ');
+    tsm_free(t);
+}
+
+void test_overwrite_left_half_drops_right(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "\r" "x");
+    assert_plain(t, 0, 0, 'x');
+    assert_plain(t, 1, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_overwrite_right_half_drops_left(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "\x1b[2G" "x");
+    assert_plain(t, 0, 0, ' ');
+    assert_plain(t, 1, 0, 'x');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_wide_over_two_pairs_drops_both_outer_halves(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG WEN "\x1b[2G" GRIN);           /* lands on 1..2 */
+    assert_plain(t, 0, 0, ' ');
+    assert_wide(t, 1, 0, 0xFFFD);
+    assert_plain(t, 3, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_erase_line_from_right_half(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG WEN "\x1b[2G\x1b[K");
+    for (int c = 0; c < 10; c++) assert_plain(t, c, 0, ' ');
+    tsm_free(t);
+}
+
+void test_erase_line_to_left_half(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG WEN "x" "\x1b[3G\x1b[1K");     /* to the left half of WEN */
+    for (int c = 0; c < 4; c++) assert_plain(t, c, 0, ' ');
+    assert_plain(t, 4, 0, 'x');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_ech_on_right_half(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "x" "\x1b[2G\x1b[X");
+    assert_plain(t, 0, 0, ' ');
+    assert_plain(t, 1, 0, ' ');
+    assert_plain(t, 2, 0, 'x');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_ich_inside_pair_drops_it(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "x" "\x1b[2G\x1b[@");
+    assert_plain(t, 0, 0, ' ');
+    assert_plain(t, 1, 0, ' ');
+    assert_plain(t, 2, 0, ' ');
+    assert_plain(t, 3, 0, 'x');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_ich_pushes_pair_off_the_margin(void)
+{
+    tsm_t *t = tsm_new(4, 3, 0);
+    feed(t, "ab" ZHONG "\x1b[1G\x1b[@");
+    assert_plain(t, 1, 0, 'a');
+    assert_plain(t, 2, 0, 'b');
+    assert_plain(t, 3, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_ich_moves_whole_pair(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "\x1b[1G\x1b[2@");
+    assert_wide(t, 2, 0, 0x4E2D);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_dch_on_left_half_drops_right(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG "x" "\x1b[1G\x1b[P");
+    assert_plain(t, 0, 0, ' ');
+    assert_plain(t, 1, 0, 'x');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_dch_keeps_pair_that_ended_at_the_margin(void)
+{
+    /* From fuzz_termstate. The tail kept a stale right half, and erasing
+     * it blanked the pair that DCH had just moved in. */
+    tsm_t *t = tsm_new(7, 3, 0);
+    feed(t, "\x1b[6G" ZHONG "\x1b[1G\x1b[P");
+    assert_wide(t, 4, 0, 0x4E2D);
+    assert_plain(t, 6, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_dch_between_two_pairs_keeps_neither_half(void)
+{
+    tsm_t *t = tsm_new(10, 3, 0);
+    feed(t, ZHONG WEN "\x1b[2G\x1b[2P");         /* cut both pairs */
+    assert_plain(t, 0, 0, ' ');
+    assert_plain(t, 1, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_insert_mode_wide(void)
+{
+    tsm_t *t = tsm_new(5, 3, 0);
+    feed(t, "abc" "\x1b[1G\x1b[4h" ZHONG);
+    assert_wide(t, 0, 0, 0x4E2D);
+    assert_plain(t, 2, 0, 'a');
+    assert_plain(t, 3, 0, 'b');
+    assert_plain(t, 4, 0, 'c');
+    assert_cursor(t, 2, 0);
+    feed(t, "\x1b[1G" "y");                      /* pushes the pair right */
+    assert_plain(t, 0, 0, 'y');
+    assert_wide(t, 1, 0, 0x4E2D);
+    assert_plain(t, 3, 0, 'a');
+    assert_plain(t, 4, 0, 'b');
+    feed(t, "\x1b[1G" "z");                      /* pair half off the edge */
+    assert_plain(t, 0, 0, 'z');
+    assert_plain(t, 1, 0, 'y');
+    assert_wide(t, 2, 0, 0x4E2D);
+    assert_plain(t, 4, 0, 'a');
+    feed(t, "\x1b[1G" "w");                      /* pair now at the edge */
+    assert_wide(t, 3, 0, 0x4E2D);
+    feed(t, "\x1b[1G" "v");                      /* and half off it */
+    assert_plain(t, 3, 0, 'y');
+    assert_plain(t, 4, 0, ' ');
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_rep_repeats_wide(void)
+{
+    tsm_t *t = tsm_new(5, 3, 0);
+    feed(t, ZHONG "\x1b[2b");
+    assert_wide(t, 0, 0, 0x4E2D);
+    assert_wide(t, 2, 0, 0x4E2D);
+    assert_plain(t, 4, 0, ' ');
+    assert_wide(t, 0, 1, 0x4E2D);
+    assert_cursor(t, 2, 1);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
+void test_wide_survives_scroll_and_history(void)
+{
+    tsm_t *t = tsm_new(4, 2, 4);
+    feed(t, ZHONG "\r\n\r\n");
+    tsm_sb_scroll(t, 1);
+    assert_wide(t, 0, 0, 0x4E2D);
+    tsm_sb_reset(t);
+    assert_pairs(t);
+    tsm_free(t);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -3181,6 +3582,36 @@ int main(void)
     RUN_TEST(test_decstr_forgets_saved_cursor);
     RUN_TEST(test_decstr_keeps_screen_cursor_and_history);
     RUN_TEST(test_decstr_lookalikes_are_ignored);
+
+    /* wide characters */
+    RUN_TEST(test_wcwidth_table);
+    RUN_TEST(test_wcwidth_matches_generator_everywhere);
+    RUN_TEST(test_wide_takes_two_cells);
+    RUN_TEST(test_wide_carries_sgr_on_both_halves);
+    RUN_TEST(test_wide_above_bmp_stores_fffd);
+    RUN_TEST(test_zero_width_is_dropped);
+    RUN_TEST(test_noncharacters_never_reach_the_grid);
+    RUN_TEST(test_wide_at_last_column_wraps_first);
+    RUN_TEST(test_wide_filling_the_row_leaves_wrap_pending);
+    RUN_TEST(test_wide_without_autowrap_is_dropped);
+    RUN_TEST(test_wide_in_one_column_terminal_is_dropped);
+    RUN_TEST(test_dropped_half_takes_current_colours);
+    RUN_TEST(test_overwrite_left_half_drops_right);
+    RUN_TEST(test_overwrite_right_half_drops_left);
+    RUN_TEST(test_wide_over_two_pairs_drops_both_outer_halves);
+    RUN_TEST(test_erase_line_from_right_half);
+    RUN_TEST(test_erase_line_to_left_half);
+    RUN_TEST(test_ech_on_right_half);
+    RUN_TEST(test_ich_inside_pair_drops_it);
+    RUN_TEST(test_ich_pushes_pair_off_the_margin);
+    RUN_TEST(test_ich_moves_whole_pair);
+    RUN_TEST(test_dch_on_left_half_drops_right);
+    RUN_TEST(test_dch_keeps_pair_that_ended_at_the_margin);
+    RUN_TEST(test_dch_between_two_pairs_keeps_neither_half);
+    RUN_TEST(test_insert_mode_wide);
+    RUN_TEST(test_rep_repeats_wide);
+    RUN_TEST(test_wide_survives_scroll_and_history);
+    RUN_TEST(test_csi_rep_matches_literal_printing_wide);
 
     return UNITY_END();
 }

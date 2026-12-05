@@ -5,14 +5,15 @@ cyberdeck_component_register(
                  src/color.c
                  src/charsets.c
                  src/termstate.c
+                 src/wcwidth.c
     INCLUDE_DIRS include
 )
 
 # The parser and terminal model are the ingest hot path; the project's
 # global -Os costs the byte-switch machine ~2.4x vs -O2 (host-measured).
-# Speed-optimize just these two objects. Target build only: the MSVC sim
-# debug flags (/RTC1) reject /O2.
+# Speed-optimize just these objects (wcwidth is the print path's lookup).
+# Target build only: the MSVC sim debug flags (/RTC1) reject /O2.
 if(NOT BUILD_SIMULATOR)
-    set_source_files_properties(src/vtparse.c src/termstate.c
+    set_source_files_properties(src/vtparse.c src/termstate.c src/wcwidth.c
         PROPERTIES COMPILE_OPTIONS "-O2")
 endif()

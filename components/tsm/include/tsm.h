@@ -16,7 +16,7 @@
  * direct cast (or memcpy-free pointer pass) to display_set_text_buffer() is safe.
  *
  * Layout matches terminal_cell_t exactly:
- *   offset 0  cp       uint16_t  Unicode codepoint (BMP, U+0000-U+FFFF).
+ *   offset 0  cp       uint16_t  Unicode codepoint (BMP), U+FFFD above it.
  *   offset 2  fg       uint16_t  foreground RGB565.
  *   offset 4  bg       uint16_t  background RGB565.
  *   offset 6  attrs    uint8_t   primary attribute flags (BOLD/UNDERLINE/...).
@@ -44,7 +44,15 @@ typedef struct {
 /* Extended attributes + cell flags -- attrs2 byte (offset 7) */
 #define CELL_ATTR2_OVERLINE   (1u << 0)   /* SGR 53 */
 #define CELL_ATTR2_PROTECTED  (1u << 1)   /* DECSCA -- protected from erase  */
-#define CELL_ATTR2_WIDE_RIGHT (1u << 2)   /* right-half placeholder of wide glyph */
+#define CELL_ATTR2_WIDE_RIGHT (1u << 2)   /* right half of a wide character  */
+#define CELL_ATTR2_WIDE       (1u << 3)   /* left half: holds the code point */
+
+/* Columns that a printable code point takes: 0, 1 or 2, by glibc rules.
+ * See docs/wide-chars.md. */
+int tsm_wcwidth(uint32_t cp);
+
+/* Every code point below this has width 1. */
+#define TSM_WIDTH_ONE_BELOW 0x300u
 
 /*
  * Dirty row segment.

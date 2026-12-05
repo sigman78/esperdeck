@@ -166,8 +166,14 @@ offset 0  cp       uint16  BMP (Basic Multilingual Plane) codepoint
 offset 2  fg       uint16  foreground RGB565 (pre-converted at SGR parse time)
 offset 4  bg       uint16  background RGB565
 offset 6  attrs    uint8   BOLD | UNDERLINE | INVERSE | BLINK | DIM | ...
-offset 7  attrs2   uint8   OVERLINE | PROTECTED | WIDE_RIGHT
+offset 7  attrs2   uint8   OVERLINE | PROTECTED | WIDE | WIDE_RIGHT
 ```
+
+A wide character (CJK, most emoji) takes a `WIDE` cell and the
+`WIDE_RIGHT` cell after it. `vterm` draws the font's glyph in the left
+cell when the font has one, and otherwise a box across both cells. Code points above U+FFFF are
+stored as U+FFFD after their width is taken. See
+[`wide-chars.md`](wide-chars.md).
 
 `vterm` copies **dirty row-spans** from `tsm`'s grid into the
 internal-DRAM bridge buffer that the ISR reads. The grid lives in PSRAM —
@@ -190,8 +196,9 @@ Because chrome lives in the overlay, it never corrupts the `vterm` cell
 buffer: a full-screen remote app (vim, htop) stays intact behind a menu.
 
 **Terminal cursor.** Two parties touch the cursor. The session task
-reports its position and shape on every flush (`display_set_cursor`),
-even while a menu covers the session. The shell owns a separate gate
+reports its position, width (two cells on a wide character) and shape
+on every flush (`display_set_cursor`), even while a menu covers the
+session. The shell owns a separate gate
 (`display_cursor_gate`). Each screen declares a cursor policy:
 `NAV_CURSOR_HIDE` (the default), `NAV_CURSOR_SHOW` (SESSION) or
 `NAV_CURSOR_UNDER` (the menu). The nav layer walks the stack down from
@@ -212,8 +219,8 @@ cropped, identical glyphs are stored once, rows are run-length coded, and
 10×20 and 12×24 add a shared row palette. Braille is drawn by a rule, and
 a compact index maps each code point to its record. Bold is mostly
 computed by smearing the regular glyph one pixel, left or right per
-glyph; only 80 / 49 / 30 glyphs are stored. The result is 12,068 /
-14,181 / 15,624 B per size, against 31,120 / 76,776 / 91,984 B flat. At boot the selected size is copied into
+glyph; only 80 / 49 / 30 glyphs are stored. The result is 12,090 /
+14,203 / 15,646 B per size, against 31,160 / 76,864 / 92,088 B flat. At boot the selected size is copied into
 internal DRAM. The tables are generated `.c` files, committed. The
 format, the generator, the tests and a worked example are in
 [font-format.md](font-format.md).
@@ -536,6 +543,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 |------|-----------------|---------|
 | `vterm → tsm`, `vterm → display` | the render data plane: cells, cursor, bell, two fx nudges; host messages from `tsm` (title, notifications) stop in `vterm` | fused by design |
 | `vterm → pstatus` | program status reports from `tsm`, stored under the terminal lock | sound |
+| `vterm → font` | `font_has_glyph()`: a wide character the font can draw shows its glyph, otherwise the box | sound |
 | `display → font` | glyph decode, active cell size | sound |
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |

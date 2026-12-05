@@ -49,6 +49,7 @@ typedef struct {
     int      cols;
     bool     cursor;
     int      cur_x, cur_y;
+    int      cur_cells;     /* 2 on a wide character; 0 reads as 1 */
     bool     peek_on;       /* the Tree peek setting */
     bool     card;          /* a notification card is up */
     uint32_t tree;

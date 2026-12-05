@@ -175,10 +175,11 @@ void display_set_text_buffer(const terminal_cell_t *buf, int cols, int rows);
 esp_err_t display_set_backlight(uint8_t brightness);
 
 /**
- * Update the cursor position and shape.
+ * Update the cursor position, width and shape.
  * Called by the terminal whenever the cursor moves or its mode changes.
+ * @p cells is 2 on a wide character, otherwise 1.
  */
-void display_set_cursor(int x, int y, cursor_mode_t mode);
+void display_set_cursor(int x, int y, int cells, cursor_mode_t mode);
 
 /**
  * The shell's cursor gate. Closed, the cursor never draws, whatever
@@ -191,8 +192,9 @@ void display_cursor_gate(bool open);
  *  It ignores the blink phase and overlay cells. */
 bool display_cursor_shown(void);
 
-/** The cursor's cell into @p x, @p y. Returns display_cursor_shown(). */
-bool display_cursor_at(int *x, int *y);
+/** The cursor's first cell into @p x, @p y and its width (1 or 2) into
+ *  @p cells. Returns display_cursor_shown(). */
+bool display_cursor_at(int *x, int *y, int *cells);
 
 /**
  * Drain (read, do not reset) the render-ISR per-chunk cycle bench.

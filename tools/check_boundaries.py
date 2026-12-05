@@ -22,7 +22,8 @@ from pathlib import Path
 # libssh2_esp -> monocypher (the fork's mbedtls.c does the include).
 ALLOWED = {
     "vterm":         {"tsm", "display",    # render data plane, fused by design
-                      "pstatus"},          # stores program status from tsm
+                      "pstatus",           # stores program status from tsm
+                      "font"},             # wide cells: does the font draw it
     "display":       {"font", "board",
                       "esp_lcd"},          # vendored SDK driver (RGB panel)
     "font":          {"board"},

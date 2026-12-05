@@ -28,6 +28,24 @@ static void message(const tsm_msg_t *m, void *user)
     }
 }
 
+/* Every WIDE cell has a WIDE_RIGHT right of it, and every WIDE_RIGHT a WIDE
+ * left of it (docs/wide-chars.md). */
+static void check_pairs(const tsm_cell_t *cells, int cols, int nrows)
+{
+    const uint8_t both = CELL_ATTR2_WIDE | CELL_ATTR2_WIDE_RIGHT;
+    for (int r = 0; r < nrows; ++r) {
+        const tsm_cell_t *row = cells + (size_t)r * (size_t)cols;
+        for (int c = 0; c < cols; ++c) {
+            const uint8_t w = row[c].attrs2 & both;
+            CHECK(w != both);
+            if (w == CELL_ATTR2_WIDE)
+                CHECK(c + 1 < cols && (row[c + 1].attrs2 & both) == CELL_ATTR2_WIDE_RIGHT);
+            if (w == CELL_ATTR2_WIDE_RIGHT)
+                CHECK(c > 0 && (row[c - 1].attrs2 & both) == CELL_ATTR2_WIDE);
+        }
+    }
+}
+
 static void check_terminal(const tsm_t *t)
 {
     check_parser(&t->vtp);
@@ -39,6 +57,9 @@ static void check_terminal(const tsm_t *t)
     CHECK(t->scroll_bot < t->rows);
     CHECK(t->sb_off >= 0 && t->sb_off <= t->sb_len && t->sb_len <= t->sb_max);
     CHECK(t->sb_max == 0 || (t->sb_head >= 0 && t->sb_head < t->sb_max));
+    check_pairs(t->cells, t->cols, t->rows);
+    check_pairs(t->alt_cells, t->cols, t->rows);
+    if (t->sb_max) check_pairs(t->sb_cells, t->cols, t->sb_len);
     for (int r = 0; r < t->rows; ++r) {
         const tsm_row_dirty_t d = tsm_dirty(t)[r];
         CHECK(d.l > d.r || d.r < t->cols);
@@ -63,7 +84,7 @@ static void compare_terminal(const tsm_t *a, const tsm_t *b)
     check_terminal(a); check_terminal(b);
 #define FIELD(f) CHECK(a->f == b->f)
     FIELD(cols); FIELD(rows); FIELD(base); FIELD(alt_base);
-    FIELD(last_glyph); FIELD(cx); FIELD(cy); FIELD(pending_wrap); FIELD(attrs); FIELD(attrs2); FIELD(fg); FIELD(bg);
+    FIELD(last_glyph); FIELD(last_width); FIELD(cx); FIELD(cy); FIELD(pending_wrap); FIELD(attrs); FIELD(attrs2); FIELD(fg); FIELD(bg);
     FIELD(g[0]); FIELD(g[1]); FIELD(gl); FIELD(scroll_top); FIELD(scroll_bot);
     FIELD(sb_max); FIELD(sb_len); FIELD(sb_head); FIELD(sb_off);
     FIELD(mode.lnm); FIELD(mode.irm); FIELD(mode.decom); FIELD(mode.decawm);

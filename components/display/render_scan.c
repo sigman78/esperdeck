@@ -155,11 +155,13 @@ IRAM_ATTR void render_dim_pass(const scan_ctx_t *cx)
 
 static DRAM_ATTR struct {
     int           x, y;
+    int           cells;              /* 1, or 2 on a wide character */
     cursor_mode_t mode;
     uint32_t      blink_count;
     bool          visible;
     bool          gate_open;          /* the shell's veto, see display.h */
-} s_cursor = { .mode = CURSOR_NONE, .visible = true, .gate_open = true };
+} s_cursor = { .cells = 1, .mode = CURSOR_NONE, .visible = true,
+               .gate_open = true };
 
 void display_cursor_gate(bool open)
 {
@@ -172,22 +174,24 @@ bool display_cursor_shown(void)
            s_cursor.x >= 0 && s_cursor.y >= 0;
 }
 
-bool display_cursor_at(int *x, int *y)
+bool display_cursor_at(int *x, int *y, int *cells)
 {
-    *x = s_cursor.x;
-    *y = s_cursor.y;
+    *x     = s_cursor.x;
+    *y     = s_cursor.y;
+    *cells = s_cursor.cells;
     return display_cursor_shown();
 }
 
-void display_set_cursor(int x, int y, cursor_mode_t mode)
+void display_set_cursor(int x, int y, int cells, cursor_mode_t mode)
 {
     if (x != s_cursor.x || y != s_cursor.y) {
         s_cursor.blink_count = 0;
         s_cursor.visible     = true;
     }
-    s_cursor.x    = x;
-    s_cursor.y    = y;
-    s_cursor.mode = mode;
+    s_cursor.x     = x;
+    s_cursor.y     = y;
+    s_cursor.cells = cells == 2 ? 2 : 1;
+    s_cursor.mode  = mode;
 }
 
 IRAM_ATTR void render_cursor_tick(void)
@@ -209,6 +213,9 @@ IRAM_ATTR void render_cursor_pass(const scan_ctx_t *cx, int char_row)
         return;
 
     const int col_words = g_rs.fw >> 1;
+    const int cells = s_cursor.cells == 2 && s_cursor.x + 1 < cx->ncols &&
+                      !render_cache_overlay_covers(s_cursor.x + 1, char_row)
+                      ? 2 : 1;
     int first = 0;
 
     if (s_cursor.mode == CURSOR_UNDERSCORE) {
@@ -219,7 +226,7 @@ IRAM_ATTR void render_cursor_pass(const scan_ctx_t *cx, int char_row)
         uint32_t *const line = (uint32_t *)(cx->dst + n * DISPLAY_WIDTH);
         const int koff = cx->xoff ? cx->xoff[n] : 0;
         int w0 = koff + s_cursor.x * col_words;
-        int w1 = w0 + col_words;
+        int w1 = w0 + cells * col_words;
         if (w0 < 0)       w0 = 0;
         if (w1 > SCAN_NW) w1 = SCAN_NW;
         for (int w = w0; w < w1; w++) line[w] ^= 0xFFFFFFFFu;
