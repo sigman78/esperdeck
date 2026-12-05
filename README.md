@@ -98,6 +98,11 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
   shortcuts.
 - [`docs/mosh.md`](docs/mosh.md) — proposal, not built: mosh as a second
   transport beside SSH, to survive Wi-Fi drops and address changes.
+- [`docs/memmap.md`](docs/memmap.md) — measured memory map (internal
+  RAM, PSRAM, flash) and a tiered plan to free internal RAM.
+- [`docs/wide-chars.md`](docs/wide-chars.md) — proposal, not built:
+  correct widths for CJK, emoji and combining marks, then real CJK
+  glyphs from a compressed 16 px font upscaled at run time.
 - [`docs/idf6-migration.md`](docs/idf6-migration.md) — the ESP-IDF 6 move and
   libssh2 on Mbed TLS 4 (PSA port); [`docs/ssh-stack-options.md`](docs/ssh-stack-options.md)
   weighs the alternatives (wolfSSH, libssh, PSA port) and when to switch.

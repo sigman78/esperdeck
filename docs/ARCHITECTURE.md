@@ -608,7 +608,8 @@ The device build lives or dies by *where* memory sits.
   `MALLOC_CAP_INTERNAL` explicitly.
 
 See `sdkconfig.defaults` for the load-bearing settings; the reasoning is
-inline there.
+inline there. Measured sizes, and a plan to free internal RAM, are in
+[memmap.md](memmap.md).
 
 ---
 
