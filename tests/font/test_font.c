@@ -245,7 +245,7 @@ static void test_tui_symbols_have_distinct_bitmaps(void)
 
 static void test_related_symbols_mirror(void)
 {
-    const uint16_t pairs[][2] = {{0x276F, 0x276E}, {0x25D0, 0x25D1}};
+    const uint16_t pairs[][2] = {{0x276F, 0x276E}, {0x25D0, 0x25D1}, {0xFDD0, 0xFDD1}};
     uint8_t left[GB], right[GB];
     for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
         font_decode_glyph(pairs[i][0], false, left);

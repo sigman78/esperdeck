@@ -20,6 +20,8 @@ static const symbol_golden_t symbol_golden[] = {
     {0x26A0, 0xBC50F2DDu},
     {0x276E, 0x408F4B14u},
     {0x276F, 0x15A4AC83u},
+    {0xFDD0, 0xB54AE514u},
+    {0xFDD1, 0x47D55AB2u},
 };
 #elif FONT_RT_10X20
 static const symbol_golden_t symbol_golden[] = {
@@ -38,6 +40,8 @@ static const symbol_golden_t symbol_golden[] = {
     {0x26A0, 0xCFEBDF50u},
     {0x276E, 0x207DCD01u},
     {0x276F, 0x62D21808u},
+    {0xFDD0, 0x119F4E56u},
+    {0xFDD1, 0xA30BB388u},
 };
 #elif FONT_RT_12X24
 static const symbol_golden_t symbol_golden[] = {
@@ -56,5 +60,7 @@ static const symbol_golden_t symbol_golden[] = {
     {0x26A0, 0xB73EB4A2u},
     {0x276E, 0xD423CC20u},
     {0x276F, 0xDDA20DA1u},
+    {0xFDD0, 0x15231DBBu},
+    {0xFDD1, 0xD224A9DAu},
 };
 #endif

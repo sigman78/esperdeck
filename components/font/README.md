@@ -2,7 +2,7 @@
 
 `terminus8x16.c`, `terminus10x20.c`, and `terminus12x24.c` are committed
 generated Esperdeck font tables. They combine pinned Terminus Font 4.49.1
-BDFs with 15 original symbols from `tui_symbols.json`, all under the
+BDFs with 17 original symbols from `tui_symbols.json`, all under the
 [SIL Open Font License 1.1](LICENSE).
 
 The table format, the decoder and the generator are described in
@@ -25,6 +25,8 @@ The table format, the decoder and the generator are described in
 | U+26A0 | ⚠ | Warning sign |
 | U+276E | ❮ | Heavy left-pointing angle quotation mark ornament |
 | U+276F | ❯ | Heavy right-pointing angle quotation mark ornament |
+| U+FDD0 | | Wide-character box, left half (a noncharacter; vterm only) |
+| U+FDD1 | | Wide-character box, right half (a noncharacter; vterm only) |
 
 The circle-phase names and fill directions follow the
 [Unicode Geometric Shapes chart](https://www.unicode.org/charts/PDF/U25A0.pdf).
@@ -65,6 +67,6 @@ symbol drawings as CRC32 values over decoded rows (one byte per row at
 independent of the compressor and are not rewritten by regeneration.
 Review pixels before updating a symbol's reference.
 
-The C tests also check that the chevrons and left/right circle phases mirror each other.
+The C tests also check that the chevrons, the left/right circle phases and the box halves mirror each other.
 Generator self-verification checks every merged range, including its
 question-mark fallback gaps, against the source cells.
