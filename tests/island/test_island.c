@@ -249,6 +249,19 @@ void test_text_up_means_whole_cells_and_full_width(void)
     }
 }
 
+void test_wide_cursor_right_half_counts(void)
+{
+    island_in_t in = in_for(rep("state=working"));
+    run(&in, 600);
+    in.cursor = true;
+    in.cur_x = 29;               /* centre 30..49 */
+    run(&in, 16);
+    TEST_ASSERT_EQUAL_INT(ISLAND_CENTRE, I.slot);
+    in.cur_cells = 2;            /* right half at 30 */
+    run(&in, 16);
+    TEST_ASSERT_EQUAL_INT(ISLAND_RIGHT, I.slot);
+}
+
 void test_cursor_on_other_rows_is_ignored(void)
 {
     island_in_t in = in_for(rep("state=working"));
@@ -570,6 +583,7 @@ int main(void)
     RUN_TEST(test_remembers_several_dismissals);
     RUN_TEST(test_cursor_slides_it_aside_then_back_after_2s);
     RUN_TEST(test_text_up_means_whole_cells_and_full_width);
+    RUN_TEST(test_wide_cursor_right_half_counts);
     RUN_TEST(test_cursor_on_other_rows_is_ignored);
     RUN_TEST(test_aside_holds_centre_for_2s);
     RUN_TEST(test_cells_cover_the_drawn_span);

@@ -12,7 +12,7 @@
  *   - CSI: params, defaults, prefix markers, sub-params, intermediates.
  *   - OSC: BEL-terminated, ESC \-terminated, truncation.
  *   - DCS: entry and ESC \-termination stub.
- *   - UTF-8: 2-byte, 3-byte, 4-byte (→ U+FFFD), split feeds,
+ *   - UTF-8: 2-byte, 3-byte, 4-byte (printed whole; U+FFFD in OSC), split feeds,
  *             stray continuation, interrupted by ESC, invalid lead.
  *   - GROUND fast-path run scanner: multi-flush, exact-64 boundary, runs
  *             interrupted by ESC/UTF-8/DEL/C1, CR/LF-separated runs.
@@ -772,14 +772,16 @@ void test_utf8_3byte(void)
     TEST_ASSERT_EQUAL_UINT32(0x2554u, g_events[0].as_print.cps[0]);
 }
 
-void test_utf8_4byte_replaced_with_fffd(void)
+void test_utf8_4byte_printed_whole(void)
 {
-    /* U+1F600 (an SMP emoji) with an unsupported font falls back to U+FFFD. */
-    uint8_t bs[] = { 0xF0, 0x9F, 0x98, 0x80 };
-    feed_bytes(bs, 4);
+    /* U+1F600 (an SMP emoji) reaches print intact: tsm needs it for the
+     * width. The highest code point U+10FFFF does too. */
+    uint8_t bs[] = { 0xF0, 0x9F, 0x98, 0x80, 0xF4, 0x8F, 0xBF, 0xBF };
+    feed_bytes(bs, sizeof bs);
     TEST_ASSERT_EQUAL_INT(1, g_event_count);
-    TEST_ASSERT_EQUAL_INT(1, g_events[0].as_print.ncp);
-    TEST_ASSERT_EQUAL_UINT32(0xFFFDu, g_events[0].as_print.cps[0]);
+    TEST_ASSERT_EQUAL_INT(2, g_events[0].as_print.ncp);
+    TEST_ASSERT_EQUAL_UINT32(0x1F600u, g_events[0].as_print.cps[0]);
+    TEST_ASSERT_EQUAL_UINT32(0x10FFFFu, g_events[0].as_print.cps[1]);
 }
 
 void test_utf8_split_across_feeds(void)
@@ -1284,7 +1286,7 @@ int main(void)
     /* UTF-8 */
     RUN_TEST(test_utf8_2byte);
     RUN_TEST(test_utf8_3byte);
-    RUN_TEST(test_utf8_4byte_replaced_with_fffd);
+    RUN_TEST(test_utf8_4byte_printed_whole);
     RUN_TEST(test_utf8_split_across_feeds);
     RUN_TEST(test_utf8_3byte_split_three_feeds);
     RUN_TEST(test_csi_params_split_across_feeds);

@@ -501,17 +501,18 @@ void vtparse_feed(vtparse_t *p, const uint8_t *data, size_t len)
                 p->utf8_cp = (p->utf8_cp << 6) | (b & 0x3Fu);
                 if (--p->utf8_remain == 0) {
                     uint32_t cp = p->utf8_cp;
-                    /* Reject overlong forms, surrogates and out-of-BMP
-                     * (unsupported font). */
+                    /* Reject overlong forms and surrogates. Print takes
+                     * the whole range so tsm can count emoji as two
+                     * columns; OSC text stays in the BMP. */
                     if (unlikely(cp < p->utf8_min ||
                         (cp >= 0xD800u && cp <= 0xDFFFu) ||
-                        cp > 0xFFFFu)) {
+                        cp > 0x10FFFFu)) {
                         cp = 0xFFFDu;
                     }
                     if (likely(p->state == VTP_ST_GROUND))
                         append_print(p, cp);
                     else if (p->state == VTP_ST_OSC_STRING)
-                        osc_put(p, cp);
+                        osc_put(p, cp > 0xFFFFu ? 0xFFFDu : cp);
                 }
                 continue;
             }

@@ -92,6 +92,7 @@ struct tsm_s {
     bool pending_wrap;  /* next print triggers newline (auto-wrap pending) */
 
     uint16_t last_glyph; /* REP source; zero when no graphic is available */
+    uint8_t  last_width; /* columns last_glyph took: 1 or 2 */
 
     /* Current SGR state */
     uint8_t  attrs;

@@ -100,9 +100,10 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
   transport beside SSH, to survive Wi-Fi drops and address changes.
 - [`docs/memmap.md`](docs/memmap.md) — measured memory map (internal
   RAM, PSRAM, flash) and a tiered plan to free internal RAM.
-- [`docs/wide-chars.md`](docs/wide-chars.md) — proposal, not built:
-  correct widths for CJK, emoji and combining marks, then real CJK
-  glyphs from a compressed 16 px font upscaled at run time.
+- [`docs/wide-chars.md`](docs/wide-chars.md) — stage 1 built: correct
+  widths for CJK, emoji and combining marks, a two-cell box and cursor.
+  Proposal for the rest: real CJK glyphs from a compressed 16 px font
+  upscaled at run time.
 - [`docs/serial.md`](docs/serial.md) — proposal, not built: a serial
   terminal over the UART header, RS-485, USB host or an I2C UART bridge.
 - [`docs/file-transfer.md`](docs/file-transfer.md) — research, not built:

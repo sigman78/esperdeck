@@ -166,8 +166,14 @@ offset 0  cp       uint16  BMP (Basic Multilingual Plane) codepoint
 offset 2  fg       uint16  foreground RGB565 (pre-converted at SGR parse time)
 offset 4  bg       uint16  background RGB565
 offset 6  attrs    uint8   BOLD | UNDERLINE | INVERSE | BLINK | DIM | ...
-offset 7  attrs2   uint8   OVERLINE | PROTECTED | WIDE_RIGHT
+offset 7  attrs2   uint8   OVERLINE | PROTECTED | WIDE | WIDE_RIGHT
 ```
+
+A wide character (CJK, most emoji) takes a `WIDE` cell and the
+`WIDE_RIGHT` cell after it; `vterm` draws the pair as two box-half
+glyphs until the font has CJK glyphs. Code points above U+FFFF are
+stored as U+FFFD after their width is taken. See
+[`wide-chars.md`](wide-chars.md).
 
 `vterm` copies **dirty row-spans** from `tsm`'s grid into the
 internal-DRAM bridge buffer that the ISR reads. The grid lives in PSRAM —
@@ -190,8 +196,9 @@ Because chrome lives in the overlay, it never corrupts the `vterm` cell
 buffer: a full-screen remote app (vim, htop) stays intact behind a menu.
 
 **Terminal cursor.** Two parties touch the cursor. The session task
-reports its position and shape on every flush (`display_set_cursor`),
-even while a menu covers the session. The shell owns a separate gate
+reports its position, width (two cells on a wide character) and shape
+on every flush (`display_set_cursor`), even while a menu covers the
+session. The shell owns a separate gate
 (`display_cursor_gate`). Each screen declares a cursor policy:
 `NAV_CURSOR_HIDE` (the default), `NAV_CURSOR_SHOW` (SESSION) or
 `NAV_CURSOR_UNDER` (the menu). The nav layer walks the stack down from

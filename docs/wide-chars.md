@@ -1,6 +1,7 @@
 # Wide characters: CJK, emoji and zero-width marks
 
-Status: proposal, nothing built. Written 2026-12-04.
+Status: stage 1 built (branch `feat/wide-chars`); stages 2–5 are
+proposals. Written 2026-12-04.
 
 Some characters take two terminal columns. These are CJK (Chinese,
 Japanese and Korean) ideographs, kana, Hangul, fullwidth forms and most
@@ -13,7 +14,7 @@ This note covers what breaks today, the fix in stages, the memory
 budget, and two measurements: how small a CJK bitmap font compresses,
 and how to make the larger font sizes from a 16-pixel font.
 
-## What happens today
+## Before stage 1
 
 - **Every character takes one cell.** tsm has no width table.
   `CELL_ATTR2_WIDE_RIGHT` is defined in `tsm.h` but nothing sets it or
@@ -33,7 +34,7 @@ of the line. This is a correctness bug today, not a missing feature.
 
 | Stage | What it does | Cost | Depends on |
 |---|---|---|---|
-| 1 | Correct widths; wide characters show a two-cell box | a few KB of flash, no DRAM, no ISR change | nothing |
+| 1 | Correct widths; wide characters show a two-cell box | 1.5 KB of flash, no DRAM; the cursor pass draws two cells | nothing |
 | 2 | Real CJK glyphs at 8×16, from a 16 px font | about 0.7 MB flash, 8 KB DRAM | stage 1 |
 | 3 | The same glyphs at 10×20 and 12×24, generated at run time | a few hundred bytes of code | stage 2 |
 | 4 | Monochrome emoji above U+FFFF | one cell flag, more font data | stage 2 |
@@ -44,67 +45,158 @@ CJK glyph is ever drawn.
 
 ## Stage 1: correct widths
 
+Status: built on branch `feat/wide-chars` (2026-12-04), host-tested and
+fuzzed, not yet run on the deck.
+
 ### Width table
 
-A generated range table gives each code point a width of 0, 1 or 2:
+`tools/gen_wcwidth.py` generates `components/tsm/src/wcwidth_table.h`
+from the Unicode Character Database. The generator follows glibc's
+rules, so the deck agrees with what Linux hosts compute:
 
-- **2:** East Asian Wide and Fullwidth, plus emoji with default emoji
+- **2:** East Asian Wide and Fullwidth (including unassigned code
+  points in the CJK and Hangul blocks), plus emoji with default emoji
   presentation.
-- **0:** combining marks, the zero-width joiner, variation selectors
-  and other default-ignorable characters.
+- **0:** nonspacing and enclosing marks (Mn, Me), format characters
+  (Cf) except U+00AD and the prepended concatenation marks, Hangul
+  medial vowels and final consonants (U+1160..U+11FF, U+D7B0..U+D7FF),
+  and U+200B.
 - **1:** everything else, including East Asian Ambiguous characters
   (box drawing, Cyrillic, Greek). This matches xterm and glibc outside
   CJK locales. The deck's own UI and Cyrillic text depend on it.
 - **Private Use Area:** 1, so Nerd Font and powerline symbols keep
   their current width.
 
-Hosts must agree with the table. Emoji widths changed in Unicode 9,
-and glibc and ncurses follow newer Unicode releases with a lag. The
-table should track the Unicode version of current glibc, and the
-generator should name that version in the table's header. A
-mismatch only misplaces the characters whose width changed.
+The table is pinned to **Unicode 16.0.0**; its header names the
+version. The output was checked against glibc 2.32 (Unicode 13) over
+every code point: the only differences are unassigned code points in
+wide blocks, which glibc reports as -1 and the deck as 2. Hosts on
+older glibc see newer emoji as width 1. A mismatch only misplaces
+the characters whose width changed.
 
-### What tsm has to do
+The table takes 1,452 bytes of flash, down from 2,632 for a plain list
+of 32-bit runs:
 
-- **Width before substitution.** The parser must look up the width
-  from the real code point before it turns a code point above U+FFFF
-  into U+FFFD. Otherwise every emoji counts as one column.
-- **Printing a wide character.** It writes the code point in the left
-  cell and `WIDE_RIGHT` in the right cell, then moves the cursor by
-  two.
-- **Last column.** A wide character that would start in the last
-  column wraps first when autowrap is on. With autowrap off, follow
-  what xterm does; check it in a real xterm before coding.
-- **Half overwrites.** Writing, erasing or overwriting either half of
-  a pair clears the other half to a blank. ECH, DCH, ICH (erase,
-  delete and insert characters), insert mode and scroll-region edges
-  all follow this rule.
-- **Width 0.** A zero-width character does not move the cursor and is
-  not stored. The base character stays as is. Hosts normally send
-  precomposed (NFC) text, so this loses little.
-- **Cursor.** A block cursor on a wide character covers both cells,
-  as in xterm.
+| Part | Size | What it holds |
+|---|---|---|
+| Plain pages | 128 B | one bit per 64-code-point BMP page: the whole page has width 1 |
+| Wide pages | 128 B | the same for pages that are wholly width 2 (CJK, Hangul) |
+| Run index | 124 B | one entry per 16 runs: start code point and byte offset |
+| Runs | 1,072 B | 488 runs of width 0 or 2, as varint gap and length |
+
+Code points below U+0300 never reach the table. Most other text is
+answered by one of the two page bitmaps. The rest, mainly combining
+marks and code points above U+FFFF, takes a binary search of the index
+and at most 16 run decodes. A host test checks every code point against
+a checksum the generator emits.
+
+Host timing per lookup, against the earlier flat table (x86, -O2):
+
+| Text | Flat table | Compressed |
+|---|---|---|
+| Cyrillic, box drawing, braille, math | 7–11 ns | 2 ns |
+| CJK, Hangul | 17–18 ns | 2 ns |
+| Greek and Cyrillic mixed | 10 ns | 6 ns |
+| Combining marks | 8 ns | 8 ns |
+| Emoji (above U+FFFF) | 17 ns | 26 ns |
+
+Emoji are the only slower case. The page bitmaps cover only the BMP,
+and emoji are rare in terminal output.
+
+The whole print path (`tsm_feed`, 100×30 screen, host, -O2) changes as
+follows against master:
+
+| Text | Master | Stage 1 |
+|---|---|---|
+| ASCII | 4.0 ns/byte | 4.2 ns/byte |
+| ASCII with SGR | 8.5 ns/byte | 8.8 ns/byte |
+| Box drawing and braille | 2.8 ns/byte | 3.4 ns/byte |
+| Cyrillic | 3.7 ns/byte | 4.5 ns/byte |
+| CJK | 3.4 ns/byte | 6.5 ns/byte |
+| Emoji | 2.6 ns/byte | 6.1 ns/byte |
+
+ASCII and Latin-1 skip the lookup. Wide characters take the
+per-glyph path; master printed them wrongly, in one cell. The deck has
+not been measured.
+
+### What tsm does
+
+The chosen behaviour follows xterm wherever terminals disagree. The
+xterm, VTE, kitty, foot and alacritty sources were read (2026-12-04
+snapshots), not run.
+
+- **Width before substitution.** `vtparse.c` passes every valid code
+  point up to U+10FFFF. tsm looks up the width from the real code
+  point and only then stores code points above U+FFFF as U+FFFD.
+- **Printing a wide character** writes the code point and
+  `CELL_ATTR2_WIDE` in the left cell, a blank with
+  `CELL_ATTR2_WIDE_RIGHT` in the right cell, both with the current
+  SGR (Select Graphic Rendition), and moves the cursor by two.
+- **Last column, autowrap on:** the character wraps first and leaves
+  the last cell untouched (xterm, VTE, kitty).
+- **Last column, autowrap off:** the character is dropped and the
+  cursor stays (xterm, alacritty). VTE and kitty move it back one
+  column instead.
+- **One-column terminal:** a wide character is dropped (xterm, kitty).
+- **Half overwrites.** Printing over either half, EL and ED (erase in
+  line and in display), ECH, DCH, ICH (erase, delete and insert
+  characters) and insert mode turn the other half into a blank in the
+  current colours, as an erase leaves it (xterm). VTE, kitty and
+  alacritty keep that cell's own colours; foot and alacritty skip
+  the repair for erase, ICH and DCH.
+- **ICH** that pushes a left half off the right margin blanks it.
+- **REP** (repeat) repeats a wide character as wide.
+- **Width 0.** A zero-width character is dropped: it does not move the
+  cursor and is not stored. xterm and the others attach it to the
+  previous cell; the deck cannot draw that, and hosts normally send
+  precomposed (NFC) text.
+- **Pair invariant.** Every `WIDE` cell has a `WIDE_RIGHT` cell right of
+  it and the other way round, on the live grid, the alternate screen
+  and in history. The fuzz target checks it after every input.
 
 ### What the display draws
 
-Until stage 2, a wide character shows a box across its two cells. The
-box is made of two new symbols in `tui_symbols.json`: a left half and
-a right half. That is ordinary per-cell glyph data, so the render ISR
-(interrupt service routine) does no new work per pixel.
+Until stage 2, a wide character shows a box across its two cells.
+vterm draws the left half as U+FDD0 and the right half as U+FDD1. These
+are Unicode noncharacters, which no host sends: tsm stores U+FDD0..U+FDEF
+from the host as U+FFFD. The two box halves are entries in
+`tui_symbols.json` at all three sizes, 22 bytes per font. They
+are ordinary glyph data, so the render ISR (interrupt service routine)
+does no new work per pixel.
+
+### Cursor
+
+- **Width.** On a wide character the block cursor covers both cells,
+  and the right half of a pair counts as the pair (xterm, VTE,
+  alacritty). `display_set_cursor()` takes the width; the cursor pass
+  inverts two cells instead of one.
+- **Overlays.** If an overlay covers the right cell, the cursor draws
+  one cell. The status island treats a two-cell cursor as two cells
+  when it decides whether to step aside.
+- **Position after a wide character in the last column.** The cursor
+  stays on the last column with wrap pending, as after any printed
+  character. A cursor position report says the last column, as xterm,
+  VTE, foot and alacritty do (kitty reports the next line).
+
+### Not verified
+
+These were read from source, not run against a real terminal:
+
+- the drop at the last column with autowrap off: xterm also drops the
+  rest of the same text run, which tsm does not copy;
+- the colours of a blanked half (current colours, xterm) against VTE's
+  own-colours rule;
+- how vim, tmux and htop look with the deck's rules. A session on the
+  deck is the next check.
 
 ### Tests
 
-All of stage 1 is host-testable in `tests/tsm`:
-
-- wrap at the last column;
-- overwriting the left and the right half;
-- ICH and DCH across a pair;
-- insert mode;
-- an emoji above U+FFFF;
-- a combining mark after an ASCII letter.
-
-The fuzz target should also check that the pair invariant holds:
-every `WIDE_RIGHT` cell sits right of a wide left cell.
+`tests/tsm` covers each rule above: wrap and drop at the last column,
+both half overwrites, EL, ECH, ICH and DCH across a pair, insert mode,
+REP of a wide character against literal printing, an emoji above
+U+FFFF, zero-width marks, noncharacters, scrollback, and the width
+table at every code point. `tests/font` checks the two box glyphs and
+that they mirror each other. `tests/island` checks the two-cell cursor.
 
 ## Stage 2: real CJK glyphs at 8×16
 

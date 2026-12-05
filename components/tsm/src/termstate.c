@@ -105,9 +105,48 @@ static inline tsm_cell_t blank_cell(tsm_t *t)
                          .attrs = 0, .attrs2 = 0 };
 }
 
+#define WIDE_BITS (CELL_ATTR2_WIDE | CELL_ATTR2_WIDE_RIGHT)
+
+/* Blank one half of a pair that loses its other half. Use the current
+ * colours, as an erase does (xterm). */
+static void drop_half(tsm_t *t, int row, int col)
+{
+    *cell_at(t, col, row) = blank_cell(t);
+    mark_dirty(t, row, col, col);
+}
+
+/* Call before cells [l, r] change. A pair across either edge loses its
+ * half outside the range. */
+static inline void split_pairs(tsm_t *t, int row, int l, int r)
+{
+    const tsm_cell_t *rp = row_ptr(t, row);
+    if (!((rp[l].attrs2 | rp[r].attrs2) & WIDE_BITS)) return;
+    if (rp[l].attrs2 & CELL_ATTR2_WIDE_RIGHT) drop_half(t, row, l - 1);
+    if (rp[r].attrs2 & CELL_ATTR2_WIDE)       drop_half(t, row, r + 1);
+}
+
+/* Shift [col, cols) right by n and blank the gap (ICH, insert mode). A pair
+ * cut at col goes; a pair pushed half off the right margin goes. */
+static void insert_blanks(tsm_t *t, int row, int col, int n)
+{
+    const int cols = t->cols;
+    if (n > cols - col) n = cols - col;
+    tsm_cell_t *rp = row_ptr(t, row);
+    if (rp[col].attrs2 & CELL_ATTR2_WIDE_RIGHT) {
+        drop_half(t, row, col - 1);
+        drop_half(t, row, col);
+    }
+    memmove(&rp[col + n], &rp[col], (size_t)(cols - col - n) * sizeof(tsm_cell_t));
+    const tsm_cell_t b = blank_cell(t);
+    for (int c = col; c < col + n; c++) rp[c] = b;
+    if (rp[cols - 1].attrs2 & CELL_ATTR2_WIDE) drop_half(t, row, cols - 1);
+    mark_dirty(t, row, col, cols - 1);
+}
+
 /* Erase columns [l, r] on row with current bg color. */
 static inline void erase_range(tsm_t *t, int row, int l, int r)
 {
+    split_pairs(t, row, l, r);
     tsm_cell_t b = blank_cell(t);
     for (int c = l; c <= r; c++)
         *cell_at(t, c, row) = b;
@@ -429,34 +468,60 @@ static void do_sgr(tsm_t *t, const int32_t *params, int nparams)
     }
 }
 
+/* Print one glyph of width 1 or 2 at the cursor. As xterm: a wide glyph
+ * at the last column wraps first and leaves that cell. Without autowrap,
+ * or in one column, tsm drops it. */
+static void put_glyph(tsm_t *t, uint16_t glyph, int w)
+{
+    if (w == 2 && t->cols < 2) return;
+    if (t->pending_wrap) do_wrap(t);
+    if (w == 2 && t->cx == t->cols - 1) {
+        if (!t->mode.decawm) return;
+        do_wrap(t);
+    }
+    const int cx = t->cx, cy = t->cy;
+    if (t->mode.irm) insert_blanks(t, cy, cx, w);
+    split_pairs(t, cy, cx, cx + w - 1);
+
+    tsm_cell_t *c = cell_at(t, cx, cy);
+    c[0] = (tsm_cell_t){ .cp = glyph, .fg = t->fg, .bg = t->bg,
+                         .attrs = t->attrs, .attrs2 = t->attrs2 };
+    if (w == 2) {
+        c[1] = c[0];
+        c[1].cp      = ' ';
+        c[0].attrs2 |= CELL_ATTR2_WIDE;
+        c[1].attrs2 |= CELL_ATTR2_WIDE_RIGHT;
+    }
+    mark_dirty(t, cy, cx, cx + w - 1);
+    t->last_glyph = glyph;
+    t->last_width = (uint8_t)w;
+
+    if (cx + w < t->cols) {
+        t->cx = cx + w;
+    } else {
+        t->cx = t->cols - 1;
+        if (t->mode.decawm) t->pending_wrap = true;
+    }
+}
+
 /* Keep REP independent of cursor position, including a parked right margin. */
 static void do_rep(tsm_t *t, int32_t count)
 {
     if (!t->last_glyph) return;
-
-    tsm_cell_t tmpl = { .cp = t->last_glyph,
-                        .fg = t->fg, .bg = t->bg,
-                        .attrs = t->attrs, .attrs2 = t->attrs2 };
+    const int w   = t->last_width == 2 && t->cols >= 2 ? 2 : 1;
+    const int per = t->cols / w;          /* glyphs per row once wrapping */
 
     int n = count < 1 ? 1 : count;
     /* Once the viewport and history contain this glyph, whole further rows
-     * leave their contents unchanged. Retain the column remainder so cursor,
-     * pending wrap and the final partial row match literal printing. */
-    int64_t settle = ((int64_t)t->rows + t->sb_max + 1) * t->cols;
-    if (n > settle) n = (int)(settle + (n - settle) % t->cols);
+     * leave their contents unchanged. Retain the per-row remainder so cursor,
+     * pending wrap and the final partial row match literal printing. At an
+     * odd width, a wide glyph never writes the last cell of a row. Old rows
+     * keep that cell until they leave history, so allow one more screen. */
+    int64_t settle = ((int64_t)t->rows * (w == 2 ? 2 : 1) + t->sb_max + 1) * per;
+    if (n > settle) n = (int)(settle + (n - settle) % per);
     if (!t->mode.decawm && n > t->cols) n = t->cols;
-    while (n-- > 0) {
-        if (t->pending_wrap) do_wrap(t);
-        if (t->mode.irm && t->cx + 1 < t->cols) {
-            memmove(cell_at(t, t->cx + 1, t->cy),
-                    cell_at(t, t->cx,     t->cy),
-                    (size_t)(t->cols - t->cx - 1) * sizeof(tsm_cell_t));
-            mark_dirty(t, t->cy, t->cx, t->cols - 1);
-        }
-        *cell_at(t, t->cx, t->cy) = tmpl;
-        mark_dirty(t, t->cy, t->cx, t->cx);
-        cursor_advance(t);
-    }
+    const uint16_t glyph = t->last_glyph;
+    while (n-- > 0) put_glyph(t, glyph, w);
 }
 
 /* DECSET / DECRST for one private mode number. */
@@ -808,24 +873,20 @@ static void do_csi(tsm_t *t, uint8_t prefix, uint8_t intermediate, uint8_t final
         break;
     }
     case '@': /* ICH — insert characters */
-    {
-        int n = (int)(p1 < 1 ? 1 : p1);
-        if (n > t->cols - t->cx) n = t->cols - t->cx;
-        memmove(cell_at(t, t->cx + n, t->cy),
-                cell_at(t, t->cx,     t->cy),
-                (size_t)(t->cols - t->cx - n) * sizeof(tsm_cell_t));
-        erase_range(t, t->cy, t->cx, t->cx + n - 1);
-        mark_dirty(t, t->cy, t->cx, t->cols - 1);
+        insert_blanks(t, t->cy, t->cx, (int)(p1 < 1 ? 1 : p1));
         break;
-    }
     case 'P': /* DCH — delete characters */
     {
         int n = (int)(p1 < 1 ? 1 : p1);
         if (n > t->cols - t->cx) n = t->cols - t->cx;
+        split_pairs(t, t->cy, t->cx, t->cx + n - 1);
         memmove(cell_at(t, t->cx,     t->cy),
                 cell_at(t, t->cx + n, t->cy),
                 (size_t)(t->cols - t->cx - n) * sizeof(tsm_cell_t));
-        erase_range(t, t->cy, t->cols - n, t->cols - 1);
+        /* The tail holds stale copies of moved cells: blank it without
+         * erase_range(), whose pair check would read them. */
+        const tsm_cell_t b = blank_cell(t);
+        for (int c = t->cols - n; c < t->cols; c++) *cell_at(t, c, t->cy) = b;
         mark_dirty(t, t->cy, t->cx, t->cols - 1);
         break;
     }
@@ -909,6 +970,7 @@ static void do_hard_reset(tsm_t *t)
     memset(&t->mode, 0, sizeof(t->mode));
     t->mode.decawm = true; t->mode.dectcem = true;
     t->last_glyph = 0;
+    t->last_width = 0;
     t->pending_wrap = false;
     reset_cursor_slot(&t->saved);
     reset_cursor_slot(&t->alt_saved);
@@ -1081,42 +1143,34 @@ static void do_c0(tsm_t *t, uint8_t byte)
     }
 }
 
+/* The glyph a printed code point stores. U+FDD0..U+FDEF are noncharacters
+ * that the display uses for its own wide-character box, so remote text
+ * never stores them. Above the BMP only the width survives (stage 1). */
+static inline uint16_t store_glyph(uint32_t cp)
+{
+    if (cp > 0xFFFFu || (cp >= 0xFDD0u && cp <= 0xFDEFu)) return 0xFFFDu;
+    return (uint16_t)cp;
+}
+
 static void do_print_span_irm(tsm_t *t, const uint32_t *cps, int count)
 {
     for (int i = 0; i < count; i++) {
         uint32_t cp = cps[i];
-        uint16_t glyph;
         if (cp < 0x80u) {
-            glyph = charset_xlat(t->g[t->gl], (uint8_t)cp);
-        } else {
-            glyph = (cp <= 0xFFFFu) ? (uint16_t)cp : '?';
+            put_glyph(t, charset_xlat(t->g[t->gl], (uint8_t)cp), 1);
+            continue;
         }
-
-        if (t->pending_wrap) do_wrap(t);
-
-        if (t->cx + 1 < t->cols) {
-            memmove(cell_at(t, t->cx + 1, t->cy),
-                    cell_at(t, t->cx,     t->cy),
-                    (size_t)(t->cols - t->cx - 1) * sizeof(tsm_cell_t));
-            mark_dirty(t, t->cy, t->cx, t->cols - 1);
-        }
-
-        tsm_cell_t *c = cell_at(t, t->cx, t->cy);
-        t->last_glyph = glyph;
-        c->cp     = glyph;
-        c->fg     = t->fg;
-        c->bg     = t->bg;
-        c->attrs  = t->attrs;
-        c->attrs2 = t->attrs2;
-        mark_dirty(t, t->cy, t->cx, t->cx);
-        cursor_advance(t);
+        int w = tsm_wcwidth(cp);
+        if (w > 0) put_glyph(t, store_glyph(cp), w);
     }
 }
 
 /* Batched print. SGR state and the active charset cannot change mid-span:
- * every ESC and SO/SI flushes the parser's print buffer first. This function
- * hoists them once and writes row segments at a cost of one template struct
- * copy per cell. Insert mode keeps the per-cell slow path above. */
+ * every ESC and SO/SI flushes the parser's print buffer first. Runs of
+ * one-column glyphs go out as row segments, one template copy per cell.
+ * Wide and zero-width code points, and insert mode, go through
+ * put_glyph(). Code points below TSM_WIDTH_ONE_BELOW skip the width
+ * lookup. */
 static inline void do_print_span(tsm_t *t, const uint32_t *cps, int count)
 {
     if (t->mode.irm) { do_print_span_irm(t, cps, count); return; }
@@ -1128,11 +1182,24 @@ static inline void do_print_span(tsm_t *t, const uint32_t *cps, int count)
 
     int i = 0;
     while (i < count) {
+        if (cps[i] >= TSM_WIDTH_ONE_BELOW) {
+            int w = tsm_wcwidth(cps[i]);
+            if (w != 1) {
+                if (w == 2) put_glyph(t, store_glyph(cps[i]), 2);
+                i++;
+                continue;
+            }
+        }
         if (t->pending_wrap) do_wrap(t);
         const int cx = t->cx;
         const int cy = t->cy;
-        int run = count - i;
-        if (run > cols - cx) run = cols - cx;
+        int lim = count - i;
+        if (lim > cols - cx) lim = cols - cx;
+        int run = 1;
+        while (run < lim && (cps[i + run] < TSM_WIDTH_ONE_BELOW ||
+                             tsm_wcwidth(cps[i + run]) == 1))
+            run++;
+        split_pairs(t, cy, cx, cx + run - 1);
 
         tsm_cell_t *c = cell_at(t, cx, cy);
         for (int k = 0; k < run; k++) {
@@ -1141,11 +1208,13 @@ static inline void do_print_span(tsm_t *t, const uint32_t *cps, int count)
                 tmpl.cp = gfx ? charset_xlat(CHARSET_DEC_GFX, (uint8_t)cp)
                               : (uint16_t)cp;
             else
-                tmpl.cp = (cp <= 0xFFFFu) ? (uint16_t)cp : '?';
+                tmpl.cp = store_glyph(cp);
             c[k] = tmpl;
         }
         mark_dirty(t, cy, cx, cx + run - 1);
         i += run;
+        t->last_glyph = tmpl.cp;
+        t->last_width = 1;
 
         /* cursor_advance, batched: past the last column the cursor parks at
          * cols-1; with DECAWM the wrap stays pending until the next cell. */
@@ -1156,7 +1225,6 @@ static inline void do_print_span(tsm_t *t, const uint32_t *cps, int count)
             if (t->mode.decawm) t->pending_wrap = true;
         }
     }
-    if (count > 0) t->last_glyph = tmpl.cp;
 }
 
 #ifdef CONFIG_VTERM_BENCH
