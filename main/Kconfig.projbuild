@@ -108,11 +108,11 @@ menu "Cyberdeck Configuration"
         bool "Real bold glyphs (Terminus bold face)"
         default y
         help
-            Store the Terminus bold face for ASCII, Latin-1/Extended-A and
-            Cyrillic (~6.6 / 16.5 / 19.8 KB internal DRAM at 8x16 / 10x20 /
-            12x24). SGR-bold text renders with true bold glyphs; codepoints
-            outside the subset fall back to the bold-pop color effect.
-            Disable to reclaim the DRAM.
+            Real bold glyphs for ASCII, Latin-1/Extended-A and Cyrillic.
+            SGR-bold text renders with true bold glyphs; codepoints outside
+            the subset fall back to the bold-pop color effect. Most bold
+            glyphs are computed and the stored ones share the regular
+            pool, so disabling this saves only about 130 B of DRAM.
 
     config SCROLLBACK_LINES
         int "Scrollback buffer (lines)"

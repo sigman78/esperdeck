@@ -207,12 +207,13 @@ still hides the cursor, as it hides the text
 
 ### Glyph tables & the row cache — compressed tables, decode once per row
 
-The Terminus glyph tables are **compressed** ("format v1"). Rows are
+The Terminus glyph tables are **compressed** ("format v2"). Rows are
 cropped, identical glyphs are stored once, rows are run-length coded, and
-10×20 and 12×24 add a shared row palette. Bold is mostly computed by
-smearing the regular glyph one pixel; only 150 / 67 / 56 exceptions are
-stored. The result is 17,407 / 19,472 / 21,126 B per size, against
-31,120 / 76,776 / 91,984 B flat. At boot the selected size is copied into
+10×20 and 12×24 add a shared row palette. Braille is drawn by a rule, and
+a compact index maps each code point to its record. Bold is mostly
+computed by smearing the regular glyph one pixel, left or right per
+glyph; only 80 / 49 / 30 glyphs are stored. The result is 12,068 /
+14,181 / 15,624 B per size, against 31,120 / 76,776 / 91,984 B flat. At boot the selected size is copied into
 internal DRAM. The tables are generated `.c` files, committed. The
 format, the generator, the tests and a worked example are in
 [font-format.md](font-format.md).

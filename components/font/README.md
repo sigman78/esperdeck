@@ -44,15 +44,11 @@ python tools/gen_terminus.py
 python tools/gen_terminus.py --src /path/to/terminus-font-4.49.1
 ```
 
-The existing crop, deduplication, PackBits, palette, and range-merging
-steps handle the drawings. Do not edit the generated C arrays. Palette
-changes can rewrite existing records even when their decoded pixels stay
-identical. There is no new runtime format or decoder path.
-
-The 15 symbols add 234 / 316 / 358 bytes of table data for 8×16 /
-10×20 / 12×24, including range directories. Only the selected size's
-tables occupy DRAM on the device; the three sizes add 908 bytes in total
-before linker alignment. Bold exception counts remain 150 / 67 / 56.
+The ordinary encoding steps handle the drawings; they need no special
+path in the format or the decoder. Do not edit the generated C arrays.
+Palette changes can rewrite existing records even when their decoded
+pixels stay identical. Only the selected size's tables occupy DRAM on
+the device.
 
 Run the offline tests in a host compiler environment:
 
