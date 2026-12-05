@@ -146,6 +146,18 @@ static const char FORM_TAIL[] =
     "<div style=flex:0.4><label>Port</label>"
     "<input name=port type=number value=22 min=1 max=65535></div></div>"
     "<label>Username</label><input name=user maxlength=31 required placeholder=root>"
+    "<label>Connection</label>"
+    "<div class=seg>"
+    "<label><input type=radio name=via value=ssh checked onclick=vm()><span>SSH</span></label>"
+    "<label><input type=radio name=via value=mosh onclick=vm()><span>mosh</span></label>"
+    "</div>"
+    "<div id=me class=hide><label>Local echo <span class=hint>(typing shows before the "
+    "server echoes it)</span></label>"
+    "<div class=seg>"
+    "<label><input type=radio name=echo value=off checked><span>off</span></label>"
+    "<label><input type=radio name=echo value=adaptive><span>adaptive</span></label>"
+    "<label><input type=radio name=echo value=always><span>always</span></label>"
+    "</div></div>"
     "<label>Authentication</label>"
     "<div class=seg>"
     "<label><input type=radio name=auth value=password checked onclick=am()><span>Password</span></label>"
@@ -176,6 +188,8 @@ static const char FORM_TAIL[] =
     "function am(){var k=document.querySelector('[name=auth]:checked').value=='key';"
     "document.getElementById('kb').className=k?'':'hide';"
     "document.getElementById('pw').className=k?'hide':''}"
+    "function vm(){document.getElementById('me').className="
+    "document.querySelector('[name=via]:checked').value=='mosh'?'':'hide'}"
     "function lf(i,n){var f=i.files[0];if(!f)return;var r=new FileReader();"
     "r.onload=function(){document.querySelector('[name='+n+']').value=r.result};"
     "r.readAsText(f)}"
@@ -205,7 +219,7 @@ static const char FORM_TAIL[] =
     "if(!d.profiles.length){pl.textContent='no stored profiles';pl.className='hint'}}"
     "function fill(p){var f=document.forms[0];"
     "f.name.value=p.name;f.host.value=p.host;f.port.value=p.port;f.user.value=p.user;"
-    "f.auth.value=p.auth;am();"
+    "f.auth.value=p.auth;am();f.via.value=p.via||'ssh';f.echo.value=p.echo||'off';vm();"
     "if(p.auth=='key'){document.getElementById('ks').value=p.key_id||'';ku()}"
     "f.password.value='';f.passphrase.value='';window.scrollTo(0,0)}"
     "function del(n){if(!confirm('Delete profile \"'+n+'\" from the deck?'))return;"
@@ -495,7 +509,7 @@ static bool read_small_body(httpd_req_t *req, char *buf, int cap)
  * scrubs it on every exit path here. */
 static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
 {
-    char name[40], host[80], user[40], port[8], auth[16];
+    char name[40], host[80], user[40], port[8], auth[16], via[8], echo[12];
     char keyid[STORAGE_KEY_ID_LEN];
 
     form_field(body, "pop", sc->pop, sizeof(sc->pop));
@@ -513,6 +527,8 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
     form_field(body, "password",   sc->password,   sizeof(sc->password));
     form_field(body, "passphrase", sc->passphrase, sizeof(sc->passphrase));
     form_field(body, "keyid",      keyid,             sizeof(keyid));
+    form_field(body, "via",        via,               sizeof(via));
+    form_field(body, "echo",       echo,              sizeof(echo));
 
     if (!name[0] || !host[0] || !user[0]) {
         set_err("name, host and user are required");
@@ -571,6 +587,9 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
     copy_str(pf->host, sizeof(pf->host), host);
     copy_str(pf->user, sizeof(pf->user), user);
     pf->port = (uint16_t)portn;
+    pf->transport = strcmp(via, "mosh") == 0 ? STORAGE_TRANSPORT_MOSH
+                                             : STORAGE_TRANSPORT_SSH;
+    pf->mosh_echo = storage_echo_parse(echo);
 
     bool want_key = (strcmp(auth, "key") == 0);
     if (want_key) {
@@ -758,9 +777,12 @@ static esp_err_t post_list(httpd_req_t *req)
         json_escape(list[i].user, e1, sizeof(e1));
         json_escape(list[i].key_id, e2, sizeof(e2));
         o = json_append(out, OUT_CAP, o,
-                        ",\"user\":\"%s\",\"auth\":\"%s\",\"key_id\":\"%s\"}",
+                        ",\"user\":\"%s\",\"auth\":\"%s\",\"key_id\":\"%s\""
+                        ",\"via\":\"%s\",\"echo\":\"%s\"}",
                         e1, list[i].auth == STORAGE_AUTH_KEY ? "key" : "password",
-                        list[i].auth == STORAGE_AUTH_KEY ? e2 : "");
+                        list[i].auth == STORAGE_AUTH_KEY ? e2 : "",
+                        list[i].transport == STORAGE_TRANSPORT_MOSH ? "mosh" : "ssh",
+                        storage_echo_name(list[i].mosh_echo));
     }
     free_profile_set(list);
 

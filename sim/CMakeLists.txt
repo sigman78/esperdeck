@@ -54,15 +54,16 @@ add_subdirectory(${ROOT}/components/keys           keys)
 add_subdirectory(${ROOT}/components/vterm          vterm)
 add_subdirectory(${ROOT}/components/monocypher     monocypher)
 add_subdirectory(${ROOT}/components/libssh2_esp    libssh2_esp)
+add_subdirectory(${ROOT}/components/mosh           mosh)
 add_subdirectory(${ROOT}/components/wifi           wifi)
 target_link_libraries(wifi PUBLIC ws2_32)   # wifi_manager_sim.c uses Winsock
 add_subdirectory(${ROOT}/components/storage        storage)
 add_subdirectory(${ROOT}/components/ssh            ssh)
 add_subdirectory(${ROOT}/components/cyberdeck_app  cyberdeck_app)
 
-add_executable(cyberdeck_sim main.c ${KEYSTORE_CLI_SRC})
+add_executable(cyberdeck_sim main.c mosh_debug.c ${KEYSTORE_CLI_SRC})
 # SDL2main provides WinMain on Windows (SDL.h renames main -> SDL_main)
-target_link_libraries(cyberdeck_sim PRIVATE SDL2::SDL2main cyberdeck_app ssh wifi storage)
+target_link_libraries(cyberdeck_sim PRIVATE SDL2::SDL2main cyberdeck_app ssh wifi storage mosh keys)
 
 # UI kit gallery: mock screens composed from kit calls only, rendered
 # to BMP or shown in a window (docs/ui-kit.md).

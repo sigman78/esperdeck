@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include "esp_err.h"
 #include "pstatus.h"
+#include "tsm.h"         /* tsm_msg_t */
 
 /**
  * Initialize the VT emulator.
@@ -45,6 +46,26 @@ void vterm_feed(const char *data, size_t len);
  * vterm_flush() presents the frame once the remote sends ESU.
  */
 void vterm_flush(void);
+
+/**
+ * Show a tsm snapshot (a mosh screen, docs/mosh.md "Screens") and repaint
+ * the rows that changed. Returns false when its size is not the grid's.
+ */
+bool vterm_load(const void *snap);
+
+/**
+ * A bell or a host message (title, notification, status) that another
+ * parser saw: the mosh work terminal. Same handling as one this
+ * terminal parses itself. Any task.
+ */
+void vterm_host_bell(void);
+void vterm_host_msg(const tsm_msg_t *msg);
+
+#ifdef BUILD_SIMULATOR
+/* Simulator test hook: true when one screen row holds @p text (ASCII;
+ * other characters read as '?'). */
+bool vterm_debug_contains(const char *text);
+#endif
 
 /**
  * Register a callback for bytes the terminal needs to send to the remote.

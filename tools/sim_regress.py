@@ -60,7 +60,7 @@ PAIR_OPEN = "key:esc|wait:400|expect:home|key:b|wait:200|expect:pairing"
 EDIT_DROPS_KEY = (
     "key:esc|wait:400|expect:home|key: |wait:400|expect:host|key:right"
     "|key:enter|wait:400|expect:profile|key:tab|key:tab|key:tab|key:tab"
-    "|key:left|key:enter|wait:200|key:tab|key:tab|key:tab|key:enter"
+    "|key:left|key:enter|wait:200|key:tab|key:tab|key:tab|key:tab|key:enter"
     "|wait:400|expect:ask|expect-text:Delete key id_missing?"
     "|expect-text:Keep key")
 
@@ -85,17 +85,32 @@ SCENARIOS = {
     "editor-new":
         "key:esc|wait:400|expect:home|key:n|wait:400|expect:profile"
         "|type:nas|key:tab|type:me|key:tab|type:10.0.0.9|key:tab|key:tab"
-        "|key:tab|type:pw|key:tab|key:enter|wait:200|expect-text:On"
+        "|key:tab|key:tab|type:pw|key:tab|key:enter|wait:200|expect-text:On"
         "|key:tab|key:enter|wait:500|expect:home|expect-text:me@10.0.0.9|quit",
     "editor-dup":
         "key:esc|wait:400|key:n|wait:400|type:example|key:tab|type:me"
-        "|key:tab|type:h|key:tab|key:tab|key:tab|key:tab|key:tab|key:enter"
+        "|key:tab|type:h|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:enter"
         "|wait:300|expect:profile|expect-text:That name is in use.|quit",
     "editor-edit":
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|key:right|key:enter|wait:400|expect:profile|expect-text:Edit example"
         "|type:2|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab"
-        "|key:enter|wait:500|expect:host|expect-text:example2|quit",
+        "|key:tab|key:enter|wait:500|expect:host|expect-text:example2|quit",
+    # The Via chips (docs/mosh.md, "Profiles") take one tab stop.
+    "editor-via":
+        "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
+        "|key:right|key:enter|wait:400|expect:profile|expect-text:Via"
+        "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
+        "|key:tab|key:tab|key:tab|key:tab|key:enter|wait:500|expect:host"
+        "|expect-text:host saved|quit",
+    # A mosh host shows the Local echo chips, one tab stop after Show.
+    "editor-echo":
+        "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
+        "|key:right|key:enter|wait:400|expect:profile"
+        "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
+        "|expect-text:Local echo|key:tab|key:tab|key:tab|key:right|key:right"
+        "|key:enter|key:tab|key:enter|wait:500|expect:host"
+        "|expect-text:host saved|quit",
     # Save is off. A tap there does nothing. A tap hides the focus ring,
     # so the question page needs a left key first.
     "editor-bad-port":

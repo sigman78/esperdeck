@@ -11,7 +11,7 @@
 #include "app_widgets.h"
 #include "esp_heap_caps.h"
 #include "pbar.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 #include "vterm.h"
 
 #include <stdio.h>
@@ -64,7 +64,7 @@ static void spage_exit(uint64_t now)
 
 static void spage_tick(uint64_t now)
 {
-    if (!ssh_client_is_connected()) {
+    if (!ssh_session_is_connected()) {
         session_dropped(now);
         return;
     }

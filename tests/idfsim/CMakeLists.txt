@@ -16,3 +16,7 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME fatal_error_check COMMAND ${Python3_EXECUTABLE}
          ${CMAKE_CURRENT_SOURCE_DIR}/test_errors.py $<TARGET_FILE:test_errors>)
 set_tests_properties(fatal_error_check PROPERTIES TIMEOUT 15)
+add_executable(test_udp test_udp.c)
+target_link_libraries(test_udp PRIVATE idfsim ws2_32)
+add_test(NAME udp_and_timer COMMAND test_udp)
+set_tests_properties(udp_and_timer PROPERTIES TIMEOUT 15)

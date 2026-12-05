@@ -11,11 +11,16 @@
 #include "ssh_client.h"
 #include "vterm.h"
 #include "keystore.h"
+#include "storage_kv.h"
+#include "mosh_net.h"
+#include "mosh_ocb.h"
+#include "mosh_start.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -115,6 +120,247 @@ static void set_pending(ssh_session_event_t ev)
     s_ss.pending = (uint8_t)ev;
 }
 
+/* ---- mosh (docs/mosh.md): SSH starts mosh-server, then UDP carries
+ * the session. The options sit in the profile's own profiles.ini
+ * section, so only the active profile's copy is ever in RAM. */
+
+#define MOSH_FIRST_STATE_MS  5000    /* no state by then: a firewall      */
+#define MOSH_SILENT_MS       4000    /* a missed 3 s heartbeat and margin */
+#define MOSH_TASK_STACK     16384
+
+typedef struct {
+    char     command[96];
+    char     locale[40];
+    uint16_t port_lo, port_hi;
+    uint32_t orphan_s;
+    bool     truecolor;
+} mosh_opts_t;
+
+#define MOSH_STR(k, m) { k, offsetof(mosh_opts_t, m), STORAGE_KV_STR, \
+                         sizeof(((mosh_opts_t *)0)->m), 0, 0 }
+static const storage_kv_field_t MOSH_FIELDS[] = {
+    MOSH_STR("mosh_command", command),
+    MOSH_STR("mosh_locale", locale),
+    { "mosh_port_lo",   offsetof(mosh_opts_t, port_lo),   STORAGE_KV_U16,  0, 0, 0 },
+    { "mosh_port_hi",   offsetof(mosh_opts_t, port_hi),   STORAGE_KV_U16,  0, 0, 0 },
+    { "mosh_orphan_s",  offsetof(mosh_opts_t, orphan_s),  STORAGE_KV_U32,  0, 0, 0 },
+    { "mosh_truecolor", offsetof(mosh_opts_t, truecolor), STORAGE_KV_BOOL, 0, 0, 0 },
+    { NULL },
+};
+
+static struct {
+    mosh_start_t *scan;        /* start-up output, while the exec runs  */
+    mosh_net_t   *net;         /* the live or starting session          */
+    mosh_net_t   *drain;       /* a session told to shut down           */
+    uint64_t      first_by;    /* the first state is due by then        */
+    bool          waiting;     /* CONNECTING: UDP up, no state yet      */
+    bool          last;        /* the last session ran over mosh        */
+    bool          ended_clean; /* the server ended it                   */
+    bool          left;        /* a shutdown went unacked: not told yet */
+    uint16_t      port;
+    uint32_t      orphan_s;    /* the server's own timeout, 0 = none    */
+    uint8_t       predict;     /* mosh_predict_mode_t                   */
+    char          host[sizeof(((conn_profile_t *)0)->name)];
+} s_mosh;
+
+static char s_err[128];        /* a mosh failure; "" defers to ssh_client */
+static char s_cmd[200];        /* the start-up command: outlives launch */
+
+static bool is_mosh(void)
+{
+    return s_ss.active.transport == STORAGE_TRANSPORT_MOSH;
+}
+
+/* Free a session told to end once its task is over; @p force stops it. */
+/* Free heap at a mosh step, for the serial log. */
+static void heap_log(const char *when)
+{
+    ESP_LOGI(TAG, "mosh %s: heap int %u (min %u) psram %u", when,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+static void reap_drain(bool force)
+{
+    if (s_mosh.drain && (force || mosh_net_done(s_mosh.drain))) {
+        mosh_net_status_t st;
+        mosh_net_status(s_mosh.drain, &st);
+        s_mosh.left = !st.shutdown_acked && st.state != MOSH_SSP_REMOTE_CLOSED;
+        mosh_net_free(s_mosh.drain);
+        s_mosh.drain = NULL;
+        heap_log("ended");
+    }
+}
+
+/* Runs on the connect worker: one line of the start-up output. */
+static bool scan_line(const char *line, size_t len, void *user)
+{
+    (void)user;
+    return mosh_start_line(s_mosh.scan, line, len);
+}
+
+static void mosh_screen(const void *snap, void *user)
+{
+    (void)user;
+    vterm_load(snap);
+}
+
+static void mosh_bell(void *user)
+{
+    (void)user;
+    vterm_host_bell();
+}
+
+static void mosh_msg(const tsm_msg_t *msg, void *user)
+{
+    (void)user;
+    vterm_host_msg(msg);
+}
+
+static ssh_session_event_t mosh_fail(const char *why)
+{
+    snprintf(s_err, sizeof(s_err), "%s", why);
+    if (s_mosh.scan) mosh_start_wipe(s_mosh.scan);
+    s_ss.state = SSH_SESSION_IDLE;
+    return SSH_SESSION_EV_FAILED;     /* never retried: retrying cannot help */
+}
+
+/* The exec finished: read its output, then start the UDP session. */
+static ssh_session_event_t mosh_after_exec(uint64_t now)
+{
+    mosh_start_t *sc = s_mosh.scan;
+    int status = -1;
+    uint32_t ip = 0;
+    ssh_client_exec_result(&status, &ip);
+    heap_log("after SSH");
+
+    if (!sc->connect) {
+        char why[sizeof(s_err)];
+        if (sc->malformed)
+            snprintf(why, sizeof(why), "The server sent a bad MOSH CONNECT line");
+        else if (sc->locale)
+            snprintf(why, sizeof(why), "mosh-server needs a UTF-8 locale on the host");
+        else if (status == 127 || sc->not_found)
+            snprintf(why, sizeof(why), "mosh-server was not found on the host");
+        else if (sc->ntail)
+            snprintf(why, sizeof(why), "mosh-server did not start: %.90s",
+                     sc->tail[sc->ntail - 1]);
+        else
+            snprintf(why, sizeof(why), "mosh-server did not start (exit %d)", status);
+        return mosh_fail(why);
+    }
+
+    mosh_net_cfg_t nc = {
+        .ip = ip, .port = sc->port,
+        .ssp = { .cols = s_ss.pol.term_cols, .rows = s_ss.pol.term_rows,
+                 .ring = MOSH_SSP_DEFAULT_RING,
+                 .frag_slots = MOSH_SSP_DEFAULT_FRAG_SLOTS,
+                 .inflate_cap = MOSH_SSP_DEFAULT_INFLATE_CAP,
+                 .key_cap = MOSH_SSP_DEFAULT_KEY_CAP },
+        .on_screen = mosh_screen, .on_bell = mosh_bell, .on_msg = mosh_msg,
+        .stack = MOSH_TASK_STACK, .prio = 6, .core = 0,
+        .predict = (mosh_predict_mode_t)s_mosh.predict,
+    };
+    const bool key_ok = mosh_ocb_key_from_text(sc->key, strlen(sc->key), nc.key)
+                        == MOSH_OCB_OK;
+    mosh_start_wipe(sc);
+    if (!key_ok) return mosh_fail("The server sent a bad MOSH CONNECT line");
+    s_mosh.net = mosh_net_start(&nc);
+    keystore_wipe(nc.key, sizeof(nc.key));
+    if (!s_mosh.net) {
+        char why[sizeof(s_err)];
+        snprintf(why, sizeof(why), "mosh: %s", mosh_net_start_error());
+        return mosh_fail(why);
+    }
+
+    s_mosh.port     = nc.port;
+    s_mosh.waiting  = true;
+    s_mosh.first_by = now + MOSH_FIRST_STATE_MS;
+    return SSH_SESSION_EV_NONE;       /* still CONNECTING */
+}
+
+/* CONNECTING after the exec: wait for the first state over UDP. */
+static ssh_session_event_t mosh_wait_first(uint64_t now)
+{
+    mosh_net_status_t st;
+    mosh_net_status(s_mosh.net, &st);
+    if (st.stats.states_in > 0) {
+        s_mosh.waiting = false;
+        s_ss.state = SSH_SESSION_UP;
+        ssh_client_radio_hold(true);
+        heap_log("up");
+        return SSH_SESSION_EV_CONNECTED;
+    }
+    if (!mosh_net_done(s_mosh.net) && now < s_mosh.first_by)
+        return SSH_SESSION_EV_NONE;
+    /* Nothing in: a firewall. Datagrams in but all failing: the keys or AES. */
+    ESP_LOGW(TAG, "mosh: no first state: dg in %u auth_fail %u out %u send_err %u",
+             (unsigned)st.stats.dg_in, (unsigned)st.stats.auth_fail,
+             (unsigned)st.stats.dg_out, (unsigned)st.send_err);
+    mosh_net_free(s_mosh.net);
+    s_mosh.net = NULL;
+    s_mosh.waiting = false;
+    char why[sizeof(s_err)];
+    snprintf(why, sizeof(why), "No reply over UDP port %u. A firewall may block "
+             "it; plain SSH still works.", (unsigned)s_mosh.port);
+    return mosh_fail(why);
+}
+
+static const char *mosh_err_text(const mosh_net_status_t *st)
+{
+    if (st->socket_failed) return "mosh: no UDP socket";
+    switch (st->err) {
+    case MOSH_SSP_ERR_NOMEM:   return "mosh: out of memory";
+    case MOSH_SSP_ERR_CRYPTO:  return "mosh: crypto failure";
+    case MOSH_SSP_ERR_VERSION: return "mosh: unknown protocol version";
+    case MOSH_SSP_ERR_TOO_BIG: return "mosh: update too big";
+    case MOSH_SSP_ERR_RESIZE:  return "mosh: the server changed the size";
+    default:                   return "mosh: protocol error";
+    }
+}
+
+/* UP: the session ends when the server ends it or on an error. A silent
+ * server is not an end: mosh keeps trying. */
+static ssh_session_event_t mosh_poll_up(void)
+{
+    if (!mosh_net_done(s_mosh.net)) return SSH_SESSION_EV_NONE;
+    mosh_net_status_t st;
+    mosh_net_status(s_mosh.net, &st);
+    s_mosh.ended_clean = st.state == MOSH_SSP_REMOTE_CLOSED;
+    if (!s_mosh.ended_clean) snprintf(s_err, sizeof(s_err), "%s", mosh_err_text(&st));
+    mosh_net_free(s_mosh.net);
+    s_mosh.net = NULL;
+    heap_log("ended");
+    ssh_client_radio_hold(false);
+    s_ss.state = SSH_SESSION_IDLE;
+    return SSH_SESSION_EV_DROPPED;
+}
+
+/* The start-up command from the profile's options. */
+static bool mosh_prepare(const conn_profile_t *p)
+{
+    mosh_opts_t o = { .orphan_s = 86400 };
+    storage_kv_load("profiles.ini", p->name, MOSH_FIELDS, &o);
+    s_mosh.orphan_s = o.orphan_s;
+    s_mosh.predict = p->mosh_echo == STORAGE_ECHO_ALWAYS   ? MOSH_PREDICT_ALWAYS
+                   : p->mosh_echo == STORAGE_ECHO_ADAPTIVE ? MOSH_PREDICT_ADAPTIVE
+                   : MOSH_PREDICT_OFF;
+    snprintf(s_mosh.host, sizeof(s_mosh.host), "%s", p->name);
+    const mosh_start_opts_t so = {
+        .command = o.command, .locale = o.locale,
+        .port_lo = o.port_lo, .port_hi = o.port_hi,
+        .orphan_s = o.orphan_s, .truecolor = o.truecolor,
+    };
+    if (!mosh_start_cmd(s_cmd, sizeof(s_cmd), &so)) return false;
+    if (!s_mosh.scan)
+        s_mosh.scan = heap_caps_calloc(1, sizeof(*s_mosh.scan),
+                                       MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_mosh.scan) return false;
+    mosh_start_init(s_mosh.scan);
+    return true;
+}
+
 /* Resolve credentials and launch the async connect (shell task: flash
  * I/O is safe here, the worker's PSRAM stack is not). */
 static void launch(uint64_t now)
@@ -178,9 +424,25 @@ static void launch(uint64_t now)
      * inherit SGR colors, the alt screen, DECCKM, charsets, or the old
      * host's scrollback, title and notifications. That takes a full
      * reset, not an ED clear — ED fills with the CURRENT colors. */
+    s_err[0] = '\0';
+    s_mosh.last = is_mosh();
+    s_mosh.ended_clean = false;
+    if (s_mosh.last) {
+        reap_drain(true);           /* one mosh task at a time */
+        heap_log("before SSH");
+        if (!mosh_prepare(p)) {
+            wipe_key_pem();
+            set_pending(mosh_fail("The mosh options in profiles.ini are not valid"));
+            return;
+        }
+        cfg.exec_cmd  = s_cmd;
+        cfg.exec_line = scan_line;
+    }
+
     vterm_session_begin();
     vterm_bench_reset();
-    vterm_set_response_cb(response_cb, NULL);
+    /* Under mosh the server's own terminal answers queries. */
+    vterm_set_response_cb(s_mosh.last ? NULL : response_cb, NULL);
 
     if (ssh_client_connect_start(&cfg) != ESP_OK) {
         wipe_key_pem();
@@ -198,12 +460,17 @@ static ssh_session_event_t finish(uint64_t now, esp_err_t err)
     /* Handshake over either way — libssh2 has derived what it needs, so
      * the plaintext key must not linger for the session's lifetime. */
     wipe_key_pem();
+    if (s_mosh.scan) {
+        mosh_start_t *sc = s_mosh.scan;
+        if (s_ss.state == SSH_SESSION_CANCELLING || err != ESP_OK) mosh_start_wipe(sc);
+    }
     if (s_ss.state == SSH_SESSION_CANCELLING) {
         if (err == ESP_OK)
             ssh_client_disconnect();   /* it connected as we cancelled */
         s_ss.state = SSH_SESSION_IDLE;
         return SSH_SESSION_EV_CANCELLED;
     }
+    if (s_mosh.last && err == ESP_OK) return mosh_after_exec(now);
     switch (err) {
     case ESP_OK:
         s_ss.state = SSH_SESSION_UP;
@@ -240,7 +507,7 @@ void ssh_session_begin(const conn_profile_t *profile,
                        const ssh_session_policy_t *policy,
                        uint64_t not_before, uint64_t now)
 {
-    (void)now;
+    if (s_mosh.net) ssh_session_end(now);   /* a host switch ends it */
     s_ss.active  = *profile;
     s_ss.pol     = *policy;
     s_ss.attempt = 0;
@@ -261,6 +528,11 @@ void ssh_session_debug_fake_up(const conn_profile_t *profile,
     vterm_set_response_cb(response_cb, NULL);
     ssh_client_debug_fake(true);
     s_ss.state = SSH_SESSION_UP;
+}
+
+void ssh_session_debug_fake_down(void)
+{
+    ssh_client_debug_fake(false);
 }
 #endif
 
@@ -284,6 +556,12 @@ void ssh_session_cancel(uint64_t now)
 {
     (void)now;
     if (s_ss.state == SSH_SESSION_ARMED) {
+        s_ss.state = SSH_SESSION_IDLE;
+        set_pending(SSH_SESSION_EV_CANCELLED);
+    } else if (s_ss.state == SSH_SESSION_CONNECTING && s_mosh.waiting) {
+        mosh_net_free(s_mosh.net);          /* no state yet: nothing to end */
+        s_mosh.net = NULL;
+        s_mosh.waiting = false;
         s_ss.state = SSH_SESSION_IDLE;
         set_pending(SSH_SESSION_EV_CANCELLED);
     } else if (s_ss.state == SSH_SESSION_CONNECTING) {
@@ -311,11 +589,14 @@ ssh_session_event_t ssh_session_poll(uint64_t now)
         }
         break;
     case SSH_SESSION_CONNECTING:
+        if (s_mosh.waiting) return mosh_wait_first(now);
+        /* fall through */
     case SSH_SESSION_CANCELLING:
         if (ssh_client_connect_ready())
             return finish(now, ssh_client_connect_take_result());
         break;
     case SSH_SESSION_UP:
+        if (s_mosh.net) return mosh_poll_up();
         if (!ssh_client_is_connected()) {
             if (!ssh_client_session_eof() && s_ss.pol.auto_reconnect) {
                 s_ss.attempt++;
@@ -342,6 +623,100 @@ const conn_profile_t *ssh_session_profile(void)  { return &s_ss.active; }
 uint64_t ssh_session_retry_at(void)              { return s_ss.connect_at; }
 uint64_t ssh_session_attempt_started(void)       { return s_ss.attempt_started; }
 int      ssh_session_attempt(void)               { return s_ss.attempt; }
+
+int ssh_session_send(const uint8_t *data, size_t len)
+{
+    if (s_mosh.net && !s_mosh.waiting) {
+        if (!len) return -1;
+        const size_t took = mosh_net_keys(s_mosh.net, data, len);
+        return took ? (int)took : -1;
+    }
+    return ssh_client_send(data, len);
+}
+
+bool ssh_session_is_connected(void)
+{
+    if (s_mosh.net) return !s_mosh.waiting && !mosh_net_done(s_mosh.net);
+    return ssh_client_is_connected();
+}
+
+/* Under mosh the server holds the screen: show its newest state again. */
+int ssh_session_request_redraw(void)
+{
+    if (s_mosh.net) {
+        mosh_net_republish(s_mosh.net);
+        return 0;
+    }
+    return ssh_client_request_redraw();
+}
+
+/* A mosh session ends with a shutdown that the server acks, after up
+ * to 16 tries. The task drains in the background; the app tick frees it. */
+void ssh_session_end(uint64_t now)
+{
+    (void)now;
+    if (s_mosh.net) {
+        reap_drain(true);
+        mosh_net_shutdown(s_mosh.net);
+        s_mosh.drain = s_mosh.net;
+        s_mosh.net = NULL;
+        s_mosh.waiting = false;
+        ssh_client_radio_hold(false);
+    } else {
+        ssh_client_disconnect();
+    }
+    s_ss.state = SSH_SESSION_IDLE;
+}
+
+void ssh_session_service(uint64_t now)
+{
+    (void)now;
+    reap_drain(false);
+    /* An end seen with the session off screen (a menu on top): free it
+     * now. The screen's poll still gets the event. */
+    if (s_ss.state == SSH_SESSION_UP && s_mosh.net && !s_mosh.waiting &&
+        mosh_net_done(s_mosh.net))
+        set_pending(mosh_poll_up());
+}
+
+bool ssh_session_left_behind(const char **host, uint32_t *orphan_s)
+{
+    if (!s_mosh.left) return false;
+    s_mosh.left = false;
+    *host = s_mosh.host;
+    *orphan_s = s_mosh.orphan_s;
+    return true;
+}
+
+void ssh_session_net_changed(void)
+{
+    if (s_mosh.net) mosh_net_reopen(s_mosh.net);
+}
+
+uint32_t ssh_session_silent_ms(void)
+{
+    if (!s_mosh.net || s_mosh.waiting || s_ss.state != SSH_SESSION_UP) return 0;
+    mosh_net_status_t st;
+    mosh_net_status(s_mosh.net, &st);
+    const uint64_t quiet = st.now_ms - st.last_heard_ms;
+    return st.last_heard_ms && quiet > MOSH_SILENT_MS ? (uint32_t)quiet : 0;
+}
+
+bool ssh_session_eof(void)
+{
+    return s_mosh.last ? s_mosh.ended_clean : ssh_client_session_eof();
+}
+
+const char *ssh_session_last_error(void)
+{
+    /* A clean mosh end has no error: the exec channel's is stale. */
+    return s_err[0] || s_mosh.last ? s_err : ssh_client_last_error();
+}
+
+const char *ssh_session_fingerprint(void)
+{
+    return ssh_client_get_fingerprint();
+}
 
 void ssh_session_creds_wipe(void)
 {

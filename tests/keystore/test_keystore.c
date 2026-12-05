@@ -544,6 +544,57 @@ static void test_profiles_divert_and_hydrate(void)
     TEST_ASSERT_EQUAL_STRING("10.0.0.1", got[0].host);
 }
 
+/* transport round-trips; hand-edited mosh keys survive a save. */
+static void test_profiles_keep_foreign_keys(void)
+{
+    static const char INI[] =
+        "[alpha]\nhost=a\nuser=u\nauth=password\npassword=x\n"
+        "transport=mosh\nmosh_command=/opt/mosh-server\nmosh_ports=60001:60010\n"
+        "#host=commented.out\n; mosh_locale=C\n\n"
+        "[beta]\nhost=b\nuser=u\nauth=password\npassword=y\nmosh_locale=C.UTF-8\n";
+    FILE *f = fopen(TEST_MOUNT "/profiles.ini", "w");
+    TEST_ASSERT_NOT_NULL(f);
+    fputs(INI, f);
+    fclose(f);
+
+    conn_profile_t got[STORAGE_MAX_PROFILES];
+    int n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_load_profiles(got, &n, STORAGE_MAX_PROFILES));
+    TEST_ASSERT_EQUAL_INT(2, n);
+    TEST_ASSERT_EQUAL_UINT8(STORAGE_TRANSPORT_MOSH, got[0].transport);
+    TEST_ASSERT_EQUAL_UINT8(STORAGE_TRANSPORT_SSH, got[1].transport);
+
+    snprintf(got[0].host, sizeof(got[0].host), "a2");
+    got[1].transport = STORAGE_TRANSPORT_MOSH;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profiles(got, 2));
+
+    static unsigned char raw[2048];
+    size_t rn = 0;
+    TEST_ASSERT_EQUAL_INT(0,
+        read_file(TEST_MOUNT "/profiles.ini", raw, sizeof(raw) - 1, &rn));
+    raw[rn] = 0;
+    const char *a = strstr((char *)raw, "[alpha]");
+    const char *b = strstr((char *)raw, "[beta]");
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+    /* No line ends in the patterns: the sim writes CRLF on Windows. */
+    const char *cmd = strstr((char *)raw, "mosh_command=/opt/mosh-server");
+    const char *loc = strstr((char *)raw, "mosh_locale=C.UTF-8");
+    TEST_ASSERT_TRUE(cmd && cmd > a && cmd < b);
+    TEST_ASSERT_TRUE(loc && loc > b);
+    TEST_ASSERT_NOT_NULL(strstr((char *)raw, "mosh_ports=60001:60010"));
+    TEST_ASSERT_NOT_NULL(strstr((char *)raw, "host=a2"));
+    /* One transport line per mosh profile: the old one is not copied too. */
+    const char *t1 = strstr((char *)raw, "transport=mosh");
+    TEST_ASSERT_NOT_NULL(t1);
+    const char *t2 = strstr(t1 + 1, "transport=mosh");
+    TEST_ASSERT_TRUE(t1 < b && t2 && t2 > b);
+    TEST_ASSERT_NULL(strstr(t2 + 1, "transport="));
+    /* Comments are not keys: the save drops them, as it always did. */
+    TEST_ASSERT_NULL(strstr((char *)raw, "commented.out"));
+    TEST_ASSERT_NULL(strstr((char *)raw, "; mosh_locale"));
+}
+
 static void test_wifi_plaintext_without_store(void)
 {
     /* No keystore at all: WiFi persistence is bit-identical plaintext —
@@ -1072,6 +1123,7 @@ int main(void)
     RUN_TEST(test_backoff_survives_reboot);
     RUN_TEST(test_secrets_roundtrip);
     RUN_TEST(test_profiles_divert_and_hydrate);
+    RUN_TEST(test_profiles_keep_foreign_keys);
     RUN_TEST(test_wifi_plaintext_without_store);
     RUN_TEST(test_wifi_divert_and_hydrate);
     RUN_TEST(test_wifi_list_edits);

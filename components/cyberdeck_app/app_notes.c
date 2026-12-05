@@ -7,7 +7,7 @@
 #include "app_internal.h"
 #include "app_screens.h"
 #include "app_widgets.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 
 #include <stdio.h>
 
@@ -48,7 +48,7 @@ static void notes_back(uint64_t now)
 
 static void notes_tick(uint64_t now)
 {
-    if (!ssh_client_is_connected()) {
+    if (!ssh_session_is_connected()) {
         session_dropped(now);
         return;
     }

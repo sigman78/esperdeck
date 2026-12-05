@@ -24,6 +24,8 @@ enum {
     ID_NAME = 1, ID_USER, ID_HOST, ID_PORT, ID_PASS,
     ID_KEY, ID_SHOW, ID_SAVE,
     ID_AUTH,                        /* chips: ID_AUTH + 0 password, + 1 key */
+    ID_VIA = ID_AUTH + 2,           /* chips: ID_VIA + 0 ssh, + 1 mosh      */
+    ID_ECHO = ID_VIA + 2,           /* chips: + storage_echo_t, mosh only   */
 };
 
 static const char *TAG = "app_profile";
@@ -57,6 +59,11 @@ void profile_creds_wipe(void)
 static bool pf_key_auth(void)
 {
     return s_pf.draft.auth == STORAGE_AUTH_KEY;
+}
+
+static bool pf_mosh(void)
+{
+    return s_pf.draft.transport == STORAGE_TRANSPORT_MOSH;
 }
 
 /* The text buffer and length limit behind an entry id. */
@@ -188,6 +195,8 @@ static void render_profile(uint64_t now)
     const int faults = ui_faults();
     const ui_slate_t pg = ui_slate_page();
     static const char *const AUTH[2] = { "password", "key" };
+    static const char *const VIA[2]  = { "ssh", "mosh" };
+    static const char *const ECHO[3] = { "off", "adaptive", "always" };
     const ui_rect_t body = pg.body;
 
     ui_focus_default(ID_NAME);
@@ -218,8 +227,9 @@ static void render_profile(uint64_t now)
     y = ui_form_row(body, &g, 1, "Host", "Port");
     pf_entry(ui_rect(g.x1, y, g.a, 3), ID_HOST, show_host, false);
     pf_entry(ui_rect(g.x2, y, 9, 3), ID_PORT, bad.port, false);
-    y = ui_form_row(body, &g, 2, "Sign-in", NULL);
+    y = ui_form_row(body, &g, 2, "Sign-in", "Via");
     ui_chips(ui_rect(g.x1, y, g.a, 3), ID_AUTH, AUTH, 2, key ? 1 : 0, 0);
+    ui_chips(ui_rect(g.x2, y, g.b, 3), ID_VIA, VIA, 2, pf_mosh() ? 1 : 0, 0);
 
     int row = 3;
     if (key) {
@@ -233,6 +243,10 @@ static void render_profile(uint64_t now)
     y = ui_form_row(body, &g, row++, key ? "Passphrase" : "Password", "Show");
     pf_entry(ui_rect(g.x1, y, g.a, 3), ID_PASS, false, true);
     ui_switch(ui_rect(g.x2, y, UI_SWITCH_W, 3), ID_SHOW, s_pf.form.show, 0);
+    if (pf_mosh()) {
+        y = ui_form_row(body, &g, row++, "Local echo", NULL);
+        ui_chips(ui_rect(g.x1, y, g.a, 3), ID_ECHO, ECHO, 3, s_pf.draft.mosh_echo, 0);
+    }
     y += 3;
 
     const char *alert = pf_alert(&bad);
@@ -459,6 +473,21 @@ static void pf_adopt_key(void)
                  s_pf.keys[s_pf.key_sel]);
 }
 
+static void pf_set_via(bool mosh)
+{
+    const uint8_t want = mosh ? STORAGE_TRANSPORT_MOSH : STORAGE_TRANSPORT_SSH;
+    if (s_pf.draft.transport == want) return;
+    s_pf.draft.transport = want;
+    pf_changed();
+}
+
+static void pf_set_echo(int echo)
+{
+    if (s_pf.draft.mosh_echo == echo) return;
+    s_pf.draft.mosh_echo = (uint8_t)echo;
+    pf_changed();
+}
+
 static void pf_set_auth(int auth)
 {
     const int want = auth ? STORAGE_AUTH_KEY : STORAGE_AUTH_PASSWORD;
@@ -489,6 +518,10 @@ static void pf_press(ui_id_t id, ui_id_t prev, uint64_t now)
     else if (id == ID_SAVE)          pf_save(now);
     else if (id == ID_AUTH)          pf_set_auth(0);
     else if (id == ID_AUTH + 1)      pf_set_auth(1);
+    else if (id == ID_VIA)           pf_set_via(false);
+    else if (id == ID_VIA + 1)       pf_set_via(true);
+    else if (id >= ID_ECHO && id <= ID_ECHO + STORAGE_ECHO_ALWAYS)
+        pf_set_echo(id - ID_ECHO);
     else if (id == ID_KEY)           pf_key_step();
     else if (id == ID_SHOW)          s_pf.form.show = !s_pf.form.show;
 }
@@ -500,18 +533,24 @@ static int pf_tab_order(ui_id_t *o)
     const pf_bad_t bad = pf_bad();
     o[n++] = ID_NAME; o[n++] = ID_USER; o[n++] = ID_HOST; o[n++] = ID_PORT;
     o[n++] = (ui_id_t)(ID_AUTH + (pf_key_auth() ? 1 : 0));
+    o[n++] = (ui_id_t)(ID_VIA + (pf_mosh() ? 1 : 0));
     if (pf_key_auth() && s_pf.nkeys > 0) o[n++] = ID_KEY;
     o[n++] = ID_PASS;
     o[n++] = ID_SHOW;
+    if (pf_mosh()) o[n++] = (ui_id_t)(ID_ECHO + s_pf.draft.mosh_echo);
     if (!pf_wrong(&bad)) o[n++] = ID_SAVE;
     return n;
 }
 
-/* The AUTH chips share one tab stop: the selected chip. */
+/* Each chip pair shares one tab stop: the selected chip. */
 static ui_id_t pf_tab_cur(ui_id_t cur)
 {
     if (cur == ID_AUTH || cur == ID_AUTH + 1)
         return (ui_id_t)(ID_AUTH + (pf_key_auth() ? 1 : 0));
+    if (cur == ID_VIA || cur == ID_VIA + 1)
+        return (ui_id_t)(ID_VIA + (pf_mosh() ? 1 : 0));
+    if (cur >= ID_ECHO && cur <= ID_ECHO + STORAGE_ECHO_ALWAYS)
+        return (ui_id_t)(ID_ECHO + s_pf.draft.mosh_echo);
     return cur;
 }
 

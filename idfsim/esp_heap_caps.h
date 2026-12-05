@@ -13,3 +13,6 @@ static inline void *heap_caps_realloc(void *p, size_t s, uint32_t c) { (void)c; 
 static inline void  heap_caps_free(void *p)                           { free(p); }
 /* Real block size, so the allocation gauge in ssh_client.c is meaningful. */
 static inline size_t heap_caps_get_allocated_size(void *p)            { return p ? _msize(p) : 0; }
+/* The host heap has no pools: free sizes read as 0. */
+static inline size_t heap_caps_get_free_size(uint32_t c)              { (void)c; return 0; }
+static inline size_t heap_caps_get_minimum_free_size(uint32_t c)      { (void)c; return 0; }

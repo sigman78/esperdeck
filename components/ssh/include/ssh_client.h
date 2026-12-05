@@ -57,11 +57,29 @@ typedef struct {
      * fingerprint set.
      */
     const char *expected_fp;
-    /* Remote-output consumer; required. Must outlive the session. */
+    /* Remote-output consumer; required for a shell. Must outlive the
+     * session. */
     const ssh_sink_t *sink;
     /* PTY geometry for the remote; 0,0 falls back to 80x24. */
     uint16_t term_cols, term_rows;
+    /* Exec mode: run this command instead of a shell. Each output line,
+     * without its line end, goes to exec_line on the worker. A true
+     * return marks success. The connect returns when the command closes
+     * its output, or a short grace after success, and leaves no link
+     * open. ssh_client_exec_result() gives the outcome. */
+    const char *exec_cmd;
+    bool (*exec_line)(const char *line, size_t len, void *user);
+    void *exec_user;
 } ssh_config_t;
+
+/* The outcome of the last exec-mode connect. The exit status is -1 when
+ * the command did not end before the connect closed. The server's IPv4
+ * address comes in network byte order. False when no command ran. */
+bool ssh_client_exec_result(int *exit_status, uint32_t *peer_ip);
+
+/* Keep the radio out of power saving for a session that ssh_client does
+ * not carry (mosh). No-op unless CONFIG_SSH_WIFI_PS_NONE. */
+void ssh_client_radio_hold(bool on);
 
 /**
  * Initialize SSH client

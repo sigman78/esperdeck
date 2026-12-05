@@ -1,0 +1,3 @@
+mosh-server needs a UTF-8 native locale to run.
+Unfortunately, the local environment ([no charset variables]) specifies
+the character set "US-ASCII",
