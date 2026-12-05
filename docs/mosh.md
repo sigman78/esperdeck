@@ -960,6 +960,11 @@ Each stage is one pull request and leaves the deck usable.
    First campaign, 10 minutes per target with MSVC ASan: about 45
    million inputs and no failure. The ssp target ran 316 thousand inputs
    at about 500 a second, and its coverage was still growing.
+   Second campaign, Clang 21 with ASan and UBSan, 30 minutes per target
+   from the first campaign's corpus: about 179 million inputs, no
+   failure and no UBSan report. Wire, inflate, pb and start found no new
+   edges, so their parsers look fully explored. The ssp target grew
+   from 4791 to 4840 edges over 548 thousand inputs.
 
 ## Decisions
 

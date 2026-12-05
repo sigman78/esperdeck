@@ -12,6 +12,12 @@ CPMAddPackage(
 )
 
 # Same Mbed TLS as ESP-IDF 6 and the simulator (components/libssh2_esp).
+# Clang's GNU driver on Windows reports MSVC as the simulated compiler.
+# Mbed TLS would then pass it MSVC flags, so it sees plain Clang.
+set(saved_simulate_id "${CMAKE_C_SIMULATE_ID}")
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    set(CMAKE_C_SIMULATE_ID "")
+endif()
 CPMAddPackage(
     NAME       mbedtls
     URL        https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.0.0/mbedtls-4.0.0.tar.bz2
@@ -19,6 +25,7 @@ CPMAddPackage(
     OPTIONS "ENABLE_PROGRAMS OFF" "ENABLE_TESTING OFF"
             "MBEDTLS_FATAL_WARNINGS OFF" "GEN_FILES OFF"
 )
+set(CMAKE_C_SIMULATE_ID "${saved_simulate_id}")
 
 # Host stand-in for the ESP32-S3 ROM tinfl.
 CPMAddPackage(

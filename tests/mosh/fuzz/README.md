@@ -70,6 +70,16 @@ ctest --test-dir tests/mosh/build-fuzz -R fuzz_ --output-on-failure
 CTest replays the checked-in corpus through each target without
 changing it.
 
+For Clang with UBSan, use a second build directory. On Windows its
+libFuzzer needs the static C runtime. The Unity tests do not compile
+there: Unity's `<stdnoreturn.h>` breaks `__declspec(noreturn)` in the
+Windows headers. So build the fuzz targets alone:
+
+```bat
+cmake -S tests/mosh -B tests/mosh/build-fuzz-clang -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOSH_BUILD_FUZZERS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake --build tests/mosh/build-fuzz-clang --target fuzz_wire fuzz_inflate fuzz_pb fuzz_start fuzz_ssp
+```
+
 ## Run and replay
 
 ```bat
@@ -114,6 +124,6 @@ tests/mosh/build-fuzz/fuzz/fuzz_seeds.exe tests/mosh/fuzz/corpus
   tinfl, the same decoder, which this build cannot instrument. So the
   inflate target mostly tests our wrapper and its caps.
 - MSVC's ASan finds memory errors. It has no UBSan, so signed overflow
-  goes unseen there; a Clang build covers it.
+  goes unseen there; the Clang build above covers it.
 - The ssp target runs AES on every datagram, so it is the slowest, at
   several hundred inputs a second.

@@ -25,18 +25,24 @@ else()
         -fno-omit-frame-pointer)
 endif()
 
+# One copy of the ASan DLL beside the targets. It sits beside cl.exe, or
+# in Clang's own lib tree. One step avoids parallel copies of one file.
+if(WIN32)
+    get_filename_component(cc_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    file(GLOB asan_runtime "${cc_bin}/clang_rt.asan_dynamic-*.dll"
+         "${cc_bin}/../lib/clang/*/lib/windows/clang_rt.asan_dynamic-*.dll")
+    add_custom_target(fuzz_asan_runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:fuzz_seeds>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${asan_runtime} "$<TARGET_FILE_DIR:fuzz_seeds>")
+endif()
+
 foreach(name wire inflate pb start ssp)
     add_executable(fuzz_${name} fuzz_${name}.c)
     target_link_libraries(fuzz_${name} PRIVATE mosh_fuzz_lib)
     target_compile_options(fuzz_${name} PRIVATE ${fuzz_compile})
     target_link_options(fuzz_${name} PRIVATE ${fuzz_link})
-    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-        get_filename_component(msvc_bin "${CMAKE_C_COMPILER}" DIRECTORY)
-        file(GLOB asan_runtime "${msvc_bin}/clang_rt.asan_dynamic-*.dll")
-        foreach(runtime IN LISTS asan_runtime)
-            add_custom_command(TARGET fuzz_${name} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${runtime}" "$<TARGET_FILE_DIR:fuzz_${name}>")
-        endforeach()
+    if(WIN32)
+        add_dependencies(fuzz_${name} fuzz_asan_runtime)
     endif()
     add_test(NAME fuzz_${name}_corpus COMMAND fuzz_${name}
         -runs=0 -max_len=65536 "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${name}")
