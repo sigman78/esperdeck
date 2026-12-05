@@ -159,6 +159,7 @@ static struct {
     bool          left;        /* a shutdown went unacked: not told yet */
     uint16_t      port;
     uint32_t      orphan_s;    /* the server's own timeout, 0 = none    */
+    uint8_t       predict;     /* mosh_predict_mode_t                   */
     char          host[sizeof(((conn_profile_t *)0)->name)];
 } s_mosh;
 
@@ -259,6 +260,7 @@ static ssh_session_event_t mosh_after_exec(uint64_t now)
                  .key_cap = MOSH_SSP_DEFAULT_KEY_CAP },
         .on_screen = mosh_screen, .on_bell = mosh_bell, .on_msg = mosh_msg,
         .stack = MOSH_TASK_STACK, .prio = 6, .core = 0,
+        .predict = (mosh_predict_mode_t)s_mosh.predict,
     };
     const bool key_ok = mosh_ocb_key_from_text(sc->key, strlen(sc->key), nc.key)
                         == MOSH_OCB_OK;
@@ -341,6 +343,9 @@ static bool mosh_prepare(const conn_profile_t *p)
     mosh_opts_t o = { .orphan_s = 86400 };
     storage_kv_load("profiles.ini", p->name, MOSH_FIELDS, &o);
     s_mosh.orphan_s = o.orphan_s;
+    s_mosh.predict = p->mosh_echo == STORAGE_ECHO_ALWAYS   ? MOSH_PREDICT_ALWAYS
+                   : p->mosh_echo == STORAGE_ECHO_ADAPTIVE ? MOSH_PREDICT_ADAPTIVE
+                   : MOSH_PREDICT_OFF;
     snprintf(s_mosh.host, sizeof(s_mosh.host), "%s", p->name);
     const mosh_start_opts_t so = {
         .command = o.command, .locale = o.locale,

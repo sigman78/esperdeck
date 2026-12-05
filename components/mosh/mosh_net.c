@@ -10,6 +10,7 @@
 #include "mosh_net.h"
 #include "mosh_wire.h"
 #include "mosh_ocb.h"
+#include "mosh_predict.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -25,6 +26,7 @@ static const char *TAG = "mosh";
 
 #define KEY_POLL_MS        10u      /* poll when the wake sockets failed */
 #define IDLE_POLL_MS      100u      /* with them: a backstop only        */
+#define PREDICT_TICK_MS    50u      /* local echo timing, while it waits */
 #define PORT_HOP_MS     10000u
 #define OLD_SOCKET_MS    5000u
 #define STOP_WAIT_MS     3000u
@@ -70,8 +72,13 @@ struct mosh_net {
     uint64_t          old_until, last_hop, next_log;
     uint32_t          send_err;
     int64_t           key_out;          /* us: keys handed to SSP, no screen since */
-    span_t            t_apply, t_show, t_k2s, t_kwait;
+    int64_t           key_guess;        /* us: keys guessed, no guess shown since  */
+    span_t            t_apply, t_show, t_k2s, t_kwait, t_k2g;
     uint32_t          screen_gen;
+    mosh_predict_t   *pred;             /* NULL: local echo off            */
+    uint8_t          *pview;            /* the screen with guesses drawn   */
+    bool              pred_new, pred_shown;
+    uint64_t          next_cull;
     struct sockaddr_in peer;
     uint8_t           rx[MOSH_RECV_MAX + 64];
 
@@ -105,12 +112,13 @@ static void log_stats(mosh_net_t *n, const char *when)
 {
     const mosh_ssp_stats_t *st = mosh_ssp_stats(n->ssp);
     ESP_LOGI(TAG, "%s: us avg/max apply %u/%u (%u) show %u/%u key-to-screen %u/%u (%u) "
-             "key wait %u/%u", when,
+             "key-to-echo %u/%u (%u) key wait %u/%u", when,
              span_avg(&n->t_apply), (unsigned)n->t_apply.max, (unsigned)n->t_apply.n,
              span_avg(&n->t_show), (unsigned)n->t_show.max,
              span_avg(&n->t_k2s), (unsigned)n->t_k2s.max, (unsigned)n->t_k2s.n,
+             span_avg(&n->t_k2g), (unsigned)n->t_k2g.max, (unsigned)n->t_k2g.n,
              span_avg(&n->t_kwait), (unsigned)n->t_kwait.max);
-    n->t_apply = n->t_show = n->t_k2s = n->t_kwait = (span_t){ 0 };
+    n->t_apply = n->t_show = n->t_k2s = n->t_kwait = n->t_k2g = (span_t){ 0 };
     ESP_LOGI(TAG, "%s: states %u missing %u dg in %u out %u auth %u hops %u "
              "send_err %u srtt %u ms stack_free %u heap int %u (min %u) psram %u",
              when, (unsigned)st->states_in, (unsigned)st->missing_base,
@@ -191,18 +199,48 @@ static void drain(mosh_net_t *n, int s, uint64_t now)
     }
 }
 
+static mosh_predict_link_t link_of(const mosh_net_t *n)
+{
+    return (mosh_predict_link_t){ .sent = mosh_ssp_sent_num(n->ssp),
+                                  .echo_ack = mosh_ssp_echo_ack(n->ssp),
+                                  .send_interval = mosh_ssp_send_interval(n->ssp) };
+}
+
+/* Show the newest screen, with the local echo guesses drawn on it. A new
+ * screen or new keys judge the guesses, and so does the clock meanwhile. */
 static void publish(mosh_net_t *n, uint64_t now)
 {
     const uint32_t gen = mosh_ssp_screen_gen(n->ssp);
-    if (gen != n->screen_gen) {
-        n->screen_gen = gen;
-        const int64_t t0 = esp_timer_get_time();
-        if (n->cfg.on_screen) n->cfg.on_screen(mosh_ssp_screen(n->ssp), n->cfg.user);
-        const int64_t t1 = esp_timer_get_time();
-        span_add(&n->t_show, t1 - t0);
-        if (n->key_out) {
-            span_add(&n->t_k2s, t1 - n->key_out);
-            n->key_out = 0;
+    const bool fresh = gen != n->screen_gen;
+    bool redraw = fresh || n->pred_new;
+    const void *screen = mosh_ssp_screen(n->ssp);
+    if (n->pred && (fresh || n->pred_new || now >= n->next_cull)) {
+        const mosh_predict_link_t l = link_of(n);
+        mosh_predict_cull(n->pred, screen, &l, now);
+        n->next_cull = now + PREDICT_TICK_MS;
+        redraw = true;
+    }
+    n->pred_new = false;
+    if (redraw) {
+        const void *show = screen;
+        if (n->pred && mosh_predict_draw(n->pred, screen, n->pview)) show = n->pview;
+        if (fresh || show != screen || n->pred_shown) {
+            n->screen_gen = gen;
+            n->pred_shown = show != screen;
+            const int64_t t0 = esp_timer_get_time();
+            if (n->cfg.on_screen) n->cfg.on_screen(show, n->cfg.user);
+            const int64_t t1 = esp_timer_get_time();
+            span_add(&n->t_show, t1 - t0);
+            if (fresh && n->key_out) {
+                span_add(&n->t_k2s, t1 - n->key_out);
+                n->key_out = 0;
+            }
+            if (show != screen && n->key_guess) {
+                span_add(&n->t_k2g, t1 - n->key_guess);
+                n->key_guess = 0;
+            } else if (fresh) {
+                n->key_guess = 0;           /* the server drew it first */
+            }
         }
     }
     xSemaphoreTake(n->lock, portMAX_DELAY);
@@ -237,7 +275,14 @@ static void mosh_task(void *arg)
             const int64_t t = esp_timer_get_time();
             span_add(&n->t_kwait, t - n->keyq_since);
             if (!n->key_out) n->key_out = t;
-            mosh_ssp_keys(n->ssp, n->keyq, n->keyq_len);
+            /* Guess only the keys the log took: the rest never go out. */
+            const mosh_predict_link_t l = link_of(n);
+            const size_t took = mosh_ssp_keys(n->ssp, n->keyq, n->keyq_len);
+            if (n->pred && took) {
+                mosh_predict_keys(n->pred, n->keyq, took, mosh_ssp_screen(n->ssp), &l, now);
+                n->pred_new = true;
+                n->key_guess = t;
+            }
             n->keyq_len = 0;
         }
         xSemaphoreGive(n->lock);
@@ -262,6 +307,10 @@ static void mosh_task(void *arg)
         }
 
         uint32_t wait = mosh_ssp_wait(n->ssp, now);
+        if (n->pred && mosh_predict_active(n->pred)) {
+            const uint32_t due = now >= n->next_cull ? 0 : (uint32_t)(n->next_cull - now);
+            if (due < wait) wait = due;
+        }
         const uint32_t cap = n->wake_rx >= 0 ? IDLE_POLL_MS : KEY_POLL_MS;
         if (wait > cap) wait = cap;
         fd_set rd;
@@ -353,6 +402,17 @@ mosh_net_t *mosh_net_start(const mosh_net_cfg_t *cfg)
     n->keyq = heap_caps_calloc(1, n->keyq_cap, MALLOC_CAP_8BIT);
     n->lock = xSemaphoreCreateMutex();
     n->ssp = mosh_ssp_new(&cfg->ssp, cfg->key, now_ms());
+    if (cfg->predict != MOSH_PREDICT_OFF) {
+        n->pred = mosh_predict_new(cfg->ssp.cols, cfg->ssp.rows, cfg->predict);
+        n->pview = net_alloc(tsm_snap_size(cfg->ssp.cols, cfg->ssp.rows));
+        if (!n->pred || !n->pview) {           /* run without local echo */
+            mosh_predict_free(n->pred);
+            heap_caps_free(n->pview);
+            n->pred = NULL;
+            n->pview = NULL;
+            ESP_LOGW(TAG, "local echo off: out of memory");
+        }
+    }
     n->sock = open_socket();
     open_wake(n);
     if (!n->keyq || !n->lock || !n->ssp || n->sock < 0) {
@@ -448,6 +508,8 @@ void mosh_net_free(mosh_net_t *n)
     if (n->wake_rx >= 0) close(n->wake_rx);
     if (n->wake_tx >= 0) close(n->wake_tx);
     mosh_ssp_free(n->ssp);
+    mosh_predict_free(n->pred);
+    heap_caps_free(n->pview);
     if (n->lock) vSemaphoreDelete(n->lock);
     heap_caps_free(n->keyq);
     heap_caps_free(n->stack);

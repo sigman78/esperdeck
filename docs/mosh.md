@@ -550,6 +550,12 @@ before. A rename leaves them behind: the copy matches by name. The
 back to the default command and locale. The editor has a **Via** switch (ssh,
 mosh); the rest are hand-edited for now.
 
+Stage 6 adds `mosh_predict` to `conn_profile_t` in the next padding
+byte (`mosh_echo`), since the editor and the import page set it. The
+editor shows a **Local echo** row (off, adaptive, always) on a mosh
+host. The import page has **Connection** (SSH, mosh) and, for mosh,
+**Local echo**. Before, an import over a mosh host saved it as ssh.
+
 | Key | Default |
 |---|---|
 | `transport` | `ssh`; written only as `transport=mosh` |
@@ -558,8 +564,9 @@ mosh); the rest are hand-edited for now.
 | `mosh_port_lo`, `mosh_port_hi` | 0: the server's own range |
 | `mosh_orphan_s` | 86400; 0 = never |
 | `mosh_truecolor` | 0 |
+| `mosh_predict` | `off`; or `adaptive`, `always` (see "Local echo") |
 
-The local echo key comes with stage 6. The start-up command refuses a
+The start-up command refuses a
 command or locale with a quote or a control character; it quotes the
 locale for the shell.
 
@@ -587,6 +594,46 @@ Also in mosh mode:
   push and query sequences, so tsm never sees them and `vtkeys` stays
   on the legacy encoding. Programs that ask fall back on their own,
   because mosh answers the device-attributes query they send next.
+
+### Local echo
+
+Local echo shows a typed character before the server echoes it. mosh
+calls this prediction. The deck's engine is `mosh_predict`. It is new
+code. Its rules and thresholds follow mosh's client, learnt by reading
+mosh's source. It copies no mosh code.
+
+- **What it models.** A printable one-column character goes in at the
+  cursor and shifts the rest of the line right, as a shell's line
+  editor does. DEL deletes left of the cursor and pulls the line in.
+  Left and right arrows move the cursor, in either cursor-key mode.
+  Enter moves to the start of the next line. Any other key ends the
+  model for now: control keys, other escape sequences, keys with
+  modifiers, and wide characters.
+- **How a guess is judged.** Each guess holds the number of the state
+  its key goes out in. Each server state carries an echo ack: the
+  newest client state that the server applied at least 50 ms earlier.
+  When the echo ack reaches a guess's state, the screen judges it. The
+  same character in that cell confirms the guess. Another character
+  makes it wrong.
+- **Epochs keep secrets hidden.** Enter, and any key the engine cannot
+  model, start a new epoch. A guess stays hidden until the server
+  confirms a guess of its epoch. At a password prompt the first guess
+  turns out wrong, and the whole epoch goes. So text typed there never
+  shows. A wrong guess in a proven epoch clears every guess.
+- **When guesses show.** The profile key `mosh_predict` picks the mode.
+  `off` is the default. `always` shows guesses on any link, still
+  behind the epoch rule. `adaptive` is mosh's own default. It shows
+  guesses while the send interval is over 30 ms. The send interval is
+  half the smoothed round trip, from 20 to 250 ms. It also shows any
+  guess that waits longer than 250 ms. It stops when the interval falls
+  to 20 ms and no guess waits. Guesses are underlined while the interval
+  is over 80 ms, down to 50 ms, and after a guess waits 5 s.
+- **Drawing.** The mosh task copies the newest snapshot and draws the
+  guesses on the copy (`tsm_snap_cells`, `tsm_snap_set_cursor`). vterm
+  loads the copy as it loads any screen. A new screen, new keys, and a
+  50 ms clock while a guess waits judge the guesses again and redraw.
+- **Memory.** Only with local echo on: a second snapshot (about 24 KB
+  at 100x30) and guesses for 4 rows (about 19 KB), both in PSRAM.
 
 ### vterm replies
 
@@ -654,7 +701,11 @@ the SGR rows differ for these reasons, and none of them is tsm:
 
 - **No alternate screen.** mosh has none. When vim or less exits, its
   last screen stays until the shell draws over it, instead of the
-  previous shell screen coming back.
+  previous shell screen coming back. A program that clears the screen
+  on exit with its own background set (btop does) leaves that colour
+  in every empty cell. Ctrl+L or `clear` repaints the screen. Seen on
+  the deck in stage 6. A copy of btop's exit in the sim gives the same
+  screen with local echo on or off.
 - **Reset cannot repair a wrong screen.** If tsm ever disagrees with
   mosh's emulator, the wrong cells are already in the snapshots, so
   reloading them shows the same thing. Only a full repaint from the
@@ -883,6 +934,16 @@ Each stage is one pull request and leaves the deck usable.
    - `tests/mosh/e2e.py` checks the end text, the silence and recovery
      toasts, a server left running, and an end under the menu.
 6. **Local echo prediction**, behind its per-profile switch.
+   Done (see "Local echo"): `mosh_predict`, the echo ack in `mosh_ssp`,
+   snapshot cell access in tsm, and drawing in the mosh task. Host
+   tests cover a guess shown after one echo, a wrong guess, a prompt
+   that does not echo, DEL, arrows, insert, the adaptive and underline
+   rules, and UTF-8. `tests/mosh/e2e.py` freezes the server after one
+   echoed key: the typed text still shows, and it does not without
+   local echo. A `read -s` prompt never shows the typed text. The
+   editor's Local echo row and the import page's Connection and Local
+   echo fields set it; `editor-echo` in `tools/sim_regress.py` covers
+   the editor. The import page has no host test.
 7. **Fuzzing** (later, user request 2026-12-04). libFuzzer targets with
    AddressSanitizer, as `tests/tsm/fuzz` has, for every parser that
    takes bytes from the network or the server: the datagram open and

@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "mosh_ssp.h"
+#include "mosh_predict.h"
 
 typedef struct mosh_net mosh_net_t;
 
@@ -27,6 +28,7 @@ typedef struct {
     uint32_t           stack;       /* task stack bytes, PSRAM first   */
     unsigned           prio;
     int                core;
+    mosh_predict_mode_t predict;    /* local echo                      */
 } mosh_net_cfg_t;
 
 typedef struct {

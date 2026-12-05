@@ -101,7 +101,15 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|key:right|key:enter|wait:400|expect:profile|expect-text:Via"
         "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
-        "|key:tab|key:tab|key:tab|key:enter|wait:500|expect:host"
+        "|key:tab|key:tab|key:tab|key:tab|key:enter|wait:500|expect:host"
+        "|expect-text:host saved|quit",
+    # A mosh host shows the Local echo chips, one tab stop after Show.
+    "editor-echo":
+        "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
+        "|key:right|key:enter|wait:400|expect:profile"
+        "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
+        "|expect-text:Local echo|key:tab|key:tab|key:tab|key:right|key:right"
+        "|key:enter|key:tab|key:enter|wait:500|expect:host"
         "|expect-text:host saved|quit",
     # Save is off. A tap there does nothing. A tap hides the focus ring,
     # so the question page needs a left key first.

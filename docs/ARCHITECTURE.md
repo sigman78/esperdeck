@@ -566,7 +566,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
 | `ssh → mosh` | the controller starts mosh-server over SSH, then runs the UDP session (`docs/mosh.md`) | sound |
-| `mosh → tsm` | the client keeps each server state as a `tsm` grid and a snapshot (`tsm_save`, `tsm_load`) | sound |
+| `mosh → tsm` | the client keeps each server state as a `tsm` grid and a snapshot (`tsm_save`, `tsm_load`); local echo draws on a copy (`tsm_snap_*`) | sound |
 | `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
 | `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |
 | `cyberdeck_app → keys` | the shortcut table matches chords; the session encodes key edges at the point of send | sound |

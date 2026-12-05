@@ -190,6 +190,15 @@ void   tsm_save(const tsm_t *tsm, void *snap);
  * only the rows that change. Scrollback stays as it is. */
 bool   tsm_load(tsm_t *tsm, const void *snap);
 
+/* A snapshot's cells, row by row, and its cursor. Setting the cursor
+ * clears a pending wrap. The pen is the SGR state that new text takes;
+ * its cp is a space. mosh local echo draws on a copy through these. */
+tsm_cell_t       *tsm_snap_cells(void *snap);
+const tsm_cell_t *tsm_snap_cells_ro(const void *snap);
+void tsm_snap_cursor(const void *snap, int *row, int *col);
+void tsm_snap_set_cursor(void *snap, int row, int col);
+void tsm_snap_pen(const void *snap, tsm_cell_t *pen);
+
 /* Response callback */
 
 /* tsm calls this when it must send a terminal response to the host

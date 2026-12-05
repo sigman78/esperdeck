@@ -282,7 +282,8 @@ cmake --build build-sim
   `feed:TEXT` hands TEXT to the terminal as if the remote had sent it
   (`\e` is ESC, `\a` is BEL, `\xHH` is one byte); `expect-title:TEXT`
   checks the window title the remote set, and no TEXT means none.
-  `expect-term:TEXT` checks that a terminal row holds TEXT.
+  `expect-term:TEXT` checks that a terminal row holds TEXT, and
+  `expect-no-term:TEXT` that none does.
   `expect-notes:K,U,M` checks the notification history: entries kept,
   entries unread, and notifications missed in a burst.
   `expect-status:S,P,M` checks the most urgent program status record:

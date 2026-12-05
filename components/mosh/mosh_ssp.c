@@ -39,6 +39,7 @@ typedef struct {
     bool     used;
     bool     acked;             /* named as ack_num in a packet we sent */
     uint32_t bells;             /* bells rung on the way to this state  */
+    uint64_t echo_ack;          /* our newest state the server echoed   */
     uint8_t *snap;
 } slot_t;
 
@@ -71,6 +72,7 @@ struct mosh_ssp {
     tsm_t           *work;
     uint64_t         work_num;
     uint32_t         work_bells;         /* slot_t.bells of work_num */
+    uint64_t         work_echo;          /* slot_t.echo_ack of work_num */
     bool             fed_bell;           /* the diff now applied rang */
     tsm_bell_fn_t    bell_fn;
     void            *bell_user;
@@ -501,6 +503,7 @@ static void apply(mosh_ssp_t *s, const mosh_pb_inst_t *in, uint64_t now)
         tsm_load(s->work, s->slots[base].snap);
         s->work_num = in->old_num;
         s->work_bells = s->slots[base].bells;
+        s->work_echo = s->slots[base].echo_ack;
     }
     s->fed_bell = false;
 
@@ -511,6 +514,8 @@ static void apply(mosh_ssp_t *s, const mosh_pb_inst_t *in, uint64_t now)
     while ((rc = mosh_pb_next(&r, &op)) == 1) {
         if (op.kind == MOSH_PB_BYTES) {
             tsm_feed(s->work, op.bytes, op.len);
+        } else if (op.kind == MOSH_PB_ECHOACK) {
+            s->work_echo = op.echo_ack;
         } else if (op.kind == MOSH_PB_RESIZE) {
             if (op.width != s->cfg.cols || op.height != s->cfg.rows) {
                 fail(s, MOSH_SSP_ERR_RESIZE);
@@ -533,7 +538,7 @@ static void apply(mosh_ssp_t *s, const mosh_pb_inst_t *in, uint64_t now)
     const int slot = slot_take(s);
     tsm_save(s->work, s->slots[slot].snap);
     s->slots[slot] = (slot_t){ .num = in->new_num, .used = true, .acked = false,
-                               .bells = s->work_bells,
+                               .bells = s->work_bells, .echo_ack = s->work_echo,
                                .snap = s->slots[slot].snap };
     s->work_num = in->new_num;
     s->newest = slot;
@@ -730,6 +735,10 @@ const void *mosh_ssp_screen(const mosh_ssp_t *s) { return s->slots[s->newest].sn
 uint32_t    mosh_ssp_screen_gen(const mosh_ssp_t *s) { return s->screen_gen; }
 uint64_t    mosh_ssp_screen_num(const mosh_ssp_t *s) { return s->slots[s->newest].num; }
 uint64_t    mosh_ssp_last_heard(const mosh_ssp_t *s) { return s->last_heard; }
+
+uint64_t mosh_ssp_echo_ack(const mosh_ssp_t *s) { return s->slots[s->newest].echo_ack; }
+uint64_t mosh_ssp_sent_num(const mosh_ssp_t *s) { return s->sent[s->n_sent - 1].num; }
+uint32_t mosh_ssp_send_interval(const mosh_ssp_t *s) { return send_interval(s); }
 
 bool mosh_ssp_shutdown_acked(const mosh_ssp_t *s)
 {

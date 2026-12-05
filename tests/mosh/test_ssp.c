@@ -165,6 +165,7 @@ typedef struct {
     uint8_t   *fbuf, *raw, *tinfl;
     uint64_t   last_base;
     bool       last_base_front;
+    uint64_t   echo;            /* echo ack each diff carries; 0: none */
 
     /* client side bookkeeping */
     uint8_t   *typed;
@@ -235,8 +236,27 @@ static void server_send_inst(uint64_t old_num, uint64_t new_num,
 /* HostMessage diff: the host bytes from @p from on. */
 static size_t host_diff(size_t from, uint8_t *out, size_t cap)
 {
-    return W.host_len > from
+    size_t n = W.host_len > from
         ? mosh_pb_user_keys(out, cap, W.host + from, W.host_len - from) : 0;
+    if (W.echo) {
+        /* One instruction: field 7, echoack, holds field 8, its number. */
+        uint8_t v[12];
+        size_t k = 0;
+        v[k++] = 0x40;
+        uint64_t x = W.echo;
+        do {
+            v[k++] = (uint8_t)((x & 0x7F) | (x >> 7 ? 0x80 : 0));
+            x >>= 7;
+        } while (x);
+        TEST_ASSERT_TRUE(n + k + 4 <= cap);
+        out[n++] = 0x0A;
+        out[n++] = (uint8_t)(k + 2);
+        out[n++] = 0x3A;
+        out[n++] = (uint8_t)k;
+        memcpy(out + n, v, k);
+        n += k;
+    }
+    return n;
 }
 
 static void server_tick(void)
@@ -602,6 +622,39 @@ static void test_client_shutdown(void)
     mosh_ocb_free(&W.ocb);
 }
 
+/* The server's echo ack reaches the newest state, and a diff without one
+ * keeps its base's. */
+static void test_echo_ack(void)
+{
+    uint8_t key[16] = { 4 };
+    world_init(5, key);
+    const mosh_ssp_cfg_t cfg = cfg_of(COLS, ROWS, 4);
+    mosh_ssp_t *c = mosh_ssp_new(&cfg, key, 0);
+    mosh_ssp_set_sender(c, client_send, NULL);
+    W.delay = 10;
+    W.echo = 300;                       /* two varint bytes */
+    memcpy(W.host + W.host_len, "$ ", 2);
+    W.host_len += 2;
+    for (W.now = 0; W.now < 600; W.now++) {
+        deliver(c);
+        mosh_ssp_tick(c, W.now);
+        server_tick();
+    }
+    TEST_ASSERT_EQUAL_UINT64(300, mosh_ssp_echo_ack(c));
+    TEST_ASSERT_TRUE(mosh_ssp_sent_num(c) > 0);
+    W.echo = 0;
+    memcpy(W.host + W.host_len, "x", 1);
+    W.host_len += 1;
+    for (; W.now < 1200; W.now++) {
+        deliver(c);
+        mosh_ssp_tick(c, W.now);
+        server_tick();
+    }
+    TEST_ASSERT_EQUAL_UINT64(300, mosh_ssp_echo_ack(c));
+    mosh_ssp_free(c);
+    mosh_ocb_free(&W.ocb);
+}
+
 /* With nobody answering, the shutdown gives up after 16 tries or 10 s. */
 static void test_client_shutdown_gives_up(void)
 {
@@ -647,6 +700,7 @@ int main(void)
     RUN_TEST(test_bell_once);
     RUN_TEST(test_key_cap);
     RUN_TEST(test_client_shutdown_gives_up);
+    RUN_TEST(test_echo_ack);
     RUN_TEST(test_client_shutdown);
     RUN_TEST(test_lossy_ring4);
     RUN_TEST(test_lossy_ring16);

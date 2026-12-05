@@ -261,7 +261,8 @@ static void touch_tick(uint64_t now)
  * stack, bottom first. expect-cursor:on|off checks whether the terminal
  * cursor would draw. feed:TEXT hands TEXT to the terminal as remote
  * output (\e is ESC, \a is BEL, \xHH is one byte). expect-term:TEXT
- * checks that a terminal row holds TEXT. expect-title:TEXT
+ * checks that a terminal row holds TEXT; expect-no-term:TEXT that none
+ * does. expect-title:TEXT
  * checks the window title the remote set; no TEXT means none.
  * expect-notes:K,U,M checks the notification history: kept, unread
  * and missed. expect-status:S,P,M checks the most urgent program status
@@ -546,6 +547,11 @@ static void drive_tick(uint64_t now)
     } else if (!strncmp(step, "expect-term:", 12)) {
         if (!vterm_debug_contains(step + 12)) {
             fprintf(stderr, "drive: expected terminal text '%s'\n", step + 12);
+            exit(3);
+        }
+    } else if (!strncmp(step, "expect-no-term:", 15)) {
+        if (vterm_debug_contains(step + 15)) {
+            fprintf(stderr, "drive: unexpected terminal text '%s'\n", step + 15);
             exit(3);
         }
     } else if (!strncmp(step, "expect-title:", 13)) {

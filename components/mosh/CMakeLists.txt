@@ -16,7 +16,7 @@ if(BUILD_SIMULATOR)
 endif()
 
 cyberdeck_component_register(
-    SRCS         mosh_ocb.c mosh_zlib.c mosh_pb.c mosh_wire.c mosh_ssp.c mosh_start.c mosh_net.c
+    SRCS         mosh_ocb.c mosh_zlib.c mosh_pb.c mosh_wire.c mosh_ssp.c mosh_start.c mosh_net.c mosh_predict.c
     INCLUDE_DIRS include
     REQUIRES     tsm
     REQUIRES_DEV mbedtls esp_rom lwip freertos esp_timer

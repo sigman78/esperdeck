@@ -80,6 +80,20 @@ static void copy_str(char *dst, size_t dstsz, const char *src)
     dst[n] = '\0';
 }
 
+static const char *const ECHO_NAMES[] = { "off", "adaptive", "always" };
+
+const char *storage_echo_name(uint8_t echo)
+{
+    return echo <= STORAGE_ECHO_ALWAYS ? ECHO_NAMES[echo] : ECHO_NAMES[0];
+}
+
+uint8_t storage_echo_parse(const char *s)
+{
+    for (int i = 0; i <= STORAGE_ECHO_ALWAYS; i++)
+        if (strcmp(s, ECHO_NAMES[i]) == 0) return (uint8_t)i;
+    return STORAGE_ECHO_OFF;
+}
+
 /* Split "key=value" line into key and val strings, truncating each to its
  * buffer size. Returns 1 on success, 0 if no '=' found. */
 static int parse_kv(const char *line, char *key, size_t keysz,
@@ -209,6 +223,8 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max)
         } else if (strcmp(key, "transport") == 0) {
             p->transport = strcmp(val, "mosh") == 0 ? STORAGE_TRANSPORT_MOSH
                                                     : STORAGE_TRANSPORT_SSH;
+        } else if (strcmp(key, "mosh_predict") == 0) {
+            p->mosh_echo = storage_echo_parse(val);
         }
         /* Unknown keys silently ignored for forward compatibility */
     }
@@ -238,6 +254,7 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max)
 
 static const char *const OWNED_KEYS[] = {
     "host", "port", "user", "auth", "key_id", "password", "transport",
+    "mosh_predict",
 };
 
 /* Copy the keys of section @p name in @p old that the struct does not
@@ -308,6 +325,8 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
         }
         if (p->transport == STORAGE_TRANSPORT_MOSH)
             fprintf(f, "transport=mosh\n");
+        if (p->mosh_echo != STORAGE_ECHO_OFF)
+            fprintf(f, "mosh_predict=%s\n", storage_echo_name(p->mosh_echo));
         copy_foreign_keys(old, p->name, f);
         fprintf(f, "\n");
     }

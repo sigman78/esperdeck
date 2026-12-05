@@ -101,9 +101,18 @@ uint64_t    mosh_ssp_screen_num(const mosh_ssp_t *s);
 /* The time an in-order state last arrived. The time of the last round
  * trip: when the client sent the newest state that the server acked. */
 uint64_t mosh_ssp_last_heard(const mosh_ssp_t *s);
+uint64_t mosh_ssp_last_round_trip(const mosh_ssp_t *s);
+
 /* The server acked our shutdown, so it has exited. */
 bool mosh_ssp_shutdown_acked(const mosh_ssp_t *s);
-uint64_t mosh_ssp_last_round_trip(const mosh_ssp_t *s);
+
+/* For local echo. The newest of our states that the server applied at
+ * least 50 ms before the newest screen (its echo ack). The number of the
+ * last state we sent: keys queued now go in the next one. The pause
+ * between our sends, in ms: half the round trip, 20 to 250. */
+uint64_t mosh_ssp_echo_ack(const mosh_ssp_t *s);
+uint64_t mosh_ssp_sent_num(const mosh_ssp_t *s);
+uint32_t mosh_ssp_send_interval(const mosh_ssp_t *s);
 
 /* Smoothed round-trip time and retransmit timeout, in ms. */
 uint32_t mosh_ssp_srtt(const mosh_ssp_t *s);

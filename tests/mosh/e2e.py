@@ -35,6 +35,8 @@ def profiles(ip):
         ("bad-locale", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"
                        "mosh_locale=LANG=xx_XX.UTF-8\n"),
         ("noisy", f"transport=mosh\nmosh_command={W}/fake-noisy\n"),
+        ("echo", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"
+                 "mosh_predict=always\n"),
     ]
     return "\n".join(f"[{n}]\n{base}{extra}" for n, extra in rows)
 
@@ -107,6 +109,25 @@ CASES = {
             "type:sleep 2; exit|key:enter|wait:50|key:f12|wait:600|expect:menu"
             "|sleep:4000|wait:50|wait:1500|expect:home|expect-text:session ended|quit",
         "log": "mosh ended",
+    },
+    # local echo: one echoed key proves the line. Then the server freezes.
+    # It cannot draw the new keys, so only the guesses can.
+    "echo-frozen": {
+        "drive": HOME + slot(7) + UP + "wait:3100|type:echo x|sleep:1500|wait:50"
+            "|expect-term:echo x|sleep:4500|wait:50|type:yz|sleep:300|wait:50"
+            "|expect-term:echo xyz|sleep:4000|wait:50|key:enter|sleep:1500|wait:50"
+            "|expect-term:xyz|" + END,
+        "at": [(10.5, "pkill -STOP mosh-server"), (16, "pkill -CONT mosh-server")],
+    },
+    # a prompt that does not echo never shows the typed text. The server
+    # freezes first, so even a short wrong guess would stay in view.
+    "echo-secret": {
+        "drive": HOME + slot(7) + UP +
+            "type:read -s p|key:enter|sleep:3000|wait:50|type:hunter2|wait:50"
+            "|expect-no-term:hunter2|sleep:1000|wait:50|expect-no-term:hunter2"
+            "|sleep:3000|wait:50|key:enter|sleep:1500|wait:50"
+            "|expect-no-term:hunter2|" + END,
+        "at": [(9.5, "pkill -STOP mosh-server"), (12.5, "pkill -CONT mosh-server")],
     },
     # a user end that the frozen server never acks: the server stays
     "left": {

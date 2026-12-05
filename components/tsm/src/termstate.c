@@ -1600,6 +1600,42 @@ void tsm_save(const tsm_t *t, void *snap)
                (size_t)t->cols * sizeof(tsm_cell_t));
 }
 
+tsm_cell_t *tsm_snap_cells(void *snap)
+{
+    return (tsm_cell_t *)((uint8_t *)snap + sizeof(tsm_snap_hdr_t));
+}
+
+const tsm_cell_t *tsm_snap_cells_ro(const void *snap)
+{
+    return (const tsm_cell_t *)((const uint8_t *)snap + sizeof(tsm_snap_hdr_t));
+}
+
+void tsm_snap_cursor(const void *snap, int *row, int *col)
+{
+    tsm_snap_hdr_t h;
+    memcpy(&h, snap, sizeof(h));
+    *row = h.cy;
+    *col = h.cx;
+}
+
+void tsm_snap_set_cursor(void *snap, int row, int col)
+{
+    tsm_snap_hdr_t h;
+    memcpy(&h, snap, sizeof(h));
+    h.cy = row;
+    h.cx = col;
+    h.pending_wrap = false;
+    memcpy(snap, &h, sizeof(h));
+}
+
+void tsm_snap_pen(const void *snap, tsm_cell_t *pen)
+{
+    tsm_snap_hdr_t h;
+    memcpy(&h, snap, sizeof(h));
+    *pen = (tsm_cell_t){ .cp = ' ', .fg = h.fg, .bg = h.bg,
+                         .attrs = h.attrs, .attrs2 = h.attrs2 };
+}
+
 bool tsm_load(tsm_t *t, const void *snap)
 {
     tsm_snap_hdr_t h;
