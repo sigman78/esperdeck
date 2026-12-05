@@ -54,7 +54,8 @@ const char *mosh_net_start_error(void);
 /* Queue keystrokes for the task. Returns the bytes taken. */
 size_t mosh_net_keys(mosh_net_t *n, const uint8_t *keys, size_t len);
 
-/* Start a clean shutdown; the task ends once the server acks it. */
+/* Start a clean shutdown; the task ends once the server acks it. The
+ * callbacks stop at once. */
 void mosh_net_shutdown(mosh_net_t *n);
 
 /* Hand the newest screen to on_screen again, as after a local reset. */

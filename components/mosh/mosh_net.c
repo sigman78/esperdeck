@@ -60,6 +60,9 @@ struct mosh_net {
     bool              want_shutdown, want_reopen, want_republish, stop;
     int64_t           keyq_since;       /* us: first key now waiting */
     volatile bool     done;
+    /* Set by the shutdown or the free: no more call-outs, read at each
+     * one. An ending session must not draw over the next one. */
+    volatile bool     muted;
     mosh_net_status_t status;
 
     /* A byte to wake_rx over loopback ends the task's select() at once.
@@ -228,7 +231,7 @@ static void publish(mosh_net_t *n, uint64_t now)
             n->screen_gen = gen;
             n->pred_shown = show != screen;
             const int64_t t0 = esp_timer_get_time();
-            if (n->cfg.on_screen) n->cfg.on_screen(show, n->cfg.user);
+            if (n->cfg.on_screen && !n->muted) n->cfg.on_screen(show, n->cfg.user);
             const int64_t t1 = esp_timer_get_time();
             span_add(&n->t_show, t1 - t0);
             if (fresh && n->key_out) {
@@ -253,6 +256,18 @@ static void publish(mosh_net_t *n, uint64_t now)
     n->status.send_err = n->send_err;
     n->status.stats = *mosh_ssp_stats(n->ssp);
     xSemaphoreGive(n->lock);
+}
+
+static void net_bell(void *user)
+{
+    mosh_net_t *n = user;
+    if (n->cfg.on_bell && !n->muted) n->cfg.on_bell(n->cfg.user);
+}
+
+static void net_msg(const tsm_msg_t *msg, void *user)
+{
+    mosh_net_t *n = user;
+    if (n->cfg.on_msg && !n->muted) n->cfg.on_msg(msg, n->cfg.user);
 }
 
 static bool over(mosh_ssp_state_t st)
@@ -423,7 +438,7 @@ mosh_net_t *mosh_net_start(const mosh_net_cfg_t *cfg)
         return NULL;
     }
     mosh_ssp_set_sender(n->ssp, send_dg, n);
-    mosh_ssp_set_host_cbs(n->ssp, cfg->on_bell, cfg->on_msg, cfg->user);
+    mosh_ssp_set_host_cbs(n->ssp, net_bell, net_msg, n);
     n->tcb = heap_caps_calloc(1, sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     n->stack = heap_caps_malloc(cfg->stack, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!n->stack) n->stack = heap_caps_malloc(cfg->stack, MALLOC_CAP_8BIT);
@@ -454,6 +469,7 @@ size_t mosh_net_keys(mosh_net_t *n, const uint8_t *keys, size_t len)
 
 void mosh_net_shutdown(mosh_net_t *n)
 {
+    n->muted = true;
     xSemaphoreTake(n->lock, portMAX_DELAY);
     n->want_shutdown = true;
     xSemaphoreGive(n->lock);
@@ -488,6 +504,7 @@ bool mosh_net_done(mosh_net_t *n) { return n->done; }
 void mosh_net_free(mosh_net_t *n)
 {
     if (!n) return;
+    n->muted = true;
     if (!n->done && n->lock) {
         xSemaphoreTake(n->lock, portMAX_DELAY);
         n->stop = true;

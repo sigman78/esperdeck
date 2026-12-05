@@ -467,6 +467,7 @@ Each needs its own message:
 | A malformed `MOSH CONNECT` line | Protocol error; stop |
 | No `MOSH CONNECT` line before EOF | Show the last lines the channel printed |
 | `MOSH CONNECT`, then nothing over UDP for about 5 s | A firewall blocks the UDP range. Offer plain SSH. The server exits on its own 60 s after start. |
+| `MOSH CONNECT`, then a first state the deck refuses | The refusal's own reason (size mismatch, protocol version), not the firewall text |
 
 ### Session states
 
@@ -545,9 +546,9 @@ padding byte. The other keys stay in the profile's own
 `storage_kv_load()`. So only the active profile's copy is ever in RAM.
 `profiles_write()` copies the keys it does not own from the old file,
 so a save from the editor keeps them; it drops comment lines, as
-before. A rename leaves them behind: the copy matches by name. The
-`transport` key moves with the profile, so a renamed mosh host falls
-back to the default command and locale. The editor has a **Via** switch (ssh,
+before. The copy matches by section name, so a rename in the editor
+passes the old name (`storage_save_profiles_renamed()`) and the keys
+move with the profile. The editor has a **Via** switch (ssh,
 mosh); the rest are hand-edited for now.
 
 Stage 6 adds `mosh_predict` to `conn_profile_t` in the next padding
@@ -920,8 +921,9 @@ Each stage is one pull request and leaves the deck usable.
      silent server announces no Wi-Fi loss.
    - Losing Wi-Fi in a session says "wifi disconnected - mosh keeps the
      session".
-   - Keys over the queue cap during a silence: one toast, "typing
-     buffer full - keys dropped".
+   - Keys over the queue cap: one toast, "typing buffer full - keys
+     dropped", during a silence or at once after a gap too short to
+     count as one.
    - A remote `exit` ends with "session ended (mm:ss)", without the
      bell or the static of a drop. Errors keep "NO CARRIER" and the
      reason.

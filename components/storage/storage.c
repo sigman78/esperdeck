@@ -258,7 +258,7 @@ static const char *const OWNED_KEYS[] = {
 };
 
 /* Copy the keys of section @p name in @p old that the struct does not
- * hold. A rename leaves them behind under the old name. */
+ * hold. A renamed profile passes its old name. */
 static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
 {
     if (!old) return;
@@ -290,9 +290,11 @@ static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
 
 /* A row with its bit in @p bundled gets the @bundle marker instead of its
  * password. The diverting save writes straight from the caller's array,
- * with no staging copy. */
+ * with no staging copy. Row @p renamed takes its other keys from section
+ * @p prev_name. */
 static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
-                                uint32_t bundled)
+                                uint32_t bundled, int renamed,
+                                const char *prev_name)
 {
     if (!profiles && count > 0) return ESP_ERR_INVALID_ARG;
 
@@ -327,7 +329,7 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
             fprintf(f, "transport=mosh\n");
         if (p->mosh_echo != STORAGE_ECHO_OFF)
             fprintf(f, "mosh_predict=%s\n", storage_echo_name(p->mosh_echo));
-        copy_foreign_keys(old, p->name, f);
+        copy_foreign_keys(old, i == renamed && prev_name ? prev_name : p->name, f);
         fprintf(f, "\n");
     }
     if (old) fclose(old);
@@ -339,7 +341,7 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
 
 esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
 {
-    return profiles_write(profiles, count, 0);
+    return profiles_write(profiles, count, 0, -1, NULL);
 }
 
 storage_cred_scratch_t *storage_cred_scratch(void)
@@ -366,13 +368,19 @@ _Static_assert(STORAGE_MAX_PROFILES <= 32 && STORAGE_WIFI_MAX <= 32,
 
 esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count)
 {
+    return storage_save_profiles_renamed(profiles, count, -1, NULL);
+}
+
+esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int count,
+                                        int slot, const char *prev_name)
+{
     /* Secrets-under-MK: with an UNLOCKED store, passwords divert into the
      * wrapped bundle, and the ini keeps metadata only. keystore_secrets_prune()
      * then drops any stale bundle entry (a deleted or renamed profile) not
      * in the saved list. With the store locked or absent, storage writes
      * plaintext as before, and the next unlock adopts it (ks_adopt_secrets). */
     if (keystore_state() != KEYSTORE_UNLOCKED)
-        return storage_profiles_write_raw(profiles, count);
+        return profiles_write(profiles, count, 0, slot, prev_name);
 
     const char *names[STORAGE_MAX_PROFILES];
     int n = count > STORAGE_MAX_PROFILES ? STORAGE_MAX_PROFILES : count;
@@ -390,7 +398,7 @@ esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count)
         /* set failure: leave the password in the ini — never drop it */
     }
     keystore_secrets_prune("profile:", names, n);
-    return profiles_write(profiles, n, bundled);
+    return profiles_write(profiles, n, bundled, slot, prev_name);
 }
 
 /* WiFi profiles — wifi.ini:

@@ -52,6 +52,22 @@ static void test_cmd_refuses_quotes_and_overflow(void)
     TEST_ASSERT_EQUAL_STRING("", out);
 }
 
+/* Every option at its longest fits in the documented size, exactly. */
+static void test_cmd_longest_fits(void)
+{
+    char cmd[96], loc[40], out[sizeof(cmd) + sizeof(loc) - 2 + MOSH_START_CMD_FIXED + 1];
+    memset(cmd, 'c', sizeof(cmd) - 1);
+    cmd[sizeof(cmd) - 1] = '\0';
+    memset(loc, 'l', sizeof(loc) - 1);
+    loc[sizeof(loc) - 1] = '\0';
+    const mosh_start_opts_t o = {
+        .command = cmd, .locale = loc, .port_lo = 65534, .port_hi = 65535,
+        .orphan_s = 4294967295u, .truecolor = true,
+    };
+    TEST_ASSERT_EQUAL_UINT(sizeof(out) - 1, mosh_start_cmd(out, sizeof(out), &o));
+    TEST_ASSERT_EQUAL_UINT(0, mosh_start_cmd(out, sizeof(out) - 1, &o));
+}
+
 static void test_scan_real_output(void)
 {
     mosh_start_t s;
@@ -132,6 +148,7 @@ int main(void)
     RUN_TEST(test_cmd_defaults);
     RUN_TEST(test_cmd_all_options);
     RUN_TEST(test_cmd_refuses_quotes_and_overflow);
+    RUN_TEST(test_cmd_longest_fits);
     RUN_TEST(test_scan_real_output);
     RUN_TEST(test_scan_noisy_shell);
     RUN_TEST(test_scan_malformed);

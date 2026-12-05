@@ -21,6 +21,11 @@ typedef struct {
  * it does not fit or an option holds a quote or a control character. */
 size_t mosh_start_cmd(char *out, size_t cap, const mosh_start_opts_t *o);
 
+/* Bytes the command adds around the command and locale strings at most
+ * (orphan timeout, truecolor, a port range). A buffer of
+ * strlen(command) + strlen(locale) + MOSH_START_CMD_FIXED + 1 fits. */
+#define MOSH_START_CMD_FIXED 96
+
 #define MOSH_START_TAIL   3      /* lines kept for the error page */
 #define MOSH_START_LINE  96
 

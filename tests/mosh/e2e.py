@@ -25,7 +25,8 @@ W = "/tmp/moshx"
 
 
 def profiles(ip):
-    base = f"host={ip}\nport=2222\nuser={{user}}\nauth=key\nkey_id=deck\n"
+    def base(user="{user}"):
+        return f"host={ip}\nport=2222\nuser={user}\nauth=key\nkey_id=deck\n"
     rows = [
         ("mosh", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"),
         ("ssh", ""),
@@ -37,8 +38,9 @@ def profiles(ip):
         ("noisy", f"transport=mosh\nmosh_command={W}/fake-noisy\n"),
         ("echo", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"
                  "mosh_predict=always\n"),
+        ("bad-user", "transport=mosh\n", "no-such-user"),
     ]
-    return "\n".join(f"[{n}]\n{base}{extra}" for n, extra in rows)
+    return "\n".join(f"[{r[0]}]\n{base(*r[2:])}{r[1]}" for r in rows)
 
 
 def slot(n):
@@ -77,6 +79,10 @@ CASES = {
     "bad-locale": HOME + slot(5) +
         "key:enter|sleep:5000|wait:50|expect:connecting"
         "|expect-text:UTF-8 locale|quit",
+    # an SSH failure on a mosh host keeps the SSH client's reason
+    "ssh-auth": HOME + slot(8) +
+        "key:enter|sleep:4000|wait:50|wait:500|expect:connecting"
+        "|expect-text:Sign in refused: |quit",
     "noisy": HOME + slot(6) + UP + "chord:Super+D|sleep:3000|wait:50|quit",
     "cancel": HOME +
         "key:enter|wait:50|key:esc|sleep:5000|wait:100|wait:500|expect:home|quit",
@@ -92,6 +98,15 @@ CASES = {
             "|type:echo rejoin-$((40+2))|key:enter|sleep:2000|wait:50"
             "|expect-term:rejoin-42|" + END,
         "log": "network changed: new socket",
+    },
+    # a frozen server fills the session's key log. The keys go in bursts
+    # that the task drains, so only the log can overflow. A drive step
+    # holds under 64 bytes.
+    "keys-full": {
+        "drive": HOME + UP + "wait:3100|sleep:2000|wait:50|"
+            + (("type:" + "k" * 50 + "|") * 20 + "wait:50|sleep:300|wait:50|") * 5
+            + "expect-text:keys dropped|sleep:6000|wait:50|" + END,
+        "at": [(9, "pkill -STOP mosh-server"), (15, "pkill -CONT mosh-server")],
     },
     # a frozen server: the toast, then the session carries on. The silence
     # toast yields to others, so the connect toast must expire first.

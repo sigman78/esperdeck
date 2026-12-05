@@ -401,6 +401,7 @@ static void send_key_event(const keys_event_t *ke);
 
 static uint32_t s_quiet_s;              /* silence on the toast, s     */
 static bool     s_keys_lost, s_keys_told;
+static uint32_t s_drop_seen;            /* the session's drop count, told */
 
 /* mosh holds keys while the server is silent, up to a cap. */
 static void send_bytes(const uint8_t *buf, size_t len)
@@ -428,6 +429,7 @@ static void session_enter(intptr_t arg, uint64_t now)
     s_session_start = now;
     s_quiet_s = 0;
     s_keys_lost = s_keys_told = false;
+    s_drop_seen = 0;
 #ifdef CONFIG_DISPLAY_ISR_BENCH
     display_render_bench_reset();
 #endif
@@ -548,20 +550,25 @@ static bool quiet_toast_ours(void)
 static void silent_tick(uint64_t now)
 {
     const uint32_t s = ssh_session_silent_ms() / 1000;
+    const uint32_t dropped = ssh_session_keys_dropped();
+    if (dropped != s_drop_seen) {      /* the session's log was full */
+        s_drop_seen = dropped;
+        s_keys_lost = true;
+    }
     if (s) {
         if ((s != s_quiet_s || !app.toast[0]) && quiet_toast_ours())
             toast(now, QUIET_TOAST " %u s - keys are kept", (unsigned)s);
-        if (s_keys_lost && !s_keys_told) {
-            s_keys_told = true;
-            toast_for(now, ERR_TOAST_MS, "typing buffer full - keys dropped");
-        }
-    } else if (s_quiet_s) {
-        if (quiet_toast_ours()) {
-            toast(now, "server back after %u s", (unsigned)s_quiet_s);
-            app.toast_ok = true;
-        }
-        s_keys_lost = s_keys_told = false;
+    } else if (s_quiet_s && quiet_toast_ours()) {
+        toast(now, "server back after %u s", (unsigned)s_quiet_s);
+        app.toast_ok = true;
     }
+    /* Once per silence. A loss in a gap too short to count as a silence
+     * gets its toast at once. */
+    if (s_keys_lost && !s_keys_told) {
+        s_keys_told = true;
+        toast_for(now, ERR_TOAST_MS, "typing buffer full - keys dropped");
+    }
+    if (!s) s_keys_lost = s_keys_told = false;
     s_quiet_s = s;
 }
 

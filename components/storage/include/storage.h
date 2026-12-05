@@ -121,6 +121,14 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max);
 esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count);
 
 /**
+ * storage_save_profiles() for an edit that renamed row @p slot. That row
+ * keeps the other keys of its old section @p prev_name. A @p slot of -1
+ * or a NULL @p prev_name gives a plain save.
+ */
+esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int count,
+                                        int slot, const char *prev_name);
+
+/**
  * Find a profile by name within an already-loaded array.
  *
  * Linear scan, case-sensitive.

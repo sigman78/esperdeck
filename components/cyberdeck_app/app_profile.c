@@ -368,7 +368,9 @@ static const char *profile_commit_set(conn_profile_t *set, bool drop_key)
         keystore_wipe(old.password, sizeof old.password);  /* key id only */
     }
     set[slot] = s_pf.draft;
-    if (storage_save_profiles(set, n) != ESP_OK) return "Could not save.";
+    if (storage_save_profiles_renamed(set, n, slot,
+                                      s_pf.edit_idx >= 0 ? s_pf.orig_name : NULL) != ESP_OK)
+        return "Could not save.";
 
     /* The edit dropped or swapped a key, and the user chose to delete it.
      * The old key goes when nothing references it anymore. */

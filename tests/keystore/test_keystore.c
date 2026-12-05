@@ -595,6 +595,46 @@ static void test_profiles_keep_foreign_keys(void)
     TEST_ASSERT_NULL(strstr((char *)raw, "; mosh_locale"));
 }
 
+/* A rename carries the hand-edited keys over to the new section name. */
+static void test_profiles_rename_keeps_foreign_keys(void)
+{
+    static const char INI[] =
+        "[alpha]\nhost=a\nuser=u\nauth=password\npassword=x\n"
+        "transport=mosh\nmosh_command=/opt/mosh-server\nmosh_orphan_s=60\n\n"
+        "[beta]\nhost=b\nuser=u\nauth=password\npassword=y\nmosh_locale=C.UTF-8\n";
+    FILE *f = fopen(TEST_MOUNT "/profiles.ini", "w");
+    TEST_ASSERT_NOT_NULL(f);
+    fputs(INI, f);
+    fclose(f);
+
+    conn_profile_t got[STORAGE_MAX_PROFILES];
+    int n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_load_profiles(got, &n, STORAGE_MAX_PROFILES));
+    TEST_ASSERT_EQUAL_INT(2, n);
+
+    snprintf(got[0].name, sizeof(got[0].name), "gamma");
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profiles_renamed(got, 2, 0, "alpha"));
+
+    static unsigned char raw[2048];
+    size_t rn = 0;
+    TEST_ASSERT_EQUAL_INT(0,
+        read_file(TEST_MOUNT "/profiles.ini", raw, sizeof(raw) - 1, &rn));
+    raw[rn] = 0;
+    const char *g = strstr((char *)raw, "[gamma]");
+    const char *b = strstr((char *)raw, "[beta]");
+    TEST_ASSERT_NOT_NULL(g);
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_NULL(strstr((char *)raw, "[alpha]"));
+    const char *cmd = strstr((char *)raw, "mosh_command=/opt/mosh-server");
+    const char *orph = strstr((char *)raw, "mosh_orphan_s=60");
+    TEST_ASSERT_TRUE(cmd && cmd > g && cmd < b);
+    TEST_ASSERT_TRUE(orph && orph > g && orph < b);
+    /* The other profile keeps its own keys and gets none of gamma's. */
+    const char *loc = strstr((char *)raw, "mosh_locale=C.UTF-8");
+    TEST_ASSERT_TRUE(loc && loc > b);
+    TEST_ASSERT_NULL(strstr(cmd + 1, "mosh_command="));
+}
+
 static void test_wifi_plaintext_without_store(void)
 {
     /* No keystore at all: WiFi persistence is bit-identical plaintext —
@@ -1124,6 +1164,7 @@ int main(void)
     RUN_TEST(test_secrets_roundtrip);
     RUN_TEST(test_profiles_divert_and_hydrate);
     RUN_TEST(test_profiles_keep_foreign_keys);
+    RUN_TEST(test_profiles_rename_keeps_foreign_keys);
     RUN_TEST(test_wifi_plaintext_without_store);
     RUN_TEST(test_wifi_divert_and_hydrate);
     RUN_TEST(test_wifi_list_edits);

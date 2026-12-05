@@ -90,6 +90,8 @@ void ssh_session_net_changed(void);
 /* How long a live mosh session has heard nothing, in ms; 0 while the
  * server answers, and always 0 over SSH. */
 uint32_t ssh_session_silent_ms(void);
+/* Key bytes the live mosh session refused over its cap; 0 over SSH. */
+uint32_t ssh_session_keys_dropped(void);
 /* True when the last session ended because the remote side closed it
  * (the remote shell exited), not on an error. */
 bool ssh_session_eof(void);

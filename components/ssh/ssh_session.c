@@ -155,6 +155,7 @@ static struct {
     uint64_t      first_by;    /* the first state is due by then        */
     bool          waiting;     /* CONNECTING: UDP up, no state yet      */
     bool          last;        /* the last session ran over mosh        */
+    bool          exec_done;   /* the SSH stage is over: errors are ours */
     bool          ended_clean; /* the server ended it                   */
     bool          left;        /* a shutdown went unacked: not told yet */
     uint16_t      port;
@@ -164,14 +165,15 @@ static struct {
 } s_mosh;
 
 static char s_err[128];        /* a mosh failure; "" defers to ssh_client */
-static char s_cmd[200];        /* the start-up command: outlives launch */
+/* The start-up command: outlives launch. */
+static char s_cmd[sizeof(((mosh_opts_t *)0)->command) +
+                  sizeof(((mosh_opts_t *)0)->locale) + MOSH_START_CMD_FIXED];
 
 static bool is_mosh(void)
 {
     return s_ss.active.transport == STORAGE_TRANSPORT_MOSH;
 }
 
-/* Free a session told to end once its task is over; @p force stops it. */
 /* Free heap at a mosh step, for the serial log. */
 static void heap_log(const char *when)
 {
@@ -181,6 +183,7 @@ static void heap_log(const char *when)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
+/* Free a session told to end once its task is over; @p force stops it. */
 static void reap_drain(bool force)
 {
     if (s_mosh.drain && (force || mosh_net_done(s_mosh.drain))) {
@@ -226,12 +229,26 @@ static ssh_session_event_t mosh_fail(const char *why)
     return SSH_SESSION_EV_FAILED;     /* never retried: retrying cannot help */
 }
 
+static const char *mosh_err_text(const mosh_net_status_t *st)
+{
+    if (st->socket_failed) return "mosh: no UDP socket";
+    switch (st->err) {
+    case MOSH_SSP_ERR_NOMEM:   return "mosh: out of memory";
+    case MOSH_SSP_ERR_CRYPTO:  return "mosh: crypto failure";
+    case MOSH_SSP_ERR_VERSION: return "mosh: unknown protocol version";
+    case MOSH_SSP_ERR_TOO_BIG: return "mosh: update too big";
+    case MOSH_SSP_ERR_RESIZE:  return "mosh: the server changed the size";
+    default:                   return "mosh: protocol error";
+    }
+}
+
 /* The exec finished: read its output, then start the UDP session. */
 static ssh_session_event_t mosh_after_exec(uint64_t now)
 {
     mosh_start_t *sc = s_mosh.scan;
     int status = -1;
     uint32_t ip = 0;
+    s_mosh.exec_done = true;
     ssh_client_exec_result(&status, &ip);
     heap_log("after SSH");
 
@@ -292,9 +309,12 @@ static ssh_session_event_t mosh_wait_first(uint64_t now)
         heap_log("up");
         return SSH_SESSION_EV_CONNECTED;
     }
-    if (!mosh_net_done(s_mosh.net) && now < s_mosh.first_by)
+    const bool done = mosh_net_done(s_mosh.net);
+    if (!done && now < s_mosh.first_by)
         return SSH_SESSION_EV_NONE;
-    /* Nothing in: a firewall. Datagrams in but all failing: the keys or AES. */
+    if (done) mosh_net_status(s_mosh.net, &st);    /* the task's last word */
+    /* Nothing in: a firewall. Datagrams in but all failing: the keys or AES.
+     * A failed task says why itself. */
     ESP_LOGW(TAG, "mosh: no first state: dg in %u auth_fail %u out %u send_err %u",
              (unsigned)st.stats.dg_in, (unsigned)st.stats.auth_fail,
              (unsigned)st.stats.dg_out, (unsigned)st.send_err);
@@ -302,22 +322,12 @@ static ssh_session_event_t mosh_wait_first(uint64_t now)
     s_mosh.net = NULL;
     s_mosh.waiting = false;
     char why[sizeof(s_err)];
-    snprintf(why, sizeof(why), "No reply over UDP port %u. A firewall may block "
-             "it; plain SSH still works.", (unsigned)s_mosh.port);
+    if (st.state == MOSH_SSP_FAILED || st.socket_failed)
+        snprintf(why, sizeof(why), "%s", mosh_err_text(&st));
+    else
+        snprintf(why, sizeof(why), "No reply over UDP port %u. A firewall may "
+                 "block it; plain SSH still works.", (unsigned)s_mosh.port);
     return mosh_fail(why);
-}
-
-static const char *mosh_err_text(const mosh_net_status_t *st)
-{
-    if (st->socket_failed) return "mosh: no UDP socket";
-    switch (st->err) {
-    case MOSH_SSP_ERR_NOMEM:   return "mosh: out of memory";
-    case MOSH_SSP_ERR_CRYPTO:  return "mosh: crypto failure";
-    case MOSH_SSP_ERR_VERSION: return "mosh: unknown protocol version";
-    case MOSH_SSP_ERR_TOO_BIG: return "mosh: update too big";
-    case MOSH_SSP_ERR_RESIZE:  return "mosh: the server changed the size";
-    default:                   return "mosh: protocol error";
-    }
 }
 
 /* UP: the session ends when the server ends it or on an error. A silent
@@ -426,6 +436,7 @@ static void launch(uint64_t now)
      * reset, not an ED clear — ED fills with the CURRENT colors. */
     s_err[0] = '\0';
     s_mosh.last = is_mosh();
+    s_mosh.exec_done = false;
     s_mosh.ended_clean = false;
     if (s_mosh.last) {
         reap_drain(true);           /* one mosh task at a time */
@@ -702,6 +713,14 @@ uint32_t ssh_session_silent_ms(void)
     return st.last_heard_ms && quiet > MOSH_SILENT_MS ? (uint32_t)quiet : 0;
 }
 
+uint32_t ssh_session_keys_dropped(void)
+{
+    if (!s_mosh.net || s_mosh.waiting) return 0;
+    mosh_net_status_t st;
+    mosh_net_status(s_mosh.net, &st);
+    return st.stats.keys_dropped;
+}
+
 bool ssh_session_eof(void)
 {
     return s_mosh.last ? s_mosh.ended_clean : ssh_client_session_eof();
@@ -709,8 +728,10 @@ bool ssh_session_eof(void)
 
 const char *ssh_session_last_error(void)
 {
-    /* A clean mosh end has no error: the exec channel's is stale. */
-    return s_err[0] || s_mosh.last ? s_err : ssh_client_last_error();
+    /* Once the exec is over, the exec channel's error is stale. Before,
+     * an SSH failure (sign-in, refused host) speaks for itself. */
+    return s_err[0] || (s_mosh.last && s_mosh.exec_done) ? s_err
+                                                         : ssh_client_last_error();
 }
 
 const char *ssh_session_fingerprint(void)
