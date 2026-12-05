@@ -50,10 +50,12 @@ HOME = "key:esc|wait:400|expect:home|"
 UP = "key:enter|sleep:5000|wait:50|sleep:2500|wait:50|expect:session|"
 END = "chord:Super+D|sleep:3000|wait:50|quit"
 # A case is a drive string or a dict. Dict keys: "drive"; "log", text the
-# sim must print; "at", (seconds after start, server command) pairs.
+# sim must print; "at", (seconds after start, server command) pairs;
+# "leaves", a mosh-server must still run at the end.
 CASES = {
     "remote-exit": HOME + UP +
-        "type:exit|key:enter|sleep:2500|wait:50|wait:3000|expect:home|quit",
+        "type:exit|key:enter|sleep:2500|wait:50|wait:1500|expect:home"
+        "|expect-text:session ended|quit",
     "disconnect": HOME + UP +
         "chord:Super+D|wait:100|sleep:4000|wait:100|expect:home|quit",
     "reset": HOME + UP +
@@ -89,13 +91,30 @@ CASES = {
             "|expect-term:rejoin-42|" + END,
         "log": "network changed: new socket",
     },
-    # a frozen server: the toast, then the session carries on
+    # a frozen server: the toast, then the session carries on. The silence
+    # toast yields to others, so the connect toast must expire first.
     "silent": {
-        "drive": HOME + UP +
-            "sleep:9000|wait:50|expect-text:no reply for|sleep:3000|wait:50"
+        "drive": HOME + UP + "wait:3100|"
+            "sleep:9000|wait:50|expect-text:no reply for|sleep:4000|wait:50"
+            "|expect-text:server back after"
             "|type:echo back-$((1+1))|key:enter|sleep:2500|wait:50"
             "|expect-term:back-2|" + END,
         "at": [(10, "pkill -STOP mosh-server"), (19, "pkill -CONT mosh-server")],
+    },
+    # the remote shell exits while the menu covers the session
+    "menu-end": {
+        "drive": HOME + UP +
+            "type:sleep 2; exit|key:enter|wait:50|key:f12|wait:600|expect:menu"
+            "|sleep:4000|wait:50|wait:1500|expect:home|expect-text:session ended|quit",
+        "log": "mosh ended",
+    },
+    # a user end that the frozen server never acks: the server stays
+    "left": {
+        "drive": HOME + UP +
+            "sleep:3000|wait:50|chord:Super+D|wait:100|sleep:11000|wait:50"
+            "|expect:home|expect-text:mosh-server not reached|quit",
+        "at": [(9, "pkill -STOP mosh-server")],
+        "leaves": True,
     },
 }
 
@@ -138,6 +157,9 @@ def main():
             for t in timers:
                 t.cancel()
         left = on_server("pgrep mosh-server || true")
+        if case.get("leaves") and remote:
+            left = "" if left else "none"
+            on_server("pkill -CONT mosh-server; pkill -f mosh-server; true")
         logged = case.get("log", "") in p.stderr
         ok = p.returncode == 0 and not left and logged
         fails += not ok
@@ -145,7 +167,7 @@ def main():
         if p.returncode:
             why = " " + (p.stderr.strip().splitlines() or [""])[-1]
         elif left:
-            why = f" server left: {left}"
+            why = f" server left: {left}" if left != "none" else " no server left"
         elif not logged:
             why = f" no log line '{case['log']}'"
         print(f"{'PASS' if ok else 'FAIL'}  {name}{why}", flush=True)

@@ -60,8 +60,8 @@ struct mosh_net {
     volatile bool     done;
     mosh_net_status_t status;
 
-    /* A byte to wake_rx over loopback ends the task's select() at once:
-     * a key or a request need not wait for the poll. */
+    /* A byte to wake_rx over loopback ends the task's select() at once.
+     * So a key or a request does not wait for the poll. */
     int               wake_rx, wake_tx;
     struct sockaddr_in wake_to;
 
@@ -83,8 +83,8 @@ struct mosh_net {
 
 static uint64_t now_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
 
-/* Sleep at least one tick. At 100 Hz, pdMS_TO_TICKS() of a few ms is 0:
- * vTaskDelay(0) only yields, and a wait loop built on it ends at once. */
+/* Sleep at least one tick. At 100 Hz, pdMS_TO_TICKS() of a few ms is 0.
+ * vTaskDelay(0) only yields, so a wait loop on it ends at once. */
 static void nap(uint32_t ms)
 {
     const TickType_t t = pdMS_TO_TICKS(ms);
@@ -208,6 +208,7 @@ static void publish(mosh_net_t *n, uint64_t now)
     xSemaphoreTake(n->lock, portMAX_DELAY);
     n->status.state = mosh_ssp_state(n->ssp);
     n->status.err = mosh_ssp_error(n->ssp);
+    n->status.shutdown_acked = mosh_ssp_shutdown_acked(n->ssp);
     n->status.now_ms = now;
     n->status.last_heard_ms = mosh_ssp_last_heard(n->ssp);
     n->status.srtt_ms = mosh_ssp_srtt(n->ssp);

@@ -858,6 +858,30 @@ Each stage is one pull request and leaves the deck usable.
      this setup; keys came from the BLE keyboard.
 5. **Status.** The silent state, last-heard time on the NET chip, and
    the end-of-session toasts.
+   Done:
+   - In a session the bar is hidden, so a toast carries the silent
+     state: "no reply for N s - keys are kept". It counts up each
+     second and gives way to any other toast. When the server is
+     heard again, "server back after N s" replaces it.
+   - On any screen with the bar, the NET chip adds the time since the
+     server was last heard, in amber (`8s`, `4m`, `2h`). It only shows
+     while Wi-Fi is up, and the chip's own state never changes, so a
+     silent server announces no Wi-Fi loss.
+   - Losing Wi-Fi in a session says "wifi disconnected - mosh keeps the
+     session".
+   - Keys over the queue cap during a silence: one toast, "typing
+     buffer full - keys dropped".
+   - A remote `exit` ends with "session ended (mm:ss)", without the
+     bell or the static of a drop. Errors keep "NO CARRIER" and the
+     reason.
+   - A user end that the server never acks (16 tries or 10 s) leaves
+     the server running. A toast then names the host and the server's
+     own timeout: "mosh-server not reached, quits in 24 h".
+   - Fixed: a session that ended while the menu or the notes list
+     covered it was never freed. Its memory and the radio hold stayed
+     until the next connect, and the end message was wrong.
+   - `tests/mosh/e2e.py` checks the end text, the silence and recovery
+     toasts, a server left running, and an end under the menu.
 6. **Local echo prediction**, behind its per-profile switch.
 7. **Fuzzing** (later, user request 2026-12-04). libFuzzer targets with
    AddressSanitizer, as `tests/tsm/fuzz` has, for every parser that

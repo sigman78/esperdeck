@@ -11,6 +11,7 @@
 #include "app_widgets.h"
 #include "app_screens.h"
 #include "wifi_manager.h"
+#include "ssh_session.h"
 #include "vterm.h"
 
 #include <stdio.h>
@@ -133,6 +134,18 @@ static int poll_net(ui_sb_cell_t cell[UI_SB_CELLS])
                                   .cp = n < level ? STAIR[n] : UI_LOW_1 };
     }
     if (st == UI_SB_OFF) cell[0].cp = UI_CROSS;
+
+    /* A silent mosh server: how long since it was last heard, amber.
+     * Wi-Fi itself is up, so this is a value, never the chip's state. */
+    const uint32_t q = st == UI_SB_ON ? ssh_session_silent_ms() / 1000 : 0;
+    if (q) {
+        char age[8];
+        if (q < 100)       snprintf(age, sizeof(age), "%us", (unsigned)q);
+        else if (q < 6000) snprintf(age, sizeof(age), "%um", (unsigned)(q / 60));
+        else               snprintf(age, sizeof(age), "%uh", (unsigned)(q / 3600));
+        n = sb_put(cell, n, " ", st, 0);
+        n = sb_put(cell, n, age, UI_SB_ON, OVERLAY_COL_AMBER);
+    }
     return n;
 }
 
@@ -284,6 +297,8 @@ static void session_news(uint64_t now, int chip, int kind)
     }
     if (chip == 0 && kind == UI_ANN_FAIL)
         toast_for(now, ERR_TOAST_MS, "wifi connect failed (retrying)");
+    else if (chip == 0 && ssh_session_profile()->transport == STORAGE_TRANSPORT_MOSH)
+        toast(now, "wifi disconnected - mosh keeps the session");
     else if (chip == 0)
         toast(now, "wifi disconnected");
     else

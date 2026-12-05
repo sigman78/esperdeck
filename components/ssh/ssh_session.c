@@ -156,7 +156,10 @@ static struct {
     bool          waiting;     /* CONNECTING: UDP up, no state yet      */
     bool          last;        /* the last session ran over mosh        */
     bool          ended_clean; /* the server ended it                   */
+    bool          left;        /* a shutdown went unacked: not told yet */
     uint16_t      port;
+    uint32_t      orphan_s;    /* the server's own timeout, 0 = none    */
+    char          host[sizeof(((conn_profile_t *)0)->name)];
 } s_mosh;
 
 static char s_err[128];        /* a mosh failure; "" defers to ssh_client */
@@ -180,6 +183,9 @@ static void heap_log(const char *when)
 static void reap_drain(bool force)
 {
     if (s_mosh.drain && (force || mosh_net_done(s_mosh.drain))) {
+        mosh_net_status_t st;
+        mosh_net_status(s_mosh.drain, &st);
+        s_mosh.left = !st.shutdown_acked && st.state != MOSH_SSP_REMOTE_CLOSED;
         mosh_net_free(s_mosh.drain);
         s_mosh.drain = NULL;
         heap_log("ended");
@@ -334,6 +340,8 @@ static bool mosh_prepare(const conn_profile_t *p)
 {
     mosh_opts_t o = { .orphan_s = 86400 };
     storage_kv_load("profiles.ini", p->name, MOSH_FIELDS, &o);
+    s_mosh.orphan_s = o.orphan_s;
+    snprintf(s_mosh.host, sizeof(s_mosh.host), "%s", p->name);
     const mosh_start_opts_t so = {
         .command = o.command, .locale = o.locale,
         .port_lo = o.port_lo, .port_hi = o.port_hi,
@@ -659,6 +667,20 @@ void ssh_session_service(uint64_t now)
 {
     (void)now;
     reap_drain(false);
+    /* An end seen with the session off screen (a menu on top): free it
+     * now. The screen's poll still gets the event. */
+    if (s_ss.state == SSH_SESSION_UP && s_mosh.net && !s_mosh.waiting &&
+        mosh_net_done(s_mosh.net))
+        set_pending(mosh_poll_up());
+}
+
+bool ssh_session_left_behind(const char **host, uint32_t *orphan_s)
+{
+    if (!s_mosh.left) return false;
+    s_mosh.left = false;
+    *host = s_mosh.host;
+    *orphan_s = s_mosh.orphan_s;
+    return true;
 }
 
 void ssh_session_net_changed(void)
@@ -682,7 +704,8 @@ bool ssh_session_eof(void)
 
 const char *ssh_session_last_error(void)
 {
-    return s_err[0] ? s_err : ssh_client_last_error();
+    /* A clean mosh end has no error: the exec channel's is stale. */
+    return s_err[0] || s_mosh.last ? s_err : ssh_client_last_error();
 }
 
 const char *ssh_session_fingerprint(void)

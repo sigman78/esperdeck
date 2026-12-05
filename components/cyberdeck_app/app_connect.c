@@ -49,6 +49,25 @@ void conn_tick(uint64_t now)
     if (joined && !s_joined) ssh_session_net_changed();
     s_joined = joined;
     ssh_session_service(now);
+
+    /* A user end that the server never acked leaves it running. */
+    const char *host;
+    uint32_t orphan;
+    if (!ssh_session_left_behind(&host, &orphan)) return;
+    if (!orphan)
+        toast_for(now, ERR_TOAST_MS, "%.16s: mosh-server not reached, keeps running",
+                  host);
+    else if (orphan >= 3600)
+        toast_for(now, ERR_TOAST_MS, "%.16s: mosh-server not reached, quits in %u h",
+                  host, (unsigned)(orphan / 3600));
+    else
+        toast_for(now, ERR_TOAST_MS, "%.16s: mosh-server not reached, quits in %u min",
+                  host, (unsigned)((orphan + 59) / 60));
+}
+
+static bool over_mosh(void)
+{
+    return ssh_session_profile()->transport == STORAGE_TRANSPORT_MOSH;
 }
 
 /* The controller policy is app config plus the display grid. */
@@ -335,7 +354,15 @@ void connect_arm_pinned(const char *fp, uint64_t now)
  * rattle. It shows link time and the drop reason ("" on a clean EOF). */
 void session_dropped(uint64_t now)
 {
+    ssh_session_service(now);          /* settle an end seen off screen */
     uint32_t dur = (uint32_t)((now - s_session_start) / 1000);
+    if (over_mosh() && ssh_session_eof()) {
+        /* The remote shell exited: an end, not a drop. */
+        toast(now, "session ended (%02u:%02u)", dur / 60, dur % 60);
+        app.toast_ok = true;
+        enter_home_after_collapse(now);
+        return;
+    }
     const char *why = ssh_session_last_error();
     display_bell();
     if (why[0]) display_fx_static();   /* transport error: signal-loss snow */
@@ -372,6 +399,16 @@ static void session_resume(intptr_t arg, uint64_t now)
 static keys_down_t s_down;
 static void send_key_event(const keys_event_t *ke);
 
+static uint32_t s_quiet_s;              /* silence on the toast, s     */
+static bool     s_keys_lost, s_keys_told;
+
+/* mosh holds keys while the server is silent, up to a cap. */
+static void send_bytes(const uint8_t *buf, size_t len)
+{
+    const int took = ssh_session_send(buf, len);
+    if (over_mosh() && took < (int)len) s_keys_lost = true;
+}
+
 static void session_exit(uint64_t now)
 {
     (void)now;
@@ -389,6 +426,8 @@ static void session_enter(intptr_t arg, uint64_t now)
     font_sprite_clear_all();
 
     s_session_start = now;
+    s_quiet_s = 0;
+    s_keys_lost = s_keys_told = false;
 #ifdef CONFIG_DISPLAY_ISR_BENCH
     display_render_bench_reset();
 #endif
@@ -497,6 +536,35 @@ static void connecting_tick(uint64_t now)
     }
 }
 
+/* mosh never drops a silent link. One toast counts the silence and
+ * yields to any other toast. Recovery says how long it lasted. */
+#define QUIET_TOAST "no reply for"
+
+static bool quiet_toast_ours(void)
+{
+    return !app.toast[0] || !strncmp(app.toast, QUIET_TOAST, strlen(QUIET_TOAST));
+}
+
+static void silent_tick(uint64_t now)
+{
+    const uint32_t s = ssh_session_silent_ms() / 1000;
+    if (s) {
+        if ((s != s_quiet_s || !app.toast[0]) && quiet_toast_ours())
+            toast(now, QUIET_TOAST " %u s - keys are kept", (unsigned)s);
+        if (s_keys_lost && !s_keys_told) {
+            s_keys_told = true;
+            toast_for(now, ERR_TOAST_MS, "typing buffer full - keys dropped");
+        }
+    } else if (s_quiet_s) {
+        if (quiet_toast_ours()) {
+            toast(now, "server back after %u s", (unsigned)s_quiet_s);
+            app.toast_ok = true;
+        }
+        s_keys_lost = s_keys_told = false;
+    }
+    s_quiet_s = s;
+}
+
 static void session_tick(uint64_t now)
 {
     switch (ssh_session_poll(now)) {
@@ -517,14 +585,7 @@ static void session_tick(uint64_t now)
         break;
     }
 
-    /* mosh never drops a silent link: it says so and keeps trying. */
-    const uint32_t silent = ssh_session_silent_ms();
-    static uint32_t s_silent_shown;
-    if (silent / 1000 != s_silent_shown) {
-        s_silent_shown = silent / 1000;
-        if (silent) toast(now, "no reply for %u s - still trying",
-                          (unsigned)(silent / 1000));
-    }
+    silent_tick(now);
 
 #ifdef CONFIG_DISPLAY_ISR_BENCH
     /* Render-ISR duty, 30 s cadence (rode the ssh read task before the
@@ -666,7 +727,7 @@ static void session_input(const cyberdeck_input_t *ev, ui_key_t k, char ch,
     /* Any other key snaps to live, and is still sent. */
     vterm_scroll_reset();
 
-    ssh_session_send(ev->buf, ev->len);
+    send_bytes(ev->buf, ev->len);
 }
 
 /* The point of send: the one place a key becomes wire bytes, encoded
@@ -680,7 +741,7 @@ static void send_key_event(const keys_event_t *ke)
     vterm_key_report(&mode.kitty, &mode.mok);
     uint8_t seq[KEYS_MAX_LEN];
     const size_t n = keys_encode(ke, &mode, seq, sizeof seq);
-    if (n) ssh_session_send(seq, n);
+    if (n) send_bytes(seq, n);
 }
 
 void session_send_key(const cyberdeck_input_t *ev)

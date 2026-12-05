@@ -596,6 +596,7 @@ static void test_client_shutdown(void)
         server_tick();
     }
     TEST_ASSERT_EQUAL_INT(MOSH_SSP_CLOSED, mosh_ssp_state(c));
+    TEST_ASSERT_TRUE(mosh_ssp_shutdown_acked(c));
     TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, W.got[W.n_got - 1].num);
     mosh_ssp_free(c);
     mosh_ocb_free(&W.ocb);
@@ -614,6 +615,7 @@ static void test_client_shutdown_gives_up(void)
     for (; now < 20000 && mosh_ssp_state(c) == MOSH_SSP_CLOSING; now++)
         mosh_ssp_tick(c, now);
     TEST_ASSERT_EQUAL_INT(MOSH_SSP_CLOSED, mosh_ssp_state(c));
+    TEST_ASSERT_FALSE(mosh_ssp_shutdown_acked(c));
     TEST_ASSERT_TRUE(now <= 10001);
     TEST_ASSERT_TRUE(count_sent <= 16);
     mosh_ssp_free(c);

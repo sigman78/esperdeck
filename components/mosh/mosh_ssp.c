@@ -730,6 +730,11 @@ const void *mosh_ssp_screen(const mosh_ssp_t *s) { return s->slots[s->newest].sn
 uint32_t    mosh_ssp_screen_gen(const mosh_ssp_t *s) { return s->screen_gen; }
 uint64_t    mosh_ssp_screen_num(const mosh_ssp_t *s) { return s->slots[s->newest].num; }
 uint64_t    mosh_ssp_last_heard(const mosh_ssp_t *s) { return s->last_heard; }
+
+bool mosh_ssp_shutdown_acked(const mosh_ssp_t *s)
+{
+    return s->n_sent && s->sent[0].num == NUM_SHUTDOWN;
+}
 uint64_t    mosh_ssp_last_round_trip(const mosh_ssp_t *s) { return s->sent[0].ts; }
 uint32_t    mosh_ssp_srtt(const mosh_ssp_t *s) { return (uint32_t)s->srtt; }
 uint32_t    mosh_ssp_rto(const mosh_ssp_t *s) { return rto(s); }

@@ -38,6 +38,7 @@ typedef struct {
     uint32_t         srtt_ms;
     uint32_t         hops;              /* new local ports taken */
     uint32_t         send_err;          /* sendto() failures     */
+    bool             shutdown_acked;    /* the server has exited */
     mosh_ssp_stats_t stats;
 } mosh_net_status_t;
 

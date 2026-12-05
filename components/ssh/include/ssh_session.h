@@ -81,6 +81,10 @@ void ssh_session_end(uint64_t now);
 /* Housekeeping on every app tick, on any screen: frees an ended mosh
  * session once its shutdown is over. */
 void ssh_session_service(uint64_t now);
+/* True once after the user ends a mosh session and its server never
+ * acks the shutdown. That server still runs on @p host. It quits after
+ * @p orphan_s seconds without the deck; 0 means never. */
+bool ssh_session_left_behind(const char **host, uint32_t *orphan_s);
 /* The deck joined a network again: a mosh session takes a new socket. */
 void ssh_session_net_changed(void);
 /* How long a live mosh session has heard nothing, in ms; 0 while the
