@@ -59,3 +59,8 @@ int mosh_ocb_seal(mosh_ocb_t *ctx, const uint8_t nonce[MOSH_OCB_NONCE_LEN],
 int mosh_ocb_open(mosh_ocb_t *ctx, const uint8_t nonce[MOSH_OCB_NONCE_LEN],
                   const uint8_t *ad, size_t ad_len,
                   const uint8_t *in, size_t in_len, uint8_t *out);
+
+/* Seal and open one RFC 7253 sample (several blocks per ECB call) in
+ * @p ctx, then free it. Checks the AES engine before a session.
+ * Returns MOSH_OCB_OK on a match. */
+int mosh_ocb_selftest(mosh_ocb_t *ctx);

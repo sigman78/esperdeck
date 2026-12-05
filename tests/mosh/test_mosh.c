@@ -137,6 +137,14 @@ static void test_ocb_rfc_samples(void)
     ocb_del(c);
 }
 
+/* The device's AES check before a session: one RFC sample, both ways. */
+static void test_ocb_selftest(void)
+{
+    mosh_ocb_t *c = calloc(1, sizeof(*c));
+    TEST_ASSERT_EQUAL_INT(MOSH_OCB_OK, mosh_ocb_selftest(c));
+    free(c);
+}
+
 static void test_ocb_rfc_internals(void)
 {
     mosh_ocb_t *c = ocb_new(RFC_KEY);
@@ -797,6 +805,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_ocb_rfc_samples);
+    RUN_TEST(test_ocb_selftest);
     RUN_TEST(test_ocb_rfc_internals);
     RUN_TEST(test_ocb_rfc_iterative);
     RUN_TEST(test_ocb_long_vs_openssl);

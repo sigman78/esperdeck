@@ -120,6 +120,32 @@ void mosh_ocb_free(mosh_ocb_t *ctx)
     for (size_t i = 0; i < sizeof(*ctx); i++) p[i] = 0;
 }
 
+/* RFC 7253 Appendix A, nonce BBAA9988776655443322110D: 40 bytes of
+ * associated data and of plaintext, both 00 01 02 ... 27. */
+static const uint8_t ST_CT[56] = {
+    0xD5, 0xCA, 0x91, 0x74, 0x84, 0x10, 0xC1, 0x75, 0x1F, 0xF8, 0xA2, 0xF6,
+    0x18, 0x25, 0x5B, 0x68, 0xA0, 0xA1, 0x2E, 0x09, 0x3F, 0xF4, 0x54, 0x60,
+    0x6E, 0x59, 0xF9, 0xC1, 0xD0, 0xDD, 0xC5, 0x4B, 0x65, 0xE8, 0x62, 0x8E,
+    0x56, 0x8B, 0xAD, 0x7A, 0xED, 0x07, 0xBA, 0x06, 0xA4, 0xA6, 0x94, 0x83,
+    0xA7, 0x03, 0x54, 0x90, 0xC5, 0x76, 0x9E, 0x60,
+};
+
+int mosh_ocb_selftest(mosh_ocb_t *ctx)
+{
+    uint8_t key[16], text[40], out[56], back[40];
+    const uint8_t nonce[12] = { 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66,
+                                0x55, 0x44, 0x33, 0x22, 0x11, 0x0D };
+    for (int i = 0; i < 16; i++) key[i] = (uint8_t)i;
+    for (int i = 0; i < 40; i++) text[i] = (uint8_t)i;
+    int rc = mosh_ocb_init(ctx, key);
+    if (rc == MOSH_OCB_OK) rc = mosh_ocb_seal(ctx, nonce, text, 40, text, 40, out);
+    if (rc == MOSH_OCB_OK && memcmp(out, ST_CT, sizeof(out)) != 0) rc = MOSH_OCB_ERR_CRYPTO;
+    if (rc == MOSH_OCB_OK) rc = mosh_ocb_open(ctx, nonce, text, 40, out, 56, back);
+    if (rc == MOSH_OCB_OK && memcmp(back, text, 40) != 0) rc = MOSH_OCB_ERR_CRYPTO;
+    mosh_ocb_free(ctx);
+    return rc;
+}
+
 /* Offset_0 from the nonce, for a 128-bit tag. Nonces from one sender
  * share the top 122 bits for 64 packets in a row, so the context
  * caches Ktop. */

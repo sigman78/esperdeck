@@ -37,12 +37,16 @@ typedef struct {
     uint64_t         last_heard_ms;     /* 0: nothing heard yet */
     uint32_t         srtt_ms;
     uint32_t         hops;              /* new local ports taken */
+    uint32_t         send_err;          /* sendto() failures     */
     mosh_ssp_stats_t stats;
 } mosh_net_status_t;
 
 /* Allocates the session and starts its task. The caller wipes its own
  * copy of the key. Returns NULL on failure. */
 mosh_net_t *mosh_net_start(const mosh_net_cfg_t *cfg);
+
+/* Why the last mosh_net_start() returned NULL, as a short phrase. */
+const char *mosh_net_start_error(void);
 
 /* Queue keystrokes for the task. Returns the bytes taken. */
 size_t mosh_net_keys(mosh_net_t *n, const uint8_t *keys, size_t len);

@@ -3,10 +3,12 @@
 # through the real shell. Needs the unpacked packages from capture.sh.
 # It also writes a mosh-server wrapper and three fake start-up commands
 # for the error cases. Prints the host key fingerprint the deck pins.
+# With "path", the plain command mosh-server runs the wrapper, as on a
+# host with mosh installed: for the deck, which cannot set mosh_command.
 #
-#   sh sshd.sh CLIENT_KEY_OUT
+#   sh sshd.sh CLIENT_KEY_OUT [path]
 set -e
-OUT=${1:?usage: sshd.sh CLIENT_KEY_OUT}
+OUT=${1:?usage: sshd.sh CLIENT_KEY_OUT [path]}
 D=/tmp/deck-sshd
 W=/tmp/moshx
 mkdir -p $D
@@ -16,7 +18,8 @@ cat > $D/sshd_config <<EOF
 Port 2222
 ListenAddress 0.0.0.0
 HostKey $D/host_ed25519
-AuthorizedKeysFile $D/client.pub
+AuthorizedKeysFile $D/authorized_keys
+PermitUserEnvironment yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM no
@@ -44,6 +47,14 @@ while [ $i -lt 300 ]; do echo "a chatty login script line $i"; i=$((i+1)); done
 exec /tmp/moshx/mosh-server-wrap "$@"
 EOF
 chmod +x $W/mosh-server-wrap $W/fake-noudp $W/fake-badline $W/fake-noisy
+mkdir -p $W/bin
+ln -sf ../mosh-server-wrap $W/bin/mosh-server
+if [ "$2" = path ]; then
+    printf 'environment="PATH=%s/bin:/usr/local/bin:/usr/bin:/bin" ' $W > $D/authorized_keys
+else
+    : > $D/authorized_keys
+fi
+cat $D/client.pub >> $D/authorized_keys
 
 [ -f $D/sshd.pid ] && kill "$(cat $D/sshd.pid)" 2>/dev/null || true
 sleep 0.3

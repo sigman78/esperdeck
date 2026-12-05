@@ -168,11 +168,21 @@ static bool is_mosh(void)
 }
 
 /* Free a session told to end once its task is over; @p force stops it. */
+/* Free heap at a mosh step, for the serial log. */
+static void heap_log(const char *when)
+{
+    ESP_LOGI(TAG, "mosh %s: heap int %u (min %u) psram %u", when,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
 static void reap_drain(bool force)
 {
     if (s_mosh.drain && (force || mosh_net_done(s_mosh.drain))) {
         mosh_net_free(s_mosh.drain);
         s_mosh.drain = NULL;
+        heap_log("ended");
     }
 }
 
@@ -216,6 +226,7 @@ static ssh_session_event_t mosh_after_exec(uint64_t now)
     int status = -1;
     uint32_t ip = 0;
     ssh_client_exec_result(&status, &ip);
+    heap_log("after SSH");
 
     if (!sc->connect) {
         char why[sizeof(s_err)];
@@ -241,7 +252,7 @@ static ssh_session_event_t mosh_after_exec(uint64_t now)
                  .inflate_cap = MOSH_SSP_DEFAULT_INFLATE_CAP,
                  .key_cap = MOSH_SSP_DEFAULT_KEY_CAP },
         .on_screen = mosh_screen, .on_bell = mosh_bell, .on_msg = mosh_msg,
-        .stack = MOSH_TASK_STACK, .prio = 5, .core = 0,
+        .stack = MOSH_TASK_STACK, .prio = 6, .core = 0,
     };
     const bool key_ok = mosh_ocb_key_from_text(sc->key, strlen(sc->key), nc.key)
                         == MOSH_OCB_OK;
@@ -249,7 +260,11 @@ static ssh_session_event_t mosh_after_exec(uint64_t now)
     if (!key_ok) return mosh_fail("The server sent a bad MOSH CONNECT line");
     s_mosh.net = mosh_net_start(&nc);
     keystore_wipe(nc.key, sizeof(nc.key));
-    if (!s_mosh.net) return mosh_fail("No memory for the mosh session");
+    if (!s_mosh.net) {
+        char why[sizeof(s_err)];
+        snprintf(why, sizeof(why), "mosh: %s", mosh_net_start_error());
+        return mosh_fail(why);
+    }
 
     s_mosh.port     = nc.port;
     s_mosh.waiting  = true;
@@ -266,10 +281,15 @@ static ssh_session_event_t mosh_wait_first(uint64_t now)
         s_mosh.waiting = false;
         s_ss.state = SSH_SESSION_UP;
         ssh_client_radio_hold(true);
+        heap_log("up");
         return SSH_SESSION_EV_CONNECTED;
     }
     if (!mosh_net_done(s_mosh.net) && now < s_mosh.first_by)
         return SSH_SESSION_EV_NONE;
+    /* Nothing in: a firewall. Datagrams in but all failing: the keys or AES. */
+    ESP_LOGW(TAG, "mosh: no first state: dg in %u auth_fail %u out %u send_err %u",
+             (unsigned)st.stats.dg_in, (unsigned)st.stats.auth_fail,
+             (unsigned)st.stats.dg_out, (unsigned)st.send_err);
     mosh_net_free(s_mosh.net);
     s_mosh.net = NULL;
     s_mosh.waiting = false;
@@ -303,6 +323,7 @@ static ssh_session_event_t mosh_poll_up(void)
     if (!s_mosh.ended_clean) snprintf(s_err, sizeof(s_err), "%s", mosh_err_text(&st));
     mosh_net_free(s_mosh.net);
     s_mosh.net = NULL;
+    heap_log("ended");
     ssh_client_radio_hold(false);
     s_ss.state = SSH_SESSION_IDLE;
     return SSH_SESSION_EV_DROPPED;
@@ -395,6 +416,7 @@ static void launch(uint64_t now)
     s_mosh.ended_clean = false;
     if (s_mosh.last) {
         reap_drain(true);           /* one mosh task at a time */
+        heap_log("before SSH");
         if (!mosh_prepare(p)) {
             wipe_key_pem();
             set_pending(mosh_fail("The mosh options in profiles.ini are not valid"));
