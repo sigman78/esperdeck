@@ -170,8 +170,8 @@ offset 7  attrs2   uint8   OVERLINE | PROTECTED | WIDE | WIDE_RIGHT
 ```
 
 A wide character (CJK, most emoji) takes a `WIDE` cell and the
-`WIDE_RIGHT` cell after it; `vterm` draws the pair as two box-half
-glyphs until the font has CJK glyphs. Code points above U+FFFF are
+`WIDE_RIGHT` cell after it. `vterm` draws the font's glyph in the left
+cell when the font has one, and otherwise a box across both cells. Code points above U+FFFF are
 stored as U+FFFD after their width is taken. See
 [`wide-chars.md`](wide-chars.md).
 
@@ -543,6 +543,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 |------|-----------------|---------|
 | `vterm → tsm`, `vterm → display` | the render data plane: cells, cursor, bell, two fx nudges; host messages from `tsm` (title, notifications) stop in `vterm` | fused by design |
 | `vterm → pstatus` | program status reports from `tsm`, stored under the terminal lock | sound |
+| `vterm → font` | `font_has_glyph()`: a wide character the font can draw shows its glyph, otherwise the box | sound |
 | `display → font` | glyph decode, active cell size | sound |
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |

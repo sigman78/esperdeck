@@ -153,6 +153,10 @@ int font_height(void);
  *  FONT_ROW_BYTES(font_width()) bytes. Valid after font_init(). */
 size_t font_glyph_bytes(void);
 
+/** True when the active font draws @p cp itself. False when it would
+ *  draw the '?' fallback instead. Task context; not for the ISR. */
+bool font_has_glyph(uint16_t cp);
+
 /**
  * Decode a glyph's bitmap into @p out — IRAM_ATTR, safe to call from the
  * ISR. terminus_font.h documents the compressed format (crop + PackBits

@@ -19,6 +19,7 @@
 #include "vterm.h"
 #include "display.h"
 #include "display_fx.h"
+#include "font.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -118,10 +119,18 @@ static void vterm_msg_cb(const tsm_msg_t *msg, void *user)
     }
 }
 
-/* A wide character draws as a two-cell box until the font has CJK glyphs
+/* A wide character the font cannot draw shows as a two-cell box
  * (docs/wide-chars.md). tsm never stores these noncharacters. */
 #define BOX_LEFT   0xFDD0u
 #define BOX_RIGHT  0xFDD1u
+
+/* A glyph the font has, such as U+231B, draws in the left cell. The right
+ * cell stays blank. U+FFFD stands for a character tsm could not store, so
+ * it takes the box. */
+static inline bool wide_drawable(uint16_t cp)
+{
+    return cp != 0xFFFDu && font_has_glyph(cp);
+}
 
 /* Copy one full row of the current view into the display buffer. */
 static inline void copy_row(int row, int l, int r)
@@ -130,8 +139,12 @@ static inline void copy_row(int row, int l, int r)
     terminal_cell_t  *dst = s_buffer          + row * s_cols + l;
     for (int col = l; col <= r; col++, src++, dst++) {
         const uint8_t wide = src->attrs2 & (CELL_ATTR2_WIDE | CELL_ATTR2_WIDE_RIGHT);
-        dst->cp       = !wide ? src->cp
-                      : (wide & CELL_ATTR2_WIDE) ? BOX_LEFT : BOX_RIGHT;
+        if (!wide)
+            dst->cp = src->cp;
+        else if (wide & CELL_ATTR2_WIDE)
+            dst->cp = wide_drawable(src->cp) ? src->cp : BOX_LEFT;
+        else    /* right half: its left half is at col - 1 */
+            dst->cp = wide_drawable(src[-1].cp) ? ' ' : BOX_RIGHT;
         dst->fg_color = src->fg;
         dst->bg_color = src->bg;
         dst->attrs    = src->attrs;

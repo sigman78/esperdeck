@@ -34,7 +34,7 @@ of the line. This is a correctness bug today, not a missing feature.
 
 | Stage | What it does | Cost | Depends on |
 |---|---|---|---|
-| 1 | Correct widths; wide characters show a two-cell box | 1.5 KB of flash, no DRAM; the cursor pass draws two cells | nothing |
+| 1 | Correct widths; wide characters show their glyph or a two-cell box | 1.5 KB of flash, no DRAM; the cursor pass draws two cells | nothing |
 | 2 | Real CJK glyphs at 8×16, from a 16 px font | about 0.7 MB flash, 8 KB DRAM | stage 1 |
 | 3 | The same glyphs at 10×20 and 12×24, generated at run time | a few hundred bytes of code | stage 2 |
 | 4 | Monochrome emoji above U+FFFF | one cell flag, more font data | stage 2 |
@@ -156,13 +156,23 @@ snapshots), not run.
 
 ### What the display draws
 
-Until stage 2, a wide character shows a box across its two cells.
-vterm draws the left half as U+FDD0 and the right half as U+FDD1. These
-are Unicode noncharacters, which no host sends: tsm stores U+FDD0..U+FDEF
-from the host as U+FFFD. The two box halves are entries in
-`tui_symbols.json` at all three sizes, 22 bytes per font. They
+vterm decides per wide character, with `font_has_glyph()`:
+
+- **The font has a glyph** for it: the glyph draws in the left cell
+  and the right cell stays blank. This is how xterm shows a narrow
+  glyph for a wide character. Today only U+231B HOURGLASS takes this
+  path: it is in `tui_symbols.json`, and Unicode makes it an emoji of
+  width 2. Stage 2's CJK glyphs will take it as well.
+- **The font has no glyph,** or the character was above U+FFFF and is
+  stored as U+FFFD: a box across both cells.
+
+vterm draws the box's left half as U+FDD0 and its right half as U+FDD1.
+These are Unicode noncharacters, which no host sends: tsm stores
+U+FDD0..U+FDEF from the host as U+FFFD. The two box halves are entries
+in `tui_symbols.json` at all three sizes, 22 bytes per font. They
 are ordinary glyph data, so the render ISR (interrupt service routine)
-does no new work per pixel.
+does no new work per pixel. `font_has_glyph()` runs in the vterm task,
+for wide cells only.
 
 ### Cursor
 

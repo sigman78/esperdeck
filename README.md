@@ -101,7 +101,8 @@ Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.
 - [`docs/memmap.md`](docs/memmap.md) — measured memory map (internal
   RAM, PSRAM, flash) and a tiered plan to free internal RAM.
 - [`docs/wide-chars.md`](docs/wide-chars.md) — stage 1 built: correct
-  widths for CJK, emoji and combining marks, a two-cell box and cursor.
+  widths for CJK, emoji and combining marks, a two-cell box and cursor
+  for characters the font cannot draw.
   Proposal for the rest: real CJK glyphs from a compressed 16 px font
   upscaled at run time.
 - [`docs/serial.md`](docs/serial.md) — proposal, not built: a serial
