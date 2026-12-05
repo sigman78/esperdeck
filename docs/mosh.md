@@ -288,7 +288,8 @@ layer.
 | `mosh_ocb` | AES-128-OCB (RFC 7253, OCB3) on PSA AES-ECB | Mbed TLS has no OCB. PSA (the Platform Security Architecture crypto API) AES-ECB is on in IDF 6's default config and runs on the ESP AES driver; `ble_presence.c` already uses it. Encrypt: XOR the offsets into the whole packet, one ECB encrypt call, XOR again. **Decrypt needs the AES decrypt direction** for full blocks (RFC 7253 §4.3), so the key is imported with both encrypt and decrypt usage. Each packet also needs 2–3 single-block encrypts (the nonce-derived offset, which can be cached for 64 nonces in a row, the last partial block, and the tag). No associated data. Test against the RFC 7253 vectors and one captured real datagram. |
 | `mosh_zlib` | Inflate and deflate wrappers | Receiving: `tinfl_decompress` in the ESP32-S3 ROM (confirmed in IDF 6.0.1's `esp32s3.rom.ld`), miniz through CPM in the sim (a new dependency). Sending: keystrokes are tiny, so send zlib "stored" blocks (header, raw block, Adler-32 checksum) with no compressor. tdefl alone wants about 300 KB. |
 | `mosh_pb` | Protobuf encode and decode for the table above | About 250 lines; round-trip tests against bytes from a real server. |
-| `mosh_ssp` | Fragments, the state ring, acks, timers, heartbeat, port hop, shutdown | The bulk of the work. Driven by a fake clock and a lossy fake link in the host suite. |
+| `mosh_wire` | Packet seal and open, fragment header, fragment assembly | The direction bit is checked before decryption. The assembler gives each fragment number a 2010-byte slot in a caller buffer, so fragments may arrive in any order. Like mosh, it holds one instruction: a newer id drops an unfinished one. |
+| `mosh_ssp` | The state ring, acks, timers, heartbeat, port hop, shutdown | The bulk of the work. Driven by a fake clock and a lossy fake link in the host suite. |
 | `mosh_net` | UDP socket, one task, `select()` until the next timer | lwIP BSD sockets on the device. `idfsim/sys/socket.h` has TCP only today; it gains `sendto`, `recvfrom` and `select`. Windows reports an unreachable UDP port as a reset error on the next receive; the sim must treat that as "nothing heard". |
 
 ### Screens: a snapshot ring, and vterm as a view
@@ -682,10 +683,12 @@ stages.
 
 Each stage is one pull request and leaves the deck usable.
 
-1. **Crypto and codec.** `mosh_ocb`, `mosh_zlib` and `mosh_pb`, plus
-   packet build and parse, with a host suite: RFC 7253 vectors, a
-   captured real datagram decrypted with its key, zlib round-trips,
-   protobuf bytes from a real server. No UI.
+1. **Crypto and codec.** `mosh_ocb`, `mosh_zlib`, `mosh_pb` and
+   `mosh_wire`, with a host suite (`tests/mosh`): RFC 7253 vectors,
+   zlib round-trips, protobuf bytes from Google's runtime, and a
+   recorded real mosh 1.3.2 session. Every datagram of that session
+   opens, re-seals to the same bytes, and decodes; one instruction
+   spans 9 fragments. No UI.
 2. **SSP in the sim.** `mosh_ssp`, `mosh_net`, `tsm_save`/`tsm_load`
    and `vterm_load`. A debug path in the sim takes the port and key
    from the command line, from a `mosh-server new` started by hand.

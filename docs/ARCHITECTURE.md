@@ -85,6 +85,10 @@ components/
   keys/              a key event to terminal bytes (legacy xterm encoding),
                      the US layout, shortcut chords; no OS headers
   ssh/               libssh2 client (connect, host-key check, PTY, read task)
+  mosh/              mosh transport codecs: AES-OCB (Offset Codebook mode)
+                     on the PSA (Platform Security Architecture) crypto
+                     API, zlib, protobuf, datagrams and fragments
+                     (docs/mosh.md); not yet wired
   wifi/              profile-driven STA (client) + SoftAP (own hotspot) provisioning
   storage/           INI profiles, known-hosts, BLE registry, key blobs,
                      PIN-unlocked keystore (see storage_auth.md)
@@ -101,7 +105,7 @@ idfsim/              host-compilable ESP-IDF stubs (esp_err, heap_caps, ...)
 tests/               host suites: tsm, font, input, keys, keystore, storage_kv,
                      theme, esp_hid (report-map parser), idfsim
                      (compat-layer contract), render_simd (scan/dispatch),
-                     ssh_txbuf (SSH TX FIFO);
+                     ssh_txbuf (SSH TX FIFO), mosh (transport codecs);
                      tests/sim is a Python check of the sim storage dir
 cmake/               cyberdeck_component_register() — IDF/sim dual registration
 docs/                this and the other guides — see the doc index in README

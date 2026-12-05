@@ -151,6 +151,11 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   from the BLE peer: truncated, oversized and malformed input)
 - **`ssh_txbuf`** — the SSH TX FIFO (append, partial consume, EAGAIN keeps
   the head bytes, overflow)
+- **`mosh`** — the mosh transport codecs: AES-128-OCB (Offset Codebook
+  mode) against the RFC 7253 vectors and OpenSSL, zlib against Python,
+  protobuf against Google's runtime, fragments in any order, and one
+  recorded real mosh session. `gen_vectors.py` and `capture/` rebuild
+  the fixtures
 - **`ui`** — the UI kit's layout and interaction logic at every grid
   (rect cuts, grids, fit-one-screen capacity, hit test, focus walk, tap
   and press)
