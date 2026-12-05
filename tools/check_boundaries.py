@@ -34,6 +34,7 @@ ALLOWED = {
                       "ui",
                       "pstatus",           # the bar policy reads its records
                       "keys"},             # shortcuts + the session's key encoder
+    "mosh":          {"tsm"},              # server states as tsm grids + snapshots
     "wifi":          {"storage"},
     "input":         {"storage", "esp_hid",
                       "esp_lcd",           # vendored SDK driver (touch I2C panel IO)

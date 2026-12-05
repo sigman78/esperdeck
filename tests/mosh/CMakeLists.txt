@@ -31,25 +31,52 @@ add_library(miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
 target_include_directories(miniz PUBLIC ${miniz_SOURCE_DIR})
 
 set(MOSH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/mosh)
+set(TSM_DIR  ${CMAKE_CURRENT_SOURCE_DIR}/../../components/tsm)
+set(IDFSIM   ${CMAKE_CURRENT_SOURCE_DIR}/../../idfsim)
 
-add_executable(test_mosh
-    test_mosh.c
+add_library(mosh_lib STATIC
     ${MOSH_DIR}/mosh_ocb.c
     ${MOSH_DIR}/mosh_zlib.c
     ${MOSH_DIR}/mosh_pb.c
     ${MOSH_DIR}/mosh_wire.c
+    ${MOSH_DIR}/mosh_ssp.c
+    ${TSM_DIR}/src/vtparse.c
+    ${TSM_DIR}/src/color.c
+    ${TSM_DIR}/src/charsets.c
+    ${TSM_DIR}/src/termstate.c
+    ${TSM_DIR}/src/wcwidth.c
 )
-
-target_include_directories(test_mosh PRIVATE
+target_include_directories(mosh_lib PUBLIC
     ${MOSH_DIR}/include
+    ${TSM_DIR}/include
+    ${IDFSIM}
     ${mbedtls_SOURCE_DIR}/include
-    ${unity_SOURCE_DIR}/src
 )
-
-target_link_libraries(test_mosh PRIVATE unity tfpsacrypto miniz)
-if(NOT MSVC)
-    target_compile_options(test_mosh PRIVATE -Wall -Wextra)
-endif()
+target_include_directories(mosh_lib PRIVATE ${TSM_DIR}/src)
+target_link_libraries(mosh_lib PUBLIC tfpsacrypto miniz)
 
 enable_testing()
-add_test(NAME mosh_tests COMMAND test_mosh)
+foreach(t test_mosh test_ssp)
+    add_executable(${t} ${t}.c)
+    target_include_directories(${t} PRIVATE ${unity_SOURCE_DIR}/src)
+    target_link_libraries(${t} PRIVATE unity mosh_lib)
+    if(NOT MSVC)
+        target_compile_options(${t} PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME ${t} COMMAND ${t})
+endforeach()
+if(NOT MSVC)
+    target_compile_options(mosh_lib PRIVATE -Wall -Wextra)
+endif()
+
+# Live runs against a real mosh-server (capture/live.sh); Windows only,
+# through idfsim. Not a ctest.
+if(WIN32)
+    add_executable(mosh_live mosh_live.c ${MOSH_DIR}/mosh_net.c)
+    target_include_directories(mosh_live PRIVATE ${TSM_DIR}/include)
+    target_link_libraries(mosh_live PRIVATE mosh_lib ws2_32)
+    add_executable(conf_cmp conf_cmp.c)
+    add_executable(dg_dump dg_dump.c)
+    target_link_libraries(dg_dump PRIVATE mosh_lib)
+    target_link_libraries(conf_cmp PRIVATE mosh_lib)
+endif()

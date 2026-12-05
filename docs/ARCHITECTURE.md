@@ -85,10 +85,11 @@ components/
   keys/              a key event to terminal bytes (legacy xterm encoding),
                      the US layout, shortcut chords; no OS headers
   ssh/               libssh2 client (connect, host-key check, PTY, read task)
-  mosh/              mosh transport codecs: AES-OCB (Offset Codebook mode)
-                     on the PSA (Platform Security Architecture) crypto
-                     API, zlib, protobuf, datagrams and fragments
-                     (docs/mosh.md); not yet wired
+  mosh/              mosh client: AES-OCB (Offset Codebook mode) on the
+                     PSA (Platform Security Architecture) crypto API, zlib,
+                     protobuf, datagrams and fragments, SSP (State
+                     Synchronization Protocol) states, the UDP task
+                     (docs/mosh.md); the sim's --mosh path only so far
   wifi/              profile-driven STA (client) + SoftAP (own hotspot) provisioning
   storage/           INI profiles, known-hosts, BLE registry, key blobs,
                      PIN-unlocked keystore (see storage_auth.md)
@@ -552,6 +553,7 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `display → board`, `font → board` | panel constants; render geometry and font-cache bounds derive from them | sound — header-only board definition |
 | `ssh → vterm` | the session controller (`ssh_session.c`) wires the terminal; the transport is sink-only | sound |
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
+| `mosh → tsm` | the client keeps each server state as a `tsm` grid and a snapshot (`tsm_save`, `tsm_load`) | sound |
 | `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
 | `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |
 | `cyberdeck_app → keys` | the shortcut table matches chords; the session encodes key edges at the point of send | sound |

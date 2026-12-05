@@ -1542,3 +1542,102 @@ void tsm_bench_reset(void)
     memset(&s_tsm_bench, 0, sizeof(s_tsm_bench));
 #endif
 }
+
+/* ── Snapshots (docs/mosh.md, "Screens: a snapshot ring") ────────────────── */
+
+#define TSM_SNAP_MAGIC 0x50414E53u   /* "SNAP" */
+
+typedef struct {
+    uint32_t          magic;
+    int32_t           cols, rows;
+    int32_t           cx, cy;
+    int32_t           scroll_top, scroll_bot;
+    int32_t           gl;
+    charset_id_t      g[2];
+    uint16_t          fg, bg;
+    uint16_t          last_glyph;
+    uint8_t           last_width;
+    uint8_t           attrs, attrs2;
+    bool              pending_wrap;
+    tsm_cursor_save_t saved;
+    tsm_mode_t        mode;
+} tsm_snap_hdr_t;
+
+size_t tsm_snap_size(int cols, int rows)
+{
+    return sizeof(tsm_snap_hdr_t) + (size_t)cols * (size_t)rows * sizeof(tsm_cell_t);
+}
+
+void tsm_save(const tsm_t *t, void *snap)
+{
+    tsm_snap_hdr_t h;
+    memset(&h, 0, sizeof(h));
+    h.magic        = TSM_SNAP_MAGIC;
+    h.cols         = t->cols;
+    h.rows         = t->rows;
+    h.cx           = t->cx;
+    h.cy           = t->cy;
+    h.scroll_top   = t->scroll_top;
+    h.scroll_bot   = t->scroll_bot;
+    h.gl           = t->gl;
+    h.g[0]         = t->g[0];
+    h.g[1]         = t->g[1];
+    h.fg           = t->fg;
+    h.bg           = t->bg;
+    h.last_glyph   = t->last_glyph;
+    h.last_width   = t->last_width;
+    h.attrs        = t->attrs;
+    h.attrs2       = t->attrs2;
+    h.pending_wrap = t->pending_wrap;
+    h.saved        = t->saved;
+    h.mode         = t->mode;
+    h.mode.decalt  = false;
+    memcpy(snap, &h, sizeof(h));
+
+    tsm_cell_t *out = (tsm_cell_t *)((uint8_t *)snap + sizeof(h));
+    for (int r = 0; r < t->rows; r++)
+        memcpy(out + (size_t)r * t->cols, row_ptr((tsm_t *)t, r),
+               (size_t)t->cols * sizeof(tsm_cell_t));
+}
+
+bool tsm_load(tsm_t *t, const void *snap)
+{
+    tsm_snap_hdr_t h;
+    memcpy(&h, snap, sizeof(h));
+    if (h.magic != TSM_SNAP_MAGIC || h.cols != t->cols || h.rows != t->rows)
+        return false;
+
+    if (t->mode.decalt) {
+        swap_grids(t);
+        for (int r = 0; r < t->rows; r++) mark_row_dirty(t, r);
+    }
+    const tsm_cell_t *in = (const tsm_cell_t *)((const uint8_t *)snap + sizeof(h));
+    const size_t row_bytes = (size_t)t->cols * sizeof(tsm_cell_t);
+    for (int r = 0; r < t->rows; r++) {
+        tsm_cell_t *dst = row_ptr(t, r);
+        const tsm_cell_t *src = in + (size_t)r * t->cols;
+        if (memcmp(dst, src, row_bytes) != 0) {
+            memcpy(dst, src, row_bytes);
+            mark_row_dirty(t, r);
+        }
+    }
+
+    t->cx           = h.cx;
+    t->cy           = h.cy;
+    t->scroll_top   = h.scroll_top;
+    t->scroll_bot   = h.scroll_bot;
+    t->gl           = h.gl;
+    t->g[0]         = h.g[0];
+    t->g[1]         = h.g[1];
+    t->fg           = h.fg;
+    t->bg           = h.bg;
+    t->last_glyph   = h.last_glyph;
+    t->last_width   = h.last_width;
+    t->attrs        = h.attrs;
+    t->attrs2       = h.attrs2;
+    t->pending_wrap = h.pending_wrap;
+    t->saved        = h.saved;
+    t->mode         = h.mode;
+    parser_init(t);
+    return true;
+}

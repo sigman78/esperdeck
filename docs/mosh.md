@@ -290,7 +290,7 @@ layer.
 | `mosh_pb` | Protobuf encode and decode for the table above | About 250 lines; round-trip tests against bytes from a real server. |
 | `mosh_wire` | Packet seal and open, fragment header, fragment assembly | The direction bit is checked before decryption. The assembler gives each fragment number a 2010-byte slot in a caller buffer, so fragments may arrive in any order. Like mosh, it holds one instruction: a newer id drops an unfinished one. |
 | `mosh_ssp` | The state ring, acks, timers, heartbeat, port hop, shutdown | The bulk of the work. Driven by a fake clock and a lossy fake link in the host suite. |
-| `mosh_net` | UDP socket, one task, `select()` until the next timer | lwIP BSD sockets on the device. `idfsim/sys/socket.h` has TCP only today; it gains `sendto`, `recvfrom` and `select`. Windows reports an unreachable UDP port as a reset error on the next receive; the sim must treat that as "nothing heard". |
+| `mosh_net` | UDP socket, one task, `select()` until the next timer | lwIP BSD sockets on the device; `idfsim` gained `sendto`, `recvfrom` and `esp_timer_get_time()`. The task waits for the next SSP timer, at most 10 ms so queued keys go out. Other tasks queue keys under a lock and read a status copy. A new local port after 10 s with no round trip, as mosh does; the old socket stays open 5 s for packets on their way. Any receive error counts as "nothing heard": Windows reports an unreachable UDP port as a reset on the next receive. |
 
 ### Screens: a snapshot ring, and vterm as a view
 
@@ -323,7 +323,8 @@ draft proposed:
 - **Scrollback is off for free.** The work tsm has no scrollback, and
   vterm's tsm receives copies, not scrolls.
 - **Title and bell** come from the work tsm's message callback. vterm
-  needs a way to take them from a tsm it does not own. One small
+  needs a way to take them from a tsm it does not own. Stage 2 passes
+  the callbacks through `mosh_net` only; vterm takes them in stage 3. One small
   catch: a fallback diff from an older base can carry a BEL that an
   earlier state already rang, so the bell can sound twice.
 
@@ -342,8 +343,12 @@ learning of it. So:
   and the newest state. Evict the others (states received but never
   acked), oldest first. Acks go out every 100 ms, so few states are
   pinned at once.
-- If the pinned states alone fill the ring, evict the oldest acked
-  state.
+- If the pinned states alone fill the ring, keep the oldest acked
+  state and evict the next acked one above it. When acks get lost, the
+  server's last heard ack, and so its fallback base, is most likely
+  the oldest one. Evicting it (the first draft's rule) made the host
+  suite drop the server's fallback diffs and lose a round trip each
+  time.
 - A diff whose base is gone is dropped, as mosh does. mosh then sends
   no ack until the next in-order state or the 3 s heartbeat
   (`networktransport-impl.h`). If the deck's last ack was lost, every
@@ -352,6 +357,14 @@ learning of it. So:
   then moves to the deck's newest state within one round trip.
 - A ring of 1 also works, but every loss then costs at least a round
   trip.
+
+Measured in the host suite (`test_ssp`: 20% loss, 5% duplicates,
+30–150 ms delay with reordering, 60 s): ring 16 never evicts an acked
+state and never drops a diff whose base the server could still use.
+Ring 4 evicts under that load and drops 2 to 9 such diffs a run. Every
+run converges on the server's screen. A live run against mosh-server
+1.3.2 through a relay with 25% loss each way, ring 4: 89 states, 2
+missing bases, screen correct.
 
 At 100×30 with 8-byte cells a snapshot is 24,000 bytes, so the ring is
 about 96 KB of PSRAM.
@@ -549,6 +562,40 @@ compare with `tmux capture-pane -e`):
   swallowed, not printed;
 - `?1004`, `?9` and `?1005`/`?1015` must be ignored cleanly.
 
+**Result (stage 2; mosh-server 1.3.2, tmux 3.0a, 100×30).**
+`tests/mosh/capture/conformance/` draws each case above in a tmux pane
+under mosh-server. `conf_cmp` compares the deck's last screen with
+`tmux capture-pane -e`, cell by cell. `dg_dump` decodes the logged
+datagrams, which shows what each diff really carried. tmux sits between
+the cases and mosh-server, so not every case reaches a diff:
+
+| Case | Status |
+|---|---|
+| Deferred wrap, including the forced-CUP rows | Replayed, matches |
+| BCE on EL and ECH | Replayed, matches |
+| Rows scrolled in | Replayed in the CR plus LF form, matches. mosh sends `ESC [0m` before the LFs and then paints the new rows with EL, so BCE on the scroll itself is not needed. The DECSTBM form never appeared. |
+| SGR set | Replayed, matches except as listed below |
+| Wide characters at the right margin | Replayed, matches |
+| U+00A0 plus combining prefix | Not replayed (tmux drops a mark with no base). Unit test in `tests/tsm` (`test_mosh_diff_constructs`). |
+| Long `OSC 52` and `OSC 8` | Not replayed (tmux keeps them; 1.3.2 sends neither). Same unit test. |
+| `?1004`, `?1005`, `?1015` | Replayed (the reset forms), nothing drawn. `?9` and the set forms: same unit test. |
+
+`vi` with syntax colours, `less`, a coloured `ls -la` and a full-screen
+scroll with a background colour all match with no difference. Cells in
+the SGR rows differ for these reasons, and none of them is tsm:
+
+- **Faint (SGR 2).** mosh's emulator has no faint attribute, on master
+  too (`terminalframebuffer.cc`, `set_rendition`). No mosh client shows
+  it.
+- **Truecolor on 1.3.2.** The server reads `38;2;r;g;b` as separate
+  attributes, as "Colours and versions" says. The deck's colours are
+  consistent with that reading. Truecolor against a 1.4.0 server is not
+  checked yet.
+- **Bright background (SGR 101).** tmux 3.0a's capture drops it; the
+  deck shows it.
+- **Italic** arrives as inverse when tmux's own terminal is `screen`:
+  tmux makes that change before mosh-server sees it.
+
 ## What changes for the person
 
 - **No alternate screen.** mosh has none. When vim or less exits, its
@@ -694,6 +741,9 @@ Each stage is one pull request and leaves the deck usable.
    from the command line, from a `mosh-server new` started by hand.
    Host tests drive the ring through loss, reordering, and lost acks
    with a working downstream. The tsm conformance replay runs here.
+   Done: everything above, plus `mosh_live` and `conf_cmp` for live
+   runs (`DEVELOPMENT.md`, "mosh against a real server"). Title and
+   bell forwarding into vterm moved to stage 3.
 3. **Start-up and the transport switch.** The exec channel and the
    `MOSH CONNECT` parser, the start-up errors, the transport interface
    in `ssh_session` and `app_connect`, the profile keys, application

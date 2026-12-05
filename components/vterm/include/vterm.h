@@ -47,6 +47,12 @@ void vterm_feed(const char *data, size_t len);
 void vterm_flush(void);
 
 /**
+ * Show a tsm snapshot (a mosh screen, docs/mosh.md "Screens") and repaint
+ * the rows that changed. Returns false when its size is not the grid's.
+ */
+bool vterm_load(const void *snap);
+
+/**
  * Register a callback for bytes the terminal needs to send to the remote.
  * Examples: cursor-position reports, DA1 responses. Pass NULL to disable.
  *

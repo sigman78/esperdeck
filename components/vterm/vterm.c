@@ -352,6 +352,16 @@ void vterm_flush(void)
     vt_unlock();
 }
 
+bool vterm_load(const void *snap)
+{
+    if (!s_initialized) return false;
+    vt_lock();
+    const bool ok = tsm_load(s_tsm, snap);
+    if (ok) refresh_display();
+    vt_unlock();
+    return ok;
+}
+
 void vterm_write(const char *data, size_t len)
 {
     vterm_feed(data, len);

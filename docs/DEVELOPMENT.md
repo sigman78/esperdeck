@@ -151,11 +151,16 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   from the BLE peer: truncated, oversized and malformed input)
 - **`ssh_txbuf`** — the SSH TX FIFO (append, partial consume, EAGAIN keeps
   the head bytes, overflow)
-- **`mosh`** — the mosh transport codecs: AES-128-OCB (Offset Codebook
-  mode) against the RFC 7253 vectors and OpenSSL, zlib against Python,
-  protobuf against Google's runtime, fragments in any order, and one
-  recorded real mosh session. `gen_vectors.py` and `capture/` rebuild
-  the fixtures
+- **`mosh`** — `test_mosh`: the transport codecs. AES-128-OCB (Offset
+  Codebook mode) against the RFC 7253 vectors and OpenSSL, zlib against
+  Python, protobuf against Google's runtime, fragments in any order, and
+  one recorded real mosh session. `gen_vectors.py` and `capture/`
+  rebuild the fixtures. `test_ssp`: the SSP (State Synchronization
+  Protocol) client. It replays the recorded session, then runs a fake
+  server over a lossy, reordering, duplicating link. The screen must
+  match the host's, and every key must arrive. On Windows the suite
+  also builds two tools for a real server: `mosh_live` and `conf_cmp`
+  (see "mosh against a real server" below)
 - **`ui`** — the UI kit's layout and interaction logic at every grid
   (rect cuts, grids, fit-one-screen capacity, hit test, focus walk, tap
   and press)
@@ -184,8 +189,30 @@ ctest --test-dir build-sim/idfsim-tests --output-on-failure
 ```
 
 The suite checks task argument delivery, return/self-deletion, detached handle
-cleanup, and fatal error checks in a child process. It does not model FreeRTOS
-scheduling.
+cleanup, and fatal error checks in a child process. It also checks
+`esp_timer_get_time()` and the UDP calls (`sendto`, `recvfrom`, `select`) on
+loopback. It does not model FreeRTOS scheduling.
+
+### mosh against a real server
+
+`tests/mosh/capture/` holds the scripts. They run mosh-server from the
+unpacked packages that `capture.sh` fetches, in a Linux environment the
+Windows build can reach over UDP.
+
+- `live.sh [PORT]` starts a server running `sh -i` and prints its
+  `MOSH CONNECT` line.
+- `lossy_relay.py` sits between the two and drops, delays and reorders
+  datagrams, with a seed. `--log FILE` records every datagram, and
+  `dg_dump KEY FILE` prints the host bytes of each server diff in it.
+- `mosh_live IP PORT KEY [--cols N --rows N] [--keys TEXT] [--at MS]
+  [--seconds N] [--bye] [--snap FILE]` runs `mosh_net` on the host. It
+  types TEXT (`\r` is Enter, `\e` is Escape), then prints the screen
+  and the counters.
+- `conformance/run.sh PORT [CMD]` runs CMD (default `cases.sh`, the
+  "tsm conformance" cases of [`mosh.md`](mosh.md)) in a tmux pane under
+  mosh-server. `scroll.sh` and `lscolor.sh` are two more CMDs. `pane.sh`
+  prints the pane. `conf_cmp SNAP PANE COLS ROWS` compares it cell by
+  cell with the screen `mosh_live --snap` saved.
 
 ## Comment lint — `unwaffle` gates new comments
 
@@ -277,6 +304,14 @@ cmake --build build-sim
   milliseconds.
 - **`--no-fx`** turns the display effects off, so a `shot:` shows the
   layout and not a wipe or a static burst in mid-flight.
+- **`--mosh IP PORT KEY [--type TEXT] [--at MS] [--seconds N] [--bye]
+  [--dump] [--shot FILE.bmp]`** skips the shell and shows a bare terminal
+  on a mosh session started by hand. IP, PORT and KEY come from a
+  `MOSH CONNECT` line. The keyboard types into the session, and closing
+  the window shuts it down. `--type` sends TEXT at `--at` ms (`\r` is
+  Enter, `\e` is Escape). `--seconds` ends the run, after our shutdown
+  with `--bye`. `--dump` prints the last screen as text; `--shot` saves
+  the display as drawn. With `--headless`, `--seconds` is required.
 - **`--fake-ble`** registers a canned BLE keyboard service: two keyboards
   show up 3 s after the pairing scan starts. Without it the sim has no
   keyboard service and the pairing page is out of reach.

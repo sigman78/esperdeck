@@ -31,6 +31,7 @@
 #include "storage_sim.h"
 #include "vterm.h"
 #include "keys.h"
+#include "mosh_debug.h"
 #include "wifi_manager.h"
 
 
@@ -767,6 +768,9 @@ static int sim_main(int argc, char *argv[])
         argc--;
         i--;
     }
+
+    if (argc > 1 && strcmp(argv[1], "--mosh") == 0)
+        return sim_mosh_main(argc, argv, font, s_headless, no_fx);
 
     /* Keystore provisioning commands run headless and exit (see
      * keystore_cli.c); returns -1 when none is present. */

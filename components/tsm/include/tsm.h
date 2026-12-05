@@ -177,6 +177,19 @@ void tsm_sync_update_end(tsm_t *tsm);
 /* BSU (CSI ? 2026 h) and ESU (CSI ? 2026 l) arrivals since creation. */
 void tsm_sync_counts(const tsm_t *tsm, uint32_t *bsu, uint32_t *esu);
 
+/* Snapshots (docs/mosh.md, "Screens: a snapshot ring"). A snapshot holds
+ * the grid on screen, the cursor and its pending wrap, and the SGR state.
+ * It also holds the charsets, scroll region, saved cursor and modes. It
+ * holds no scrollback, no alternate grid and no parser state. It is valid
+ * only in this build. */
+size_t tsm_snap_size(int cols, int rows);
+void   tsm_save(const tsm_t *tsm, void *snap);
+
+/* Load @p snap. Returns false, and changes nothing, when its size differs.
+ * The load leaves the alternate screen, resets the parser and marks dirty
+ * only the rows that change. Scrollback stays as it is. */
+bool   tsm_load(tsm_t *tsm, const void *snap);
+
 /* Response callback */
 
 /* tsm calls this when it must send a terminal response to the host
