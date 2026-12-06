@@ -58,3 +58,10 @@ static inline TaskHandle_t xTaskCreateStaticPinnedToCore(
     (void)name; (void)stack; (void)prio; (void)stackbuf; (void)tcb; (void)core;
     return idfsim_task_create(fn, arg);
 }
+
+/* The host thread's stack is not measured: report nothing used. */
+static inline unsigned uxTaskGetStackHighWaterMark(TaskHandle_t t)
+{
+    (void)t;
+    return 0;
+}

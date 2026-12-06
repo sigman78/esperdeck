@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "unity.h"
 #include "tsm.h"
 #include "color.h"
@@ -3315,6 +3316,156 @@ void test_wide_survives_scroll_and_history(void)
     tsm_free(t);
 }
 
+static void *snap_of(const tsm_t *t)
+{
+    void *s = malloc(tsm_snap_size(tsm_cols(t), tsm_rows(t)));
+    TEST_ASSERT_NOT_NULL(s);
+    tsm_save(t, s);
+    return s;
+}
+
+static void assert_same_state(const tsm_t *a, const tsm_t *b)
+{
+    void *sa = snap_of(a), *sb = snap_of(b);
+    TEST_ASSERT_EQUAL_MEMORY(sa, sb, tsm_snap_size(tsm_cols(a), tsm_rows(a)));
+    free(sa);
+    free(sb);
+}
+
+/* A loaded snapshot must carry on exactly like the terminal it came from.
+ * The state covers pending wrap, a non-default SGR and a scroll region.
+ * It also covers a hidden cursor, a rotated row ring and a wide character
+ * at the margin. */
+static void test_snap_load_continues_like_the_original(void)
+{
+    tsm_t *a = tsm_new(80, 24, 0), *b = tsm_new(80, 24, 50);
+    for (int i = 0; i < 30; i++) feed(a, "line\r\n");
+    feed(a, "\x1b[1;38;5;100;48;2;10;20;30m\x1b[?25l");
+    feed(a, "\x1b[10;79H\xe4\xb8\xad");
+    feed(a, "\x1b[3;20r\x1b[5;80HZ");
+    void *s = snap_of(a);
+    TEST_ASSERT_TRUE(tsm_load(b, s));
+    free(s);
+    assert_same_state(a, b);
+
+    const char *more = "Q\x1b[K\x1b[20;1H\n\nscrolled\x1b[0m tail\x1b[?25h";
+    feed(a, more);
+    feed(b, more);
+    assert_same_state(a, b);
+    TEST_ASSERT_EQUAL_UINT16('Q', cp_at(b, 0, 3));   /* wrapped, then scrolled up 2 */
+    tsm_free(a);
+    tsm_free(b);
+}
+
+static void test_snap_size_mismatch_changes_nothing(void)
+{
+    tsm_t *small = tsm_new(40, 10, 0), *t = tsm_new(80, 24, 0);
+    feed(t, "keep");
+    void *s = snap_of(small), *before = snap_of(t);
+    TEST_ASSERT_FALSE(tsm_load(t, s));
+    void *after = snap_of(t);
+    TEST_ASSERT_EQUAL_MEMORY(before, after, tsm_snap_size(80, 24));
+    free(s); free(before); free(after);
+    tsm_free(small);
+    tsm_free(t);
+}
+
+static void test_snap_load_dirties_only_changed_rows(void)
+{
+    tsm_t *a = tsm_new(80, 24, 0), *b = tsm_new(80, 24, 0);
+    feed(a, "same\r\nsame\r\nsame\r\nnew row");
+    feed(b, "same\r\nsame\r\nsame\r\nold row");
+    void *s = snap_of(a);
+    tsm_clear_dirty(b);
+    TEST_ASSERT_TRUE(tsm_load(b, s));
+    free(s);
+    const tsm_row_dirty_t *d = tsm_dirty(b);
+    for (int r = 0; r < 24; r++) {
+        if (r == 3) TEST_ASSERT_TRUE(d[r].l <= d[r].r);
+        else        TEST_ASSERT_TRUE(d[r].l > d[r].r);
+    }
+    tsm_free(a);
+    tsm_free(b);
+}
+
+static void test_snap_load_leaves_alt_screen(void)
+{
+    tsm_t *a = tsm_new(80, 24, 0), *b = tsm_new(80, 24, 0);
+    feed(a, "primary");
+    feed(b, "\x1b[?1049hin alt");
+    TEST_ASSERT_TRUE(tsm_alt_screen(b));
+    void *s = snap_of(a);
+    TEST_ASSERT_TRUE(tsm_load(b, s));
+    free(s);
+    TEST_ASSERT_FALSE(tsm_alt_screen(b));
+    assert_same_state(a, b);
+    tsm_free(a);
+    tsm_free(b);
+}
+
+static void test_snap_load_resets_parser(void)
+{
+    tsm_t *a = tsm_new(80, 24, 0), *b = tsm_new(80, 24, 0);
+    feed(b, "\x1b[3");
+    void *s = snap_of(a);
+    TEST_ASSERT_TRUE(tsm_load(b, s));
+    free(s);
+    feed(b, "1mA");
+    TEST_ASSERT_EQUAL_UINT16('1', cp_at(b, 0, 0));
+    TEST_ASSERT_EQUAL_UINT16('m', cp_at(b, 1, 0));
+    TEST_ASSERT_EQUAL_UINT16('A', cp_at(b, 2, 0));
+    tsm_free(a);
+    tsm_free(b);
+}
+
+/* Bytes a mosh-server diff can carry that the tmux replay cannot deliver
+ * (docs/mosh.md, "tsm conformance"). */
+static int s_replies;
+static void count_reply(const char *data, size_t len, void *user)
+{
+    (void)data; (void)len; (void)user;
+    s_replies++;
+}
+
+static void test_mosh_diff_constructs(void)
+{
+    tsm_t *t = tsm_new(80, 24, 0);
+    tsm_set_response_cb(t, count_reply, NULL);
+    s_replies = 0;
+    int col, row;
+    bool vis;
+
+    /* a cell that starts with a combining mark: U+00A0 carries it */
+    feed(t, "\x1b[0m\xc2\xa0\xcc\x81x");
+    TEST_ASSERT_EQUAL_UINT16(0x00A0, cp_at(t, 0, 0));
+    TEST_ASSERT_EQUAL_UINT16('x', cp_at(t, 1, 0));
+    tsm_cursor(t, &col, &row, &vis);
+    TEST_ASSERT_EQUAL_INT(2, col);
+
+    /* OSC 52 and OSC 8 longer than the OSC buffer: swallowed whole */
+    char buf[1200];
+    int n = snprintf(buf, sizeof(buf), "\x1b[2;1H\x1b]52;c;");
+    for (int i = 0; i < 600; i++) buf[n++] = 'Q';
+    n += snprintf(buf + n, sizeof(buf) - (size_t)n, "\x07y");
+    feed(t, buf);
+    n = snprintf(buf, sizeof(buf), "\x1b]8;;http://example.invalid/");
+    for (int i = 0; i < 400; i++) buf[n++] = 'p';
+    n += snprintf(buf + n, sizeof(buf) - (size_t)n, "\x1b\\link\x1b]8;;\x1b\\z");
+    feed(t, buf);
+    TEST_ASSERT_EQUAL_UINT16('y', cp_at(t, 0, 1));
+    TEST_ASSERT_EQUAL_UINT16('l', cp_at(t, 1, 1));
+    TEST_ASSERT_EQUAL_UINT16('z', cp_at(t, 5, 1));
+    TEST_ASSERT_EQUAL_UINT16(' ', cp_at(t, 6, 1));
+
+    /* focus, X10 mouse and the mouse encodings: no reply, nothing drawn */
+    feed(t, "\x1b[3;1H\x1b[?1004h\x1b[?9h\x1b[?1005h\x1b[?1015hm"
+            "\x1b[?1004l\x1b[?9l\x1b[?1005l\x1b[?1015l");
+    TEST_ASSERT_EQUAL_UINT16('m', cp_at(t, 0, 2));
+    TEST_ASSERT_EQUAL_UINT16(' ', cp_at(t, 1, 2));
+    TEST_ASSERT_EQUAL_INT(0, s_replies);
+    tsm_free(t);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -3612,6 +3763,12 @@ int main(void)
     RUN_TEST(test_rep_repeats_wide);
     RUN_TEST(test_wide_survives_scroll_and_history);
     RUN_TEST(test_csi_rep_matches_literal_printing_wide);
+    RUN_TEST(test_snap_load_continues_like_the_original);
+    RUN_TEST(test_snap_size_mismatch_changes_nothing);
+    RUN_TEST(test_snap_load_dirties_only_changed_rows);
+    RUN_TEST(test_snap_load_leaves_alt_screen);
+    RUN_TEST(test_snap_load_resets_parser);
+    RUN_TEST(test_mosh_diff_constructs);
 
     return UNITY_END();
 }

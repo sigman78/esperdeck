@@ -12,7 +12,7 @@
 #include "app_menu_defs.h"
 #include "keys.h"
 #include "keystore.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 #include "storage_kv.h"
 #include "vterm.h"
 
@@ -112,7 +112,7 @@ void shortcut_tick(uint64_t now)
 static void session_reset(uint64_t now)
 {
     vterm_reset();
-    const int rc = ssh_client_request_redraw();
+    const int rc = ssh_session_request_redraw();
     toast(now, rc == 0 ? "terminal reset - remote asked to redraw"
                        : "terminal reset - remote NOT nudged");
 }

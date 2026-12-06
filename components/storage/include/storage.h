@@ -27,6 +27,24 @@ typedef enum {
     STORAGE_AUTH_KEY,
 } storage_auth_t;
 
+/* What carries the session (docs/mosh.md, "Profiles"). The mosh options
+ * stay in the profile's profiles.ini section; the connect reads them. */
+typedef enum {
+    STORAGE_TRANSPORT_SSH = 0,
+    STORAGE_TRANSPORT_MOSH,
+} storage_transport_t;
+
+/* Local echo over mosh, key mosh_predict (docs/mosh.md, "Local echo"). */
+typedef enum {
+    STORAGE_ECHO_OFF = 0,
+    STORAGE_ECHO_ADAPTIVE,
+    STORAGE_ECHO_ALWAYS,
+} storage_echo_t;
+
+/* The mosh_predict text of @p echo, and back; unknown text is off. */
+const char *storage_echo_name(uint8_t echo);
+uint8_t     storage_echo_parse(const char *s);
+
 /* Single source of truth for the stored-profile cap. The on-flash formats
  * carry no count, so changing it needs no migration. docs/storage_auth.md
  * "Profile cap" gives its RAM cost. */
@@ -42,6 +60,8 @@ typedef struct {
     char            host[64];       /* Hostname or IP                 */
     uint16_t        port;           /* TCP port, typically 22         */
     char            user[32];       /* Username                       */
+    uint8_t         transport;      /* storage_transport_t; padding   */
+    uint8_t         mosh_echo;      /* storage_echo_t; padding        */
     storage_auth_t  auth;           /* Authentication method          */
     char            password[64];
     char            key_id[32];     /* Key identifier (auth == KEY)   */
@@ -91,12 +111,22 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max);
 
 /**
  * Save profiles to <mount_point>/profiles.ini, overwriting any prior file.
+ * Keys this struct does not hold (the mosh options) stay in their
+ * section, matched by profile name.
  *
  * @param profiles  Array of profiles to write.
  * @param count     Number of profiles in the array.
  * @return ESP_OK or ESP_FAIL.
  */
 esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count);
+
+/**
+ * storage_save_profiles() for an edit that renamed row @p slot. That row
+ * keeps the other keys of its old section @p prev_name. A @p slot of -1
+ * or a NULL @p prev_name gives a plain save.
+ */
+esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int count,
+                                        int slot, const char *prev_name);
 
 /**
  * Find a profile by name within an already-loaded array.

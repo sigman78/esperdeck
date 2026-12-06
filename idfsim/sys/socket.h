@@ -43,6 +43,19 @@ static inline int _sim_getsockopt(int s, int level, int oname, void *oval, sockl
     return getsockopt((SOCKET)s, level, oname, (char *)oval, olen);
 }
 
+/* UDP: Winsock takes char buffers and int lengths. */
+static inline int _sim_sendto(int s, const void *buf, size_t len, int flags,
+                              const struct sockaddr *to, socklen_t tolen)
+{
+    return sendto((SOCKET)s, (const char *)buf, (int)len, flags, to, (int)tolen);
+}
+
+static inline int _sim_recvfrom(int s, void *buf, size_t len, int flags,
+                                struct sockaddr *from, socklen_t *fromlen)
+{
+    return recvfrom((SOCKET)s, (char *)buf, (int)len, flags, from, fromlen);
+}
+
 /* lwIP spelling: ioctl(s, FIONBIO, &int_on). */
 static inline int _sim_ioctl(int s, long cmd, void *arg)
 {
@@ -55,3 +68,5 @@ static inline int _sim_ioctl(int s, long cmd, void *arg)
 #define setsockopt(s, level, oname, oval, olen)	_sim_setsockopt(s, level, oname, oval, olen)
 #define getsockopt(s, level, oname, oval, olen)	_sim_getsockopt(s, level, oname, oval, olen)
 #define ioctl(s, cmd, arg)            _sim_ioctl(s, cmd, arg)
+#define sendto(s, b, l, f, a, al)     _sim_sendto(s, b, l, f, a, al)
+#define recvfrom(s, b, l, f, a, al)   _sim_recvfrom(s, b, l, f, a, al)

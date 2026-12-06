@@ -176,6 +176,25 @@ or the back bar, leaves the form. If you changed anything it asks
 is locked, saving a host that has a stored password asks you to unlock
 first.
 
+**mosh instead of SSH.** **Via** picks how the session runs. **ssh**
+is the default. **mosh** signs in over SSH, starts `mosh-server` on the
+host, and then talks to it over UDP. A mosh session survives Wi-Fi
+drops and sleep. While the server is silent, a note counts the
+seconds; nothing drops. The host needs `mosh-server` installed and a
+UDP port open (60000-61000 by default). Other mosh options go in the
+host's section of `profiles.ini`, by hand for now:
+
+| Key | Default | What |
+|---|---|---|
+| `mosh_command` | `mosh-server` | The server program, for one outside `PATH` |
+| `mosh_locale` | `LANG=en_US.UTF-8` | The locale the server runs under |
+| `mosh_port_lo`, `mosh_port_hi` | the server's range | The UDP port, or range, to use |
+| `mosh_orphan_s` | `86400` | Seconds a server left alone waits for the deck; 0 = forever |
+| `mosh_truecolor` | `0` | 1 tells the host's programs that 24-bit colour works |
+
+Saving the host on the deck keeps these keys. Renaming the host drops
+them.
+
 **Careful when deleting or re-keying a profile:** if no other profile
 still uses its private key, the key goes with it. The pinned host
 fingerprint stays; **Clear host keys** in Setup drops the pins.

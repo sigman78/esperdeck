@@ -7,7 +7,7 @@
 #include "app_internal.h"
 #include "app_screens.h"
 #include "app_widgets.h"
-#include "ssh_client.h"
+#include "ssh_session.h"
 #include "ui_pure.h"
 
 #include "esp_log.h"
@@ -30,7 +30,7 @@ static void render_hostkey(uint64_t now)
     const int faults = ui_faults();
     ui_slate_t pg = ui_slate_page();
     const conn_profile_t *p = conn_active();
-    const char *fp = ssh_client_get_fingerprint();
+    const char *fp = ssh_session_fingerprint();
     const bool changed = s_hostkey.mismatch;
     char l[3][128];
     int n;
@@ -95,7 +95,7 @@ static void render_hostkey(uint64_t now)
 static void hostkey_trust_and_connect(uint64_t now)
 {
     const conn_profile_t *p = conn_active();
-    const char *fp = ssh_client_get_fingerprint();
+    const char *fp = ssh_session_fingerprint();
     storage_known_host_set(p->host, p->port, fp);
     connect_arm_pinned(fp, now);
 }

@@ -352,6 +352,53 @@ void vterm_flush(void)
     vt_unlock();
 }
 
+bool vterm_load(const void *snap)
+{
+    if (!s_initialized) return false;
+    vt_lock();
+    const bool ok = tsm_load(s_tsm, snap);
+    if (ok) refresh_display();
+    vt_unlock();
+    return ok;
+}
+
+void vterm_host_bell(void)
+{
+    if (!s_initialized) return;
+    vt_lock();
+    vterm_bell_cb(NULL);
+    vt_unlock();
+}
+
+#ifdef BUILD_SIMULATOR
+bool vterm_debug_contains(const char *text)
+{
+    if (!s_initialized || !text || !text[0]) return false;
+    char line[512];
+    bool hit = false;
+    vt_lock();
+    for (int r = 0; r < s_rows && !hit; r++) {
+        const tsm_cell_t *c = tsm_row(s_tsm, r);
+        int n = 0;
+        for (; n < s_cols && n < (int)sizeof(line) - 1; n++)
+            line[n] = c[n].cp >= 32 && c[n].cp < 127 ? (char)c[n].cp : '?';
+        line[n] = '\0';
+        hit = strstr(line, text) != NULL;
+    }
+    vt_unlock();
+    return hit;
+}
+#endif
+
+/* The message callback expects the lock held, as inside tsm_feed(). */
+void vterm_host_msg(const tsm_msg_t *msg)
+{
+    if (!s_initialized || !msg) return;
+    vt_lock();
+    vterm_msg_cb(msg, NULL);
+    vt_unlock();
+}
+
 void vterm_write(const char *data, size_t len)
 {
     vterm_feed(data, len);

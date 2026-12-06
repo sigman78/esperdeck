@@ -28,12 +28,14 @@ ALLOWED = {
                       "esp_lcd"},          # vendored SDK driver (RGB panel)
     "font":          {"board"},
     "ssh":           {"vterm",             # session controller drives the terminal
-                      "storage"},          # controller resolves keys/known hosts
+                      "storage",           # controller resolves keys/known hosts
+                      "mosh"},             # controller runs mosh sessions
     "ui":            {"display", "font"},
     "cyberdeck_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
                       "ui",
                       "pstatus",           # the bar policy reads its records
                       "keys"},             # shortcuts + the session's key encoder
+    "mosh":          {"tsm"},              # server states as tsm grids + snapshots
     "wifi":          {"storage"},
     "input":         {"storage", "esp_hid",
                       "esp_lcd",           # vendored SDK driver (touch I2C panel IO)
