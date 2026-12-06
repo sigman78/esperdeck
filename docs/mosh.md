@@ -553,8 +553,8 @@ mosh); the rest are hand-edited for now.
 
 Stage 6 adds `mosh_predict` to `conn_profile_t` in the next padding
 byte (`mosh_echo`), since the editor and the import page set it. The
-editor shows a **Local echo** row (off, adaptive, always) on a mosh
-host. The import page has **Connection** (SSH, mosh) and, for mosh,
+editor shows an **Echo** control (off, adaptive, always) on a mosh
+host, beside Command. The import page has **Connection** (SSH, mosh) and, for mosh,
 **Local echo**. Before, an import over a mosh host saved it as ssh.
 
 | Key | Default |
@@ -566,6 +566,7 @@ host. The import page has **Connection** (SSH, mosh) and, for mosh,
 | `mosh_orphan_s` | 86400; 0 = never |
 | `mosh_truecolor` | 0 |
 | `mosh_predict` | `off`; or `adaptive`, `always` (see "Local echo") |
+| `command` | none: the login shell. Not a mosh key: it is what the session runs, over either transport (see "A cheaper alternative"). `mosh_command` is the server program |
 
 The start-up command refuses a
 command or locale with a quote or a control character; it quotes the
@@ -829,16 +830,45 @@ protocol. Field numbers, constants and packet layouts are interface
 facts; copy no mosh source. OCB comes from RFC 7253; its patents were
 released for free use and later abandoned.
 
-## A cheaper alternative, for later
+## A cheaper alternative
 
 SSH auto-reconnect plus `tmux new -A -s deck` as the remote command
 keeps the host session across a drop, with no new protocol.
 Auto-reconnect already exists (`auto_reconnect` in the session
-policy). This needs one per-profile "remote command" field. It costs a
-full SSH handshake on every drop and gives no roaming within a live
-session. If the goal is only "survive Wi-Fi blips", this may be
-enough. Ruled 2026-12-04: kept for later; it does not block the mosh
-stages.
+policy). It costs a full SSH handshake on every drop and gives no
+roaming within a live session. If the goal is only "survive Wi-Fi
+blips", this may be enough. Ruled 2026-12-04: kept for later; it does
+not block the mosh stages.
+
+**Built (2026-12-06).** The per-profile key `command=` (at most 127
+characters, one line). Like the `mosh_*` keys it stays in the
+profile's `profiles.ini` section, out of `conn_profile_t`. The connect
+reads it with `storage_profile_command()` on every try, so a reconnect
+runs it again. The host form has a **Command** entry. The From PC /
+From phone page has a **Command** field. Both save it with
+`storage_save_profile_edit()`, which rewrites that one key and copies
+the rest.
+
+The host form went to five rows to make room; the 66x20 grid holds
+five, and the form is the same on every font. Sign-in became one
+control that steps password, each stored key, password (the Key row
+went). Local echo became one stepping control, **Echo**, right of
+Command on a mosh host (its three chips did not fit the 26-cell column
+at 12x24). Rows: Name | User, Host | Port, Sign-in | Via,
+Password | Show, Command | Echo.
+
+- Over SSH the deck sends an exec request for it in place of the shell
+  request, on the same PTY. sshd runs it with the user's shell `-c`.
+- Over mosh it goes after `--` as `"$SHELL" -c 'COMMAND'`, with each
+  `'` written as `'\''` (`mosh_start_cmd`, `run`). mosh-server execs
+  the words after `--` with no shell, so the wrapper gives both
+  transports the same rules for pipes, `;` and quotes.
+- A clean end over SSH with a non-zero exit status shows "NO CARRIER -
+  command exit N" (`ssh_session_command_exit()`). 127 is the shell's
+  "not found".
+- e2e cases `cmd`, `cmd-fail`, `mosh-cmd`, `tmux` (a second connect
+  finds the first one's shell variable) and `tmux-drop` (a killed sshd,
+  auto-reconnect, the same tmux session).
 
 ## Stages
 
@@ -943,7 +973,7 @@ Each stage is one pull request and leaves the deck usable.
    rules, and UTF-8. `tests/mosh/e2e.py` freezes the server after one
    echoed key: the typed text still shows, and it does not without
    local echo. A `read -s` prompt never shows the typed text. The
-   editor's Local echo row and the import page's Connection and Local
+   editor's Echo control and the import page's Connection and Local
    echo fields set it; `editor-echo` in `tools/sim_regress.py` covers
    the editor. The import page has no host test.
 7. **Fuzzing** (later, user request 2026-12-04). libFuzzer targets with

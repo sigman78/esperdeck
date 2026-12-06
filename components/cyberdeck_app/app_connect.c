@@ -364,11 +364,15 @@ void session_dropped(uint64_t now)
         return;
     }
     const char *why = ssh_session_last_error();
+    const int status = ssh_session_command_exit();
     display_bell();
     if (why[0]) display_fx_static();   /* transport error: signal-loss snow */
     if (why[0])
         toast_for(now, ERR_TOAST_MS, "NO CARRIER (%02u:%02u) - %.36s",
                   dur / 60, dur % 60, why);
+    else if (status > 0)               /* the host's command failed */
+        toast_for(now, ERR_TOAST_MS, "NO CARRIER (%02u:%02u) - command exit %d",
+                  dur / 60, dur % 60, status);
     else
         toast(now, "NO CARRIER (%02u:%02u)", dur / 60, dur % 60);
     enter_home_after_collapse(now);    /* CRT power-off over the dead screen */

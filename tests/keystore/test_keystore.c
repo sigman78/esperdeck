@@ -635,6 +635,117 @@ static void test_profiles_rename_keeps_foreign_keys(void)
     TEST_ASSERT_NULL(strstr(cmd + 1, "mosh_command="));
 }
 
+static size_t count_str(const char *hay, const char *needle)
+{
+    size_t n = 0;
+    for (const char *p = hay; (p = strstr(p, needle)) != NULL; p++) n++;
+    return n;
+}
+
+static const char *read_profiles_ini(void)
+{
+    static unsigned char raw[2048];
+    size_t rn = 0;
+    TEST_ASSERT_EQUAL_INT(0,
+        read_file(TEST_MOUNT "/profiles.ini", raw, sizeof(raw) - 1, &rn));
+    raw[rn] = 0;
+    return (const char *)raw;
+}
+
+/* The remote command: the getter reads one profile's. A plain save keeps
+ * it, a rename moves it, an edit sets or clears it. */
+static void test_profiles_command(void)
+{
+    static const char INI[] =
+        "[alpha]\nhost=a\nuser=u\nauth=password\npassword=x\n"
+        "command=tmux new -A -s deck\nmosh_locale=C\n\n"
+        "[beta]\nhost=b\nuser=u\nauth=password\npassword=y\n";
+    FILE *f = fopen(TEST_MOUNT "/profiles.ini", "w");
+    TEST_ASSERT_NOT_NULL(f);
+    fputs(INI, f);
+    fclose(f);
+
+    char cmd[STORAGE_COMMAND_MAX];
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("alpha", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("tmux new -A -s deck", cmd);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("beta", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("", cmd);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_profile_command("gone", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("", cmd);
+
+    conn_profile_t got[STORAGE_MAX_PROFILES];
+    int n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_load_profiles(got, &n, STORAGE_MAX_PROFILES));
+    TEST_ASSERT_EQUAL_INT(2, n);
+
+    /* A reorder (the host list's own save) keeps it with its profile. */
+    conn_profile_t t = got[0]; got[0] = got[1]; got[1] = t;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profiles(got, 2));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("alpha", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("tmux new -A -s deck", cmd);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("beta", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("", cmd);
+
+    /* A rename with the command left alone moves it. */
+    snprintf(got[1].name, sizeof(got[1].name), "gamma");
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profile_edit(got, 2, 1, "alpha", NULL));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("gamma", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("tmux new -A -s deck", cmd);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_profile_command("alpha", cmd, sizeof cmd));
+
+    /* Quotes and '=' go through as typed; one line, no stale copy. */
+    static const char Q[] = "sh -c 'a=1; echo \"$a\"; exec tmux a'";
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profile_edit(got, 2, 1, NULL, Q));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("gamma", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING(Q, cmd);
+    const char *raw = read_profiles_ini();
+    TEST_ASSERT_EQUAL_UINT(1, count_str(raw, "command="));
+    TEST_ASSERT_NOT_NULL(strstr(raw, "mosh_locale=C"));
+
+    /* A command for one row only touches that row. */
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profile_edit(got, 2, 0, NULL, "htop"));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("beta", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("htop", cmd);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("gamma", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING(Q, cmd);
+
+    /* "" clears it from the file. */
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profile_edit(got, 2, 1, NULL, ""));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("gamma", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING("", cmd);
+    raw = read_profiles_ini();
+    TEST_ASSERT_EQUAL_UINT(1, count_str(raw, "command="));
+    TEST_ASSERT_NOT_NULL(strstr(raw, "mosh_locale=C"));
+}
+
+static void test_profiles_command_limits(void)
+{
+    char longest[STORAGE_COMMAND_MAX + 1];
+    memset(longest, 'x', sizeof longest);
+    longest[STORAGE_COMMAND_MAX - 1] = '\0';
+    TEST_ASSERT_TRUE(storage_command_valid(longest));
+    TEST_ASSERT_TRUE(storage_command_valid(""));
+    longest[STORAGE_COMMAND_MAX - 1] = 'x';
+    longest[STORAGE_COMMAND_MAX] = '\0';
+    TEST_ASSERT_FALSE(storage_command_valid(longest));
+    TEST_ASSERT_FALSE(storage_command_valid("tmux\nreboot"));
+    TEST_ASSERT_FALSE(storage_command_valid("tmux\x7f"));
+    TEST_ASSERT_FALSE(storage_command_valid(NULL));
+
+    conn_profile_t p = { .name = "solo", .host = "h", .user = "u", .port = 22 };
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG,
+        storage_save_profile_edit(&p, 1, 0, NULL, "a\rb"));
+    longest[STORAGE_COMMAND_MAX - 1] = '\0';
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profile_edit(&p, 1, 0, NULL, longest));
+    char cmd[STORAGE_COMMAND_MAX];
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("solo", cmd, sizeof cmd));
+    TEST_ASSERT_EQUAL_STRING(longest, cmd);
+    /* A short buffer truncates, it never overflows. */
+    char tiny[5];
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_profile_command("solo", tiny, sizeof tiny));
+    TEST_ASSERT_EQUAL_STRING("xxxx", tiny);
+}
+
 static void test_wifi_plaintext_without_store(void)
 {
     /* No keystore at all: WiFi persistence is bit-identical plaintext —
@@ -1165,6 +1276,8 @@ int main(void)
     RUN_TEST(test_profiles_divert_and_hydrate);
     RUN_TEST(test_profiles_keep_foreign_keys);
     RUN_TEST(test_profiles_rename_keeps_foreign_keys);
+    RUN_TEST(test_profiles_command);
+    RUN_TEST(test_profiles_command_limits);
     RUN_TEST(test_wifi_plaintext_without_store);
     RUN_TEST(test_wifi_divert_and_hydrate);
     RUN_TEST(test_wifi_list_edits);

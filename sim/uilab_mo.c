@@ -204,7 +204,9 @@ static void scr_parts(void)
 /* The host form in a known state. */
 typedef struct {
     char name[40], user[40], host[72], port[12], pass[40], keyid[40];
-    bool by_key, show;
+    char cmd[64];
+    bool by_key, show, mosh;
+    int echo;                 /* 0 off, 1 adaptive, 2 always              */
 } form_t;
 
 typedef struct {
@@ -251,7 +253,8 @@ static bool same_form(const form_t *a, const form_t *b)
     return !strcmp(a->name, b->name) && !strcmp(a->user, b->user) &&
            !strcmp(a->host, b->host) && !strcmp(a->port, b->port) &&
            !strcmp(a->pass, b->pass) && !strcmp(a->keyid, b->keyid) &&
-           a->by_key == b->by_key && a->show == b->show;
+           !strcmp(a->cmd, b->cmd) && a->by_key == b->by_key &&
+           a->show == b->show && a->mosh == b->mosh && a->echo == b->echo;
 }
 
 static bool port_ok(const char *s)
@@ -266,35 +269,40 @@ static bool port_ok(const char *s)
     return v >= 1;
 }
 
-/* Right text of the Key part, @p cap cells at most. It holds the id, the
- * type and the list place, as far as they fit. */
-static void key_text(char *title, char *right, size_t sz, const char *key,
-                     int nkeys, int cap)
+/* Title and right text of the Sign-in part, @p cap cells inside: the
+ * list is password, then the stored keys. pf_signin_text in app_profile.c. */
+static void signin_text(char *title, char *right, size_t sz, const form_t *f,
+                        int nkeys, int cap)
 {
+    const int n = 1 + nkeys;
     int at = -1;
-    for (int i = 0; i < nkeys; i++)
-        if (!strcmp(LAB_KEYS[i].id, key)) at = i;
     right[0] = 0;
-    if (at < 0) {
-        if (key[0]) snprintf(title, sz, "%s (missing)", key);
-        else        snprintf(title, sz, "none stored");
+    if (!f->by_key) {
+        snprintf(title, sz, "password");
+        if (n > 1) snprintf(right, sz, "1/%d", n);
         return;
     }
-    const char *id = LAB_KEYS[at].id, *type = LAB_KEYS[at].type;
-    char pos[24] = "";
-    if (nkeys > 1) snprintf(pos, sizeof pos, "%d/%d", at + 1, nkeys);
-    snprintf(title, sz, "%s", id);
-    if ((int)(strlen(id) + strlen(type) + strlen(pos)) + 4 > cap)
+    for (int i = 0; i < nkeys; i++)
+        if (!strcmp(LAB_KEYS[i].id, f->keyid)) at = i;
+    if (at < 0) {
+        if (f->keyid[0]) snprintf(title, sz, "key %s (missing)", f->keyid);
+        else             snprintf(title, sz, "key, none stored");
+        return;
+    }
+    const char *type = LAB_KEYS[at].type;
+    char pos[24];
+    snprintf(pos, sizeof pos, "%d/%d", at + 2, n);
+    snprintf(title, sz, "key %s", LAB_KEYS[at].id);
+    if ((int)(strlen(title) + strlen(type) + strlen(pos)) + 4 > cap)
         snprintf(right, sz, "%s", pos);
-    else if (pos[0])
-        snprintf(right, sz, "%s  %s", type, pos);
     else
-        snprintf(right, sz, "%s", type);
+        snprintf(right, sz, "%s  %s", type, pos);
 }
 
 static void draw_edit(const edit_t *st)
 {
-    static const char *const AUTH[2] = { "password", "key" };
+    static const char *const VIA[2]  = { "ssh", "mosh" };
+    static const char *const ECHO[3] = { "off", "adaptive", "always" };
     const ui_slate_t pg = ui_slate_page();
     const form_t *f = &st->f;
     const ui_rect_t body = pg.body;
@@ -325,10 +333,10 @@ static void draw_edit(const edit_t *st)
 
     const ui_form_cols_t g = ui_form_cols(body, ui_caption_w("Passphrase"),
                                           ui_caption_w("User"));
-    const struct { const char *value; bool mask; const char *bad; } fld[5] = {
+    const struct { const char *value; bool mask; const char *bad; } fld[6] = {
         { f->name, false, msg_name }, { f->user, false, msg_user },
         { f->host, false, msg_host }, { f->port, false, msg_port },
-        { f->pass, !f->show, NULL },
+        { f->pass, !f->show, NULL }, { f->cmd, false, NULL },
     };
 #define FIELD(i, r) \
     ui_entry_at((r), (ui_id_t)(MO_FIELD + (i)), NULL, fld[i].value, 0, \
@@ -343,21 +351,22 @@ static void draw_edit(const edit_t *st)
     y = ui_form_row(body, &g, 1, "Host", "Port");
     FIELD(2, ui_rect(g.x1, y, g.a, 3));
     FIELD(3, ui_rect(g.x2, y, 9, 3));
-    y = ui_form_row(body, &g, 2, "Sign-in", NULL);
-    ui_chips(ui_rect(g.x1, y, g.a, 3), MO_OPT, AUTH, 2, f->by_key ? 1 : 0, 0);
-    int row = 3;
-    if (f->by_key) {
-        char text[64], right[64];
-        key_text(text, right, sizeof text, f->keyid, st->nkeys, g.a - 4);
-        y = ui_form_row(body, &g, row++, "Key", NULL);
-        ui_part(ui_rect(g.x1, y, g.a, 3), MO_OPT + 5,
-                &(ui_part_t){ .title = text, .right = right,
-                              .flags = st->nkeys ? 0 : UI_PART_OFF }, NULL);
-    }
-    y = ui_form_row(body, &g, row++, f->by_key ? "Passphrase" : "Password",
+    char text[64], right[64];
+    signin_text(text, right, sizeof text, f, st->nkeys, g.a - 4);
+    y = ui_form_row(body, &g, 2, "Sign-in", "Via");
+    ui_part(ui_rect(g.x1, y, g.a, 3), MO_OPT,
+            &(ui_part_t){ .title = text, .right = right }, NULL);
+    ui_chips(ui_rect(g.x2, y, g.b, 3), MO_OPT + 2, VIA, 2, f->mosh ? 1 : 0, 0);
+    y = ui_form_row(body, &g, 3, f->by_key ? "Passphrase" : "Password",
                     "Show");
     FIELD(4, ui_rect(g.x1, y, g.a, 3));
     ui_switch(ui_rect(g.x2, y, UI_SWITCH_W, 3), MO_OPT + 4, f->show, 0);
+    y = ui_form_row(body, &g, 4, "Command", f->mosh ? "Echo" : NULL);
+    FIELD(5, ui_rect(g.x1, y, f->mosh ? g.a : g.x2 + g.b - g.x1, 3));
+    if (f->mosh)
+        ui_part(ui_rect(g.x2, y, ui_act_w("adaptive", NULL), 3), MO_OPT + 5,
+                &(ui_part_t){ .title = ECHO[f->echo], .flags = UI_PART_ROOMY },
+                NULL);
 #undef FIELD
     y += 3;
     if (alert && y < body.y + body.h) {
@@ -427,6 +436,13 @@ static edit_t edit_state(int n)
         e.edit = 2;
         e.caret = 24;
         break;
+    case 9:                    /* mosh, key sign-in, a command, echo on    */
+        e.f = e.was = base_form();
+        e.f.by_key = e.f.mosh = true;
+        e.f.echo = 1;
+        snprintf(e.f.keyid, sizeof e.f.keyid, "%s", LAB_KEYS[1].id);
+        snprintf(e.f.cmd, sizeof e.f.cmd, "tmux new -A -s deck");
+        break;
     default: break;
     }
     return e;
@@ -447,6 +463,7 @@ static void scr_edit_nokey(void)  { draw_edit_n(5); }
 static void scr_edit_caret(void)  { draw_edit_n(6); }
 static void scr_edit_secret(void) { draw_edit_n(7); }
 static void scr_edit_worst(void)  { draw_edit_n(8); }
+static void scr_edit_mosh(void)   { draw_edit_n(9); }
 
 /* The by-hand network form. edit: 0 SSID, 1 password, -1 none. */
 typedef struct {
@@ -2456,11 +2473,13 @@ static const lab_screen_t MO_SCREENS[] = {
     { "mo-edit-typing", scr_edit_typing, .slate = true },
     { "mo-edit-bad",    scr_edit_bad,    .slate = true },
     { "mo-edit-key",    scr_edit_key,    .slate = true,
-      .focus = MO_OPT + 5 },
+      .focus = MO_OPT },
     { "mo-edit-nokey",  scr_edit_nokey,  .slate = true },
     { "mo-edit-caret",  scr_edit_caret,  .slate = true },
     { "mo-edit-secret", scr_edit_secret, .slate = true },
     { "mo-edit-worst",  scr_edit_worst,  .slate = true },
+    { "mo-edit-mosh",   scr_edit_mosh,   .slate = true,
+      .focus = MO_OPT + 5 },
     { "mo-status-busy", scr_status_busy, .slate = true },
     { "mo-status-busy-blink", scr_status_busy_blink, .slate = true },
     { "mo-status-alert", scr_status_alert, .slate = true },

@@ -95,6 +95,9 @@ uint32_t ssh_session_keys_dropped(void);
 /* True when the last session ended because the remote side closed it
  * (the remote shell exited), not on an error. */
 bool ssh_session_eof(void);
+/* The exit status of the profile's command after such an end over SSH;
+ * -1 when the session ran a login shell, ran over mosh, or got none. */
+int ssh_session_command_exit(void);
 /* Why the last try or session failed; "" when it did not. */
 const char *ssh_session_last_error(void);
 /* The host-key fingerprint the last connect saw (64 hex characters). */

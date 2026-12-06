@@ -111,8 +111,8 @@ esp_err_t storage_load_profiles(conn_profile_t *out, int *count, int max);
 
 /**
  * Save profiles to <mount_point>/profiles.ini, overwriting any prior file.
- * Keys this struct does not hold (the mosh options) stay in their
- * section, matched by profile name.
+ * Keys this struct does not hold (the command, the mosh options) stay
+ * in their section, matched by profile name.
  *
  * @param profiles  Array of profiles to write.
  * @param count     Number of profiles in the array.
@@ -127,6 +127,29 @@ esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count);
  */
 esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int count,
                                         int slot, const char *prev_name);
+
+/* The remote command of a profile (key command=): what the host runs in
+ * place of a login shell, e.g. "tmux new -A -s deck". It stays in the
+ * profile's profiles.ini section, not in conn_profile_t. So RAM holds
+ * only the copy of the profile in use. Size incl. the NUL. */
+#define STORAGE_COMMAND_MAX 128
+
+/* True if @p s fits: shorter than STORAGE_COMMAND_MAX, no control chars. */
+bool storage_command_valid(const char *s);
+
+/**
+ * The command of profile @p name into @p out; "" when it has none.
+ * ESP_ERR_NOT_FOUND (out = "") when the file or section is absent.
+ */
+esp_err_t storage_profile_command(const char *name, char *out, size_t cap);
+
+/**
+ * storage_save_profiles_renamed() that also sets row @p slot's command
+ * to @p command ("" removes it). A NULL @p command keeps the stored one.
+ */
+esp_err_t storage_save_profile_edit(const conn_profile_t *profiles, int count,
+                                    int slot, const char *prev_name,
+                                    const char *command);
 
 /**
  * Find a profile by name within an already-loaded array.

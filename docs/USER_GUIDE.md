@@ -141,12 +141,16 @@ into the same port used for flashing also delivers keystrokes.
 Three ways, pick what's convenient:
 
 - **On the device.** Tap **+ New** on HOME, or press N. The form has
-  Name, User, Host and Port. **Sign-in** is a password or a stored key.
-  The password, or a key's optional passphrase, has a **Show** switch
-  beside it. A key shows the stored key. Press the key part to step to the next
-  stored key. A host needs a name, an address and a user. The port is a
-  number from 1 to 65535. **Save**, at the top right, stays grey until
-  the form is valid.
+  Name, User, Host and Port. **Sign-in** is a password or a stored key:
+  each press steps to the next one (password, each stored key, then
+  password again), and the dim number is its place in that list.
+  **Via** is ssh or mosh. The password, or a key's optional passphrase,
+  has a **Show** switch beside it. **Command** is optional (see below);
+  on a mosh host the **Echo** control sits beside it, and each press
+  steps it off, adaptive, always. A host needs a name, an address and a
+  user. The port is a number from 1 to 65535. **Save**, at the top
+  right, stays grey until the form is valid. The form is the same five
+  rows on every font.
 - **From your phone.** **Setup → Hosts → From phone**: same
   steps-and-QR page as WiFi onboarding. Join the deck's temporary
   hotspot, enter the Wi-Fi password the page shows, open the address in a
@@ -192,8 +196,30 @@ host's section of `profiles.ini`, by hand for now:
 | `mosh_orphan_s` | `86400` | Seconds a server left alone waits for the deck; 0 = forever |
 | `mosh_truecolor` | `0` | 1 tells the host's programs that 24-bit colour works |
 
-Saving the host on the deck keeps these keys. Renaming the host drops
-them.
+Saving or renaming the host on the deck keeps these keys.
+
+**A command instead of a shell.** **Command** on the host form (and
+on the From phone / From PC page) holds a command the host runs in
+place of your login shell, as `ssh -t host COMMAND` does. Blank means
+the login shell. The best use is tmux:
+
+```
+tmux new -A -s deck
+```
+
+The standard firmware reconnects a dropped session by itself while
+the terminal is on screen. So a Wi-Fi drop costs you nothing: the deck
+signs in again, and `-A` attaches to the same tmux session, with your
+programs still running. After any other end, connect again by hand and
+you land in the same place. Detaching from tmux (or the command
+exiting) ends the session, as `exit` does. A command that fails says
+so: "NO CARRIER - command exit 127" means the host found no such
+program. The command runs under your login shell, so pipes, `;` and
+quotes work. Over mosh it runs the same way, inside the mosh session.
+The limit is 127 characters on one line. The key in `profiles.ini` is
+`command=`. On the From PC / From phone page a blank **Command**
+clears the stored one, so press **EDIT** on the host first to load what
+it holds.
 
 **Careful when deleting or re-keying a profile:** if no other profile
 still uses its private key, the key goes with it. The pinned host

@@ -648,7 +648,9 @@ device they live in a LittleFS partition (`partitions.csv`); in the sim,
 in a `sim_storage/` directory. The INI format is the same both ways:
 
 - **`profiles.ini`** — SSH profiles (host, port, user, password or key +
-  passphrase)
+  passphrase, transport, an optional remote `command`). The `command`
+  and the `mosh_*` keys stay out of `conn_profile_t`; the connect reads
+  them for the one profile in use (`storage_profile_command()`)
 - **`wifi.ini`** — WiFi networks, tried in file order
 - **`known_hosts.ini`** — pinned host-key fingerprints (see below)
 - **`keys/*.pem`** — private keys for public-key auth (encrypted ed25519

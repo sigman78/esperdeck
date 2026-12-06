@@ -60,7 +60,8 @@ PAIR_OPEN = "key:esc|wait:400|expect:home|key:b|wait:200|expect:pairing"
 EDIT_DROPS_KEY = (
     "key:esc|wait:400|expect:home|key: |wait:400|expect:host|key:right"
     "|key:enter|wait:400|expect:profile|key:tab|key:tab|key:tab|key:tab"
-    "|key:left|key:enter|wait:200|key:tab|key:tab|key:tab|key:tab|key:enter"
+    "|key:enter|wait:200|key:tab|key:tab|key:tab|key:tab|key:tab"
+    "|key:enter"
     "|wait:400|expect:ask|expect-text:Delete key id_missing?"
     "|expect-text:Keep key")
 
@@ -86,31 +87,45 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key:n|wait:400|expect:profile"
         "|type:nas|key:tab|type:me|key:tab|type:10.0.0.9|key:tab|key:tab"
         "|key:tab|key:tab|type:pw|key:tab|key:enter|wait:200|expect-text:On"
-        "|key:tab|key:enter|wait:500|expect:home|expect-text:me@10.0.0.9|quit",
+        "|key:tab|key:tab|key:enter|wait:500|expect:home|expect-text:me@10.0.0.9|quit",
     "editor-dup":
         "key:esc|wait:400|key:n|wait:400|type:example|key:tab|type:me"
-        "|key:tab|type:h|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:enter"
+        "|key:tab|type:h|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab"
+        "|key:enter"
         "|wait:300|expect:profile|expect-text:That name is in use.|quit",
     "editor-edit":
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|key:right|key:enter|wait:400|expect:profile|expect-text:Edit example"
         "|type:2|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab"
-        "|key:tab|key:enter|wait:500|expect:host|expect-text:example2|quit",
+        "|key:tab|key:tab|key:enter|wait:500|expect:host|expect-text:example2|quit",
     # The Via chips (docs/mosh.md, "Profiles") take one tab stop.
     "editor-via":
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|key:right|key:enter|wait:400|expect:profile|expect-text:Via"
         "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
-        "|key:tab|key:tab|key:tab|key:tab|key:enter|wait:500|expect:host"
+        "|key:tab|key:tab|key:tab|key:tab|key:tab|key:enter|wait:500|expect:host"
         "|expect-text:host saved|quit",
-    # A mosh host shows the Local echo chips, one tab stop after Show.
+    # A mosh host shows the Echo control right of Command, the tab stop
+    # after it. Enter steps it: off, adaptive, always.
     "editor-echo":
         "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
         "|key:right|key:enter|wait:400|expect:profile"
         "|key:tab|key:tab|key:tab|key:tab|key:tab|key:right|key:enter"
-        "|expect-text:Local echo|key:tab|key:tab|key:tab|key:right|key:right"
-        "|key:enter|key:tab|key:enter|wait:500|expect:host"
-        "|expect-text:host saved|quit",
+        "|expect-text:Echo|key:tab|key:tab|key:tab|key:tab|key:enter"
+        "|expect-text:adaptive|key:tab|key:enter|wait:500|expect:host"
+        "|expect-text:host saved|key:esc|wait:400|expect:home|key: |wait:400"
+        "|expect:host|key:right|key:enter|wait:400|expect:profile"
+        "|expect-text:adaptive|quit",
+    # Command is the tab stop after Show. A saved command is in the form
+    # on the next edit (the ini keeps it, conn_profile_t does not).
+    "editor-command":
+        "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
+        "|key:right|key:enter|wait:400|expect:profile|expect-text:Command"
+        "|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab|key:tab"
+        "|type:tmux new -A -s deck|key:tab|key:enter|wait:500|expect:host"
+        "|expect-text:host saved|key:esc|wait:400|expect:home|key: |wait:400"
+        "|expect:host|key:right|key:enter|wait:400|expect:profile"
+        "|expect-text:tmux new -A -s deck|quit",
     # Save is off. A tap there does nothing. A tap hides the focus ring,
     # so the question page needs a left key first.
     "editor-bad-port":
@@ -130,11 +145,21 @@ SCENARIOS = {
         "|expect-no-text:abcd|quit",
     "editor-key":
         "key:esc|wait:400|key:n|wait:400|type:nas|key:tab|type:me|key:tab"
-        "|type:h|key:tab|key:tab|key:right|key:enter|wait:300"
+        "|type:h|key:tab|key:tab|key:enter|wait:300"
         "|expect-text:none stored|expect-text:No stored key. Setup"
         "|expect-text:Passphrase|key:esc|wait:300|expect:ask|key:right"
         "|key:enter|wait:400|expect:home|quit",
-    # Points (100x30 grid): 200,72 Name; 300,120 Host; 230,168 key chip.
+    # Sign-in steps password -> each stored key -> password, with the
+    # place in that list. An edit opens on the host's own key.
+    "editor-signin-step":
+        "key:esc|wait:400|expect:home|key: |wait:400|expect:host"
+        "|key:right|key:enter|wait:400|expect:profile"
+        "|expect-text:key id_b|expect-text:3/3|expect-text:Passphrase"
+        "|key:tab|key:tab|key:tab|key:tab|key:enter|wait:200"
+        "|expect-text:1/3|expect-text:Password|key:enter|wait:200"
+        "|expect-text:key id_a|expect-text:2/3|key:enter|wait:200"
+        "|expect-text:key id_b|quit",
+    # Points (100x30 grid): 200,72 Name; 300,120 Host; 230,168 Sign-in.
     "editor-tap":
         "key:esc|wait:400|expect:home|key:n|wait:400|expect:profile"
         "|tap:200,72|wait:200|type:zz|expect-text:zz|tap:300,120|wait:200"
@@ -1287,6 +1312,8 @@ FIXTURE_EDITS = {
         ("#[server]\n#host=server.local\n#port=22\n#user=me\n"
          "#auth=key\n#key_id=id_deck",
          "[server]\nhost=10.0.0.5\nport=22\nuser=ops\nauth=key\nkey_id=id_deck")],
+    "editor-signin-step": [("auth=password\npassword=changeme",
+                            "auth=key\nkey_id=id_b")],
     "tap-connect": [("host=192.168.1.10", "host=127.0.0.1"),
                     ("port=22", "port=1")],
     "title-feed": [("host=192.168.1.10", "host=127.0.0.1"),
@@ -1335,6 +1362,8 @@ FIXTURE_FILES["setup-wifi-add"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-esc"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["setup-wifi-add-trailing-space"] = FIXTURE_FILES["setup-wifi-empty"]
 FIXTURE_FILES["host-delete-save-fails"] = {"keys/id_solo.pem": "not a key\n"}
+FIXTURE_FILES["editor-signin-step"] = {"keys/id_a.pem": "not a key\n",
+                                       "keys/id_b.pem": "not a key\n"}
 FIXTURE_FILES["notes-load"] = {"settings.ini": "[notify]\npopup_s=4\n"}
 FIXTURE_FILES["status-old-ini"] = {"settings.ini": "[status]\nbar=1\n"}
 FIXTURE_FILES["island-off"] = {"settings.ini": "[status]\nline=0\n"}

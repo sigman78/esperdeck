@@ -165,9 +165,14 @@ static struct {
 } s_mosh;
 
 static char s_err[128];        /* a mosh failure; "" defers to ssh_client */
-/* The start-up command: outlives launch. */
-static char s_cmd[sizeof(((mosh_opts_t *)0)->command) +
-                  sizeof(((mosh_opts_t *)0)->locale) + MOSH_START_CMD_FIXED];
+/* The profile's command and the mosh start-up line: both outlive launch.
+ * PSRAM, allocated at the first connect. */
+#define MOSH_CMD_CAP (sizeof(((mosh_opts_t *)0)->command) +                 \
+                      sizeof(((mosh_opts_t *)0)->locale) +                  \
+                      MOSH_START_CMD_FIXED +                                \
+                      MOSH_START_RUN_BYTES(STORAGE_COMMAND_MAX - 1))
+static char *s_run;            /* STORAGE_COMMAND_MAX */
+static char *s_cmd;            /* MOSH_CMD_CAP        */
 
 static bool is_mosh(void)
 {
@@ -360,9 +365,10 @@ static bool mosh_prepare(const conn_profile_t *p)
     const mosh_start_opts_t so = {
         .command = o.command, .locale = o.locale,
         .port_lo = o.port_lo, .port_hi = o.port_hi,
-        .orphan_s = o.orphan_s, .truecolor = o.truecolor,
+        .orphan_s = o.orphan_s, .truecolor = o.truecolor, .run = s_run,
     };
-    if (!mosh_start_cmd(s_cmd, sizeof(s_cmd), &so)) return false;
+    if (!s_cmd) s_cmd = heap_caps_malloc(MOSH_CMD_CAP, MALLOC_CAP_SPIRAM);
+    if (!s_cmd || !mosh_start_cmd(s_cmd, MOSH_CMD_CAP, &so)) return false;
     if (!s_mosh.scan)
         s_mosh.scan = heap_caps_calloc(1, sizeof(*s_mosh.scan),
                                        MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -435,6 +441,15 @@ static void launch(uint64_t now)
      * host's scrollback, title and notifications. That takes a full
      * reset, not an ED clear — ED fills with the CURRENT colors. */
     s_err[0] = '\0';
+    /* Read on every try: a reconnect re-runs it (tmux new -A). */
+    if (!s_run) s_run = heap_caps_malloc(STORAGE_COMMAND_MAX, MALLOC_CAP_SPIRAM);
+    if (!s_run) {
+        wipe_key_pem();
+        s_ss.state = SSH_SESSION_IDLE;
+        set_pending(SSH_SESSION_EV_BUSY);
+        return;
+    }
+    storage_profile_command(p->name, s_run, STORAGE_COMMAND_MAX);
     s_mosh.last = is_mosh();
     s_mosh.exec_done = false;
     s_mosh.ended_clean = false;
@@ -448,6 +463,8 @@ static void launch(uint64_t now)
         }
         cfg.exec_cmd  = s_cmd;
         cfg.exec_line = scan_line;
+    } else {
+        cfg.command = s_run;
     }
 
     vterm_session_begin();
@@ -724,6 +741,12 @@ uint32_t ssh_session_keys_dropped(void)
 bool ssh_session_eof(void)
 {
     return s_mosh.last ? s_mosh.ended_clean : ssh_client_session_eof();
+}
+
+int ssh_session_command_exit(void)
+{
+    if (s_mosh.last || !s_run || !s_run[0] || !ssh_client_session_eof()) return -1;
+    return ssh_client_exit_status();
 }
 
 const char *ssh_session_last_error(void)
