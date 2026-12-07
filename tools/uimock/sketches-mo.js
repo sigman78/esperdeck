@@ -604,7 +604,7 @@ function moHost(ui, app) {
 function moConfirm(ui, app) {
   const st = app.state, pg = moPage(ui), p = moHostOf(st);
   const ask = st.ask || { title: `Delete ${p.name}?`, verb: 'Delete',
-    lines: ['The entry and its stored password go.', 'The pinned host key stays.'] };
+    lines: ['The entry and its stored password go.', 'Its pinned host key goes too.'] };
   const accent = ask.accent || C.RED, yes = ask.yes || (() => app.home());
   const area = rect(pg.body.x, pg.header.y, pg.body.w, pg.header.h + pg.body.h);
   const box = center(area, Math.min(area.w, 46), 9), card = cutTop(box, 6);

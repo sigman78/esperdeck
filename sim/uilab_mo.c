@@ -825,7 +825,7 @@ static void scr_confirm(void)
     snprintf(title, sizeof title, "Delete %s?", PROFILES[0].name);
     draw_confirm(&(ask_t){ title, "Delete",
                            { "The entry and its stored password go.",
-                             "The pinned host key stays." },
+                             "Its pinned host key goes too." },
                            OVERLAY_COL_RED });
 }
 

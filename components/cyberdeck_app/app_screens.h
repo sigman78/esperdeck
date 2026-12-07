@@ -100,10 +100,10 @@ void status_open(uint64_t now);
 extern const nav_screen_t host_screen;
 /** Open the page of profile @p idx (stored or the built-in fallback). */
 void enter_host(uint64_t now, int idx);
-/** Delete stored profile @p idx with its key files; the host pin goes
- *  too unless @p keep_pin. Reloads the profile list. A failed save
- *  deletes nothing and returns the error. */
-esp_err_t profile_delete_at(int idx, bool keep_pin);
+/** Delete stored profile @p idx with its key files and host pin, each
+ *  unless another profile still uses it. Reloads the profile list. A
+ *  failed save deletes nothing and returns the error. */
+esp_err_t profile_delete_at(int idx);
 /** True when stored profile @p idx signs in with a key that no other
  *  stored profile uses. Deleting the profile deletes that key's files. */
 bool profile_key_unshared(int idx);
@@ -205,8 +205,9 @@ void conn_tick(uint64_t now);
 void start_connect(int idx, uint64_t not_before, uint64_t now);
 /** Re-arm a connect to the ACTIVE snapshot (unlock-screen resume). */
 void connect_resume_active(uint64_t now);
-/** Re-arm a connect to the active snapshot, pinning @p fp (hostkey trust). */
-void connect_arm_pinned(const char *fp, uint64_t now);
+/** Re-arm a connect to the active snapshot, pinning @p fp of key @p type
+ *  (hostkey trust). */
+void connect_arm_pinned(const char *fp, const char *type, uint64_t now);
 /** Session died and we are NOT auto-reconnecting: NO CARRIER + collapse. */
 void session_dropped(uint64_t now);
 /** Note scrollback activity: raises the right-edge indicator and restarts

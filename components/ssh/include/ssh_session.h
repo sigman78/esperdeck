@@ -57,8 +57,9 @@ void ssh_session_begin(const conn_profile_t *profile,
 /* Re-arm the existing snapshot (unlock-screen resume). */
 void ssh_session_rearm(uint64_t now);
 
-/* Re-arm with @p fp pre-pinned — the hostkey prompt's trust path. */
-void ssh_session_rearm_pinned(const char *fp, uint64_t now);
+/* Re-arm with @p fp (key @p type) pre-pinned — the hostkey prompt's
+ * trust path. */
+void ssh_session_rearm_pinned(const char *fp, const char *type, uint64_t now);
 
 /* Abort. An armed attempt cancels at once. An in-flight worker gets a
  * best-effort unblock and reports through EV_CANCELLED. */
@@ -102,6 +103,8 @@ int ssh_session_command_exit(void);
 const char *ssh_session_last_error(void);
 /* The host-key fingerprint the last connect saw (64 hex characters). */
 const char *ssh_session_fingerprint(void);
+/* Its key type ("ssh-ed25519"); "" when unknown. */
+const char *ssh_session_hostkey_type(void);
 
 ssh_session_state_t   ssh_session_state(void);
 const conn_profile_t *ssh_session_profile(void);   /* the snapshot     */
