@@ -15,16 +15,22 @@ typedef struct {
     uint16_t    port_hi;      /* 0: port_lo alone                      */
     uint32_t    orphan_s;     /* MOSH_SERVER_NETWORK_TMOUT, 0 = never  */
     bool        truecolor;    /* COLORTERM=truecolor for the shell     */
+    /* The profile's command, run by "$SHELL" -c; NULL or "": a shell. */
+    const char *run;
 } mosh_start_opts_t;
 
 /* Write the start-up command into @p out. Returns its length, or 0 when
- * it does not fit or an option holds a quote or a control character. */
+ * it does not fit, the command or locale holds a quote, or any option
+ * holds a control character. */
 size_t mosh_start_cmd(char *out, size_t cap, const mosh_start_opts_t *o);
 
 /* Bytes the command adds around the command and locale strings at most
  * (orphan timeout, truecolor, a port range). A buffer of
- * strlen(command) + strlen(locale) + MOSH_START_CMD_FIXED + 1 fits. */
+ * strlen(command) + strlen(locale) + MOSH_START_CMD_FIXED +
+ * MOSH_START_RUN_BYTES(strlen(run)) + 1 fits. */
 #define MOSH_START_CMD_FIXED 96
+/* -- "$SHELL" -c '...', each quote in @p n bytes of run taking four. */
+#define MOSH_START_RUN_BYTES(n) ((n) ? 18 + 4 * (size_t)(n) : 0)
 
 #define MOSH_START_TAIL   3      /* lines kept for the error page */
 #define MOSH_START_LINE  96

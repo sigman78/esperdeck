@@ -6,18 +6,24 @@
 #include <stdio.h>
 #include <string.h>
 
-static bool unsafe(const char *s)
+static bool control(const char *s)
 {
     for (; s && *s; s++)
-        if (*s == '\'' || (unsigned char)*s < 0x20 || *s == 0x7f) return true;
+        if ((unsigned char)*s < 0x20 || *s == 0x7f) return true;
     return false;
+}
+
+static bool unsafe(const char *s)
+{
+    return control(s) || (s && strchr(s, '\''));
 }
 
 size_t mosh_start_cmd(char *out, size_t cap, const mosh_start_opts_t *o)
 {
     const char *cmd = o->command && o->command[0] ? o->command : "mosh-server";
     const char *loc = o->locale && o->locale[0] ? o->locale : "LANG=en_US.UTF-8";
-    if (!cap || unsafe(cmd) || unsafe(loc)) return 0;
+    const char *run = o->run && o->run[0] ? o->run : NULL;
+    if (!cap || unsafe(cmd) || unsafe(loc) || control(run)) return 0;
     size_t n = 0;
     int r;
 #define PUT(...) do { r = snprintf(out + n, cap - n, __VA_ARGS__); \
@@ -33,6 +39,14 @@ size_t mosh_start_cmd(char *out, size_t cap, const mosh_start_opts_t *o)
     if (o->port_lo) {
         if (o->port_hi > o->port_lo) PUT(" -p %u:%u", o->port_lo, o->port_hi);
         else                         PUT(" -p %u", o->port_lo);
+    }
+    if (run) {                  /* mosh-server execs it: a shell parses it */
+        PUT(" -- \"$SHELL\" -c '");
+        for (const char *s = run; *s; s++) {
+            if (*s == '\'') PUT("'\\''");
+            else            PUT("%c", *s);
+        }
+        PUT("'");
     }
 #undef PUT
     return n;

@@ -621,21 +621,32 @@ function moConfirm(ui, app) {
 
 const MO_FIELDS = [
   { key: 'name' }, { key: 'user' }, { key: 'host' }, { key: 'port' },
-  { key: 'pass', mask: true },
+  { key: 'pass', mask: true }, { key: 'cmd' },
 ];
 
 // Keys stored on the deck, as the host form lists them.
 const MO_KEYS = [{ id: 'deck-ed25519', type: 'ssh-ed25519' }, { id: 'work-rsa', type: 'ssh-rsa' }];
 
-// Title and dim right text of the Key part, `cap` cells inside. The right
-// text is the place in the list, after the type where it fits.
-// pf_key_text in app_profile.c.
-function moKeyText(key, keys, cap) {
-  const at = keys.findIndex((k) => k.id === key);
-  if (at < 0) return { title: key ? `${key} (missing)` : 'none stored', right: '' };
-  const { id, type } = keys[at], pos = keys.length > 1 ? `${at + 1}/${keys.length}` : '';
-  const both = type && moLen(id) + moLen(type) + moLen(pos) + 4 <= cap;
-  return { title: id, right: both ? `${type}  ${pos}`.trim() : pos };
+// Title and dim right text of the Sign-in part, `cap` cells inside. The
+// list is password, then the stored keys; the right text is the place in
+// it, after the key type where that fits. pf_signin_text in app_profile.c.
+function moSigninText(f, keys, cap) {
+  const n = 1 + keys.length;
+  if (f.auth !== 1) return { title: 'password', right: n > 1 ? `1/${n}` : '' };
+  const at = keys.findIndex((k) => k.id === f.key);
+  if (at < 0) return { title: f.key ? `key ${f.key} (missing)` : 'key, none stored', right: '' };
+  const title = `key ${keys[at].id}`, type = keys[at].type, pos = `${at + 2}/${n}`;
+  const both = type && moLen(title) + moLen(type) + moLen(pos) + 4 <= cap;
+  return { title, right: both ? `${type}  ${pos}` : pos };
+}
+
+// Sign-in steps password -> each stored key -> password. pf_signin_step.
+function moSigninStep(f, keys) {
+  const at = keys.findIndex((k) => k.id === f.key);
+  if (f.auth !== 1) { f.auth = 1; f.key = keys.length ? keys[0].id : f.key; }
+  else if (keys.length && at >= 0 && at + 1 < keys.length) f.key = keys[at + 1].id;
+  else if (keys.length && at < 0) f.key = keys[0].id;
+  else f.auth = 0;
 }
 
 // The host form. Save sits in the header. The header bar is Cancel.
@@ -644,9 +655,11 @@ function moEdit(ui, app) {
   const st = app.state, pg = moPage(ui), isNew = st.host === -1;
   if (!st.form || st.formFor !== st.host) {
     const p = moHostOf(st), w = moParse(p.where);
-    st.form = isNew ? { name: '', user: '', host: '', port: '22', pass: '', auth: 0, key: '', show: false }
+    st.form = isNew ? { name: '', user: '', host: '', port: '22', pass: '', auth: 0, key: '',
+      show: false, via: 0, echo: 0, cmd: '' }
       : { name: p.name, user: w.user, host: w.host, port: w.port, pass: 'hunter22',
-          auth: w.key ? 1 : 0, key: w.key ? MO_KEYS[0].id : '', show: false };
+          auth: w.key ? 1 : 0, key: w.key ? MO_KEYS[0].id : '', show: false, via: 0, echo: 0,
+          cmd: '' };
     st.formFor = st.host;
     st.formWas = JSON.stringify(st.form);
     st.orig = isNew ? '' : p.name;
@@ -694,26 +707,24 @@ function moEdit(ui, app) {
   y = moFormRow(ui, body, g, 1, 'Host', 'Port');
   field(2, rect(g.x1, y, g.a, 3));
   field(3, rect(g.x2, y, 9, 3));
-  y = moFormRow(ui, body, g, 2, 'Sign-in');
-  moChips(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, ['password', 'key'], f.auth,
-    (i) => {
-      f.auth = i;
-      if (i && !f.key && keys.length) f.key = keys[0].id;
-      st.edit = -1;
-    });
-  let n = 3;
-  if (key) {
-    y = moFormRow(ui, body, g, n++, 'Key');
-    moPart(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT + 5,
-      { ...moKeyText(f.key, keys, g.a - 4), off: !keys.length }, { tap: () => {
-        const at = keys.findIndex((k) => k.id === f.key);
-        f.key = keys[(at + 1) % keys.length].id;
-      } });
-  }
-  y = moFormRow(ui, body, g, n++, key ? 'Passphrase' : 'Password', 'Show');
+  // Five rows on every font: the 66x20 grid holds five.
+  y = moFormRow(ui, body, g, 2, 'Sign-in', 'Via');
+  moPart(ui, rect(g.x1, y, g.a, 3), MO_ID.OPT, moSigninText(f, keys, g.a - 4),
+    { tap: () => { moSigninStep(f, keys); st.edit = -1; } });
+  moChips(ui, rect(g.x2, y, g.b, 3), MO_ID.OPT + 2, ['ssh', 'mosh'], f.via,
+    (i) => { f.via = i; st.edit = -1; });
+  y = moFormRow(ui, body, g, 3, key ? 'Passphrase' : 'Password', 'Show');
   field(4, rect(g.x1, y, g.a, 3));
   moToggle(ui, rect(g.x2, y, MO_SWITCH_W, 3), MO_ID.OPT + 4, f.show, {},
     { tap: () => { f.show = !f.show; } });
+  // Command takes the whole row unless the Echo control sits beside it.
+  const mosh = f.via === 1, ECHO = ['off', 'adaptive', 'always'];
+  y = moFormRow(ui, body, g, 4, 'Command', mosh ? 'Echo' : undefined);
+  field(5, rect(g.x1, y, mosh ? g.a : g.x2 + g.b - g.x1, 3));
+  if (mosh) {
+    moPart(ui, rect(g.x2, y, moActW('adaptive'), 3), MO_ID.OPT + 5,
+      { title: ECHO[f.echo], pad: 3 }, { tap: () => { f.echo = (f.echo + 1) % 3; st.edit = -1; } });
+  }
   y += 3;
   if (alert && y < body.y + body.h) {
     ui.pen(C.RED);
@@ -2140,7 +2151,7 @@ function moGlyphs(ui) {
 // caret, or the stored keys.
 const moFormState = (over, edit = -1, more = {}) => () => {
   const base = { name: 'homelab', user: 'root', host: '192.168.1.10', port: '22',
-                 pass: 'hunter22', auth: 0, key: '', show: false };
+                 pass: 'hunter22', auth: 0, key: '', show: false, via: 0, echo: 0, cmd: '' };
   return { host: 0, formFor: 0, form: { ...base, ...over }, formWas: JSON.stringify(base),
            orig: 'homelab', edit, ...more };
 };
@@ -2175,12 +2186,14 @@ export const MO_GATE = [
   { name: 'mo-edit-typing', sketch: 'mo-edit', state: moFormState({ host: '192.168.1.1', show: true }, 2) },
   { name: 'mo-edit-bad', sketch: 'mo-edit', state: moFormState({ name: '', port: '70000' }) },
   { name: 'mo-edit-key', sketch: 'mo-edit', state: moFormState({ auth: 1, key: MO_KEYS[0].id }),
-    pose: { focus: MO_ID.OPT + 5 } },
+    pose: { focus: MO_ID.OPT } },
   { name: 'mo-edit-nokey', sketch: 'mo-edit', state: moFormState({ auth: 1 }, -1, { keys: [] }) },
   { name: 'mo-edit-caret', sketch: 'mo-edit', state: moFormState({ host: MO_LONG_HOST }, 2, { caret: 24 }) },
   { name: 'mo-edit-secret', sketch: 'mo-edit', state: moFormState({}, 4, { caret: 3 }) },
   { name: 'mo-edit-worst', sketch: 'mo-edit',
     state: moFormState({ name: '', host: MO_LONG_HOST, auth: 1, key: MO_KEYS[0].id }, 2, { caret: 24 }) },
+  { name: 'mo-edit-mosh', sketch: 'mo-edit', pose: { focus: MO_ID.OPT + 5 },
+    state: moFormState({ auth: 1, key: MO_KEYS[1].id, via: 1, echo: 1, cmd: 'tmux new -A -s deck' }) },
   { name: 'mo-status-busy', sketch: 'mo-home', state: () => ({ bar: 'busy' }) },
   { name: 'mo-status-busy-blink', sketch: 'mo-home', state: () => ({ bar: 'busy-blink' }) },
   { name: 'mo-status-alert', sketch: 'mo-home', state: () => ({ bar: 'alert' }) },

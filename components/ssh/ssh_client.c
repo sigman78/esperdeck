@@ -98,6 +98,7 @@ static TaskHandle_t      s_read_task  = NULL;
 static volatile bool     s_connected  = false;
 static uint16_t          s_term_cols, s_term_rows;   /* pty size connect() sent */
 static volatile bool     s_clean_eof  = false;      /* remote closed channel (exit) */
+static int               s_exit       = -1;         /* its exit status, -1 = none */
 static TickType_t        s_last_rx_tick;            /* last inbound activity (read task) */
 static volatile bool     s_read_task_done = true;   /* read task has exited */
 static bool              s_libssh2_initialized = false;
@@ -201,6 +202,7 @@ static void ssh_cleanup(void)
     }
     if (s_channel) {
         if (libssh2_channel_close(s_channel) != 0) kill_link(&shut);
+        else if (s_clean_eof) s_exit = libssh2_channel_get_exit_status(s_channel);
         if (libssh2_channel_free(s_channel) != 0) {
             kill_link(&shut);
             if (libssh2_channel_free(s_channel) != 0)
@@ -691,6 +693,7 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
      * allocates new libssh2 objects, or session_init() fails with OOM. */
     ssh_client_disconnect();
     s_clean_eof = false;
+    s_exit = -1;
 
     char port_str[6];
     snprintf(port_str, sizeof(port_str), "%d", (int)config->port);
@@ -926,13 +929,16 @@ auth_done:
     rc = libssh2_channel_setenv(s_channel, "COLORTERM", "truecolor");
     if (rc != 0) ESP_LOGI(TAG, "COLORTERM not accepted by the server: %d", rc);
 
-    rc = libssh2_channel_shell(s_channel);
+    const bool run = config->command && config->command[0];
+    rc = run ? libssh2_channel_exec(s_channel, config->command)
+             : libssh2_channel_shell(s_channel);
     if (rc != 0) {
-        ESP_LOGE(TAG, "Shell request failed: %d", rc);
+        ESP_LOGE(TAG, "%s request failed: %d", run ? "Command" : "Shell", rc);
+        if (run) set_last_error("The server refused the host's command");
         ssh_cleanup();
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "Shell opened");
+    ESP_LOGI(TAG, "%s", run ? "Command started" : "Shell opened");
 
     /* ── 10. Switch to non-blocking for the read loop ───────────────── */
     libssh2_session_set_blocking(s_session, 0);
@@ -1121,6 +1127,11 @@ size_t ssh_client_debug_sent(char *out, size_t cap)
 bool ssh_client_session_eof(void)
 {
     return s_clean_eof;
+}
+
+int ssh_client_exit_status(void)
+{
+    return s_exit;
 }
 
 const char *ssh_client_get_fingerprint(void)

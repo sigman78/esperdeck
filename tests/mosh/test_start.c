@@ -68,6 +68,38 @@ static void test_cmd_longest_fits(void)
     TEST_ASSERT_EQUAL_UINT(0, mosh_start_cmd(out, sizeof(out) - 1, &o));
 }
 
+/* The host's command runs under the login shell, quoted once. */
+static void test_cmd_run(void)
+{
+    char out[512];
+    const mosh_start_opts_t o = { .run = "tmux new -A -s deck" };
+    TEST_ASSERT_TRUE(mosh_start_cmd(out, sizeof(out), &o) > 0);
+    TEST_ASSERT_EQUAL_STRING("mosh-server new -c 256 -s -l 'LANG=en_US.UTF-8' "
+                             "-- \"$SHELL\" -c 'tmux new -A -s deck'", out);
+    const mosh_start_opts_t q = { .run = "echo 'a b'; exec tmux", .port_lo = 60001 };
+    TEST_ASSERT_TRUE(mosh_start_cmd(out, sizeof(out), &q) > 0);
+    TEST_ASSERT_EQUAL_STRING("mosh-server new -c 256 -s -l 'LANG=en_US.UTF-8' -p 60001 "
+                             "-- \"$SHELL\" -c 'echo '\\''a b'\\''; exec tmux'", out);
+    const mosh_start_opts_t e = { .run = "" };
+    TEST_ASSERT_TRUE(mosh_start_cmd(out, sizeof(out), &e) > 0);
+    TEST_ASSERT_EQUAL_STRING("mosh-server new -c 256 -s -l 'LANG=en_US.UTF-8'", out);
+    const mosh_start_opts_t c = { .run = "tmux\nreboot" };
+    TEST_ASSERT_EQUAL_UINT(0, mosh_start_cmd(out, sizeof(out), &c));
+}
+
+/* A command of quotes alone at its longest fits in the documented size. */
+static void test_cmd_run_longest_fits(void)
+{
+    char run[127];
+    memset(run, 0x27, sizeof(run) - 1);
+    run[sizeof(run) - 1] = 0;
+    char out[sizeof("mosh-server new -c 256 -s -l 'LANG=en_US.UTF-8'") - 1 +
+             MOSH_START_RUN_BYTES(sizeof(run) - 1) + 1];
+    const mosh_start_opts_t o = { .run = run };
+    TEST_ASSERT_EQUAL_UINT(sizeof(out) - 1, mosh_start_cmd(out, sizeof(out), &o));
+    TEST_ASSERT_EQUAL_UINT(0, mosh_start_cmd(out, sizeof(out) - 1, &o));
+}
+
 static void test_scan_real_output(void)
 {
     mosh_start_t s;
@@ -149,6 +181,8 @@ int main(void)
     RUN_TEST(test_cmd_all_options);
     RUN_TEST(test_cmd_refuses_quotes_and_overflow);
     RUN_TEST(test_cmd_longest_fits);
+    RUN_TEST(test_cmd_run);
+    RUN_TEST(test_cmd_run_longest_fits);
     RUN_TEST(test_scan_real_output);
     RUN_TEST(test_scan_noisy_shell);
     RUN_TEST(test_scan_malformed);

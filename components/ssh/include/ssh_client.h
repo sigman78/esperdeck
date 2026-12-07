@@ -62,6 +62,10 @@ typedef struct {
     const ssh_sink_t *sink;
     /* PTY geometry for the remote; 0,0 falls back to 80x24. */
     uint16_t term_cols, term_rows;
+    /* NULL or "": a login shell. Else the host runs this on the PTY in
+     * its place, as `ssh -t host COMMAND` does; its exit ends the
+     * session. Must outlive the connect. */
+    const char *command;
     /* Exec mode: run this command instead of a shell. Each output line,
      * without its line end, goes to exec_line on the worker. A true
      * return marks success. The connect returns when the command closes
@@ -173,6 +177,10 @@ size_t ssh_client_debug_sent(char *out, size_t cap);
  * reset on the next connect attempt.
  */
 bool ssh_client_session_eof(void);
+
+/* The exit status the remote sent before that clean end, read when the
+ * link is torn down; -1 when it sent none or the end was not clean. */
+int ssh_client_exit_status(void);
 
 /**
  * SHA256 host-key fingerprint (64 hex chars) observed during the most

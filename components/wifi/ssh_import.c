@@ -158,6 +158,9 @@ static const char FORM_TAIL[] =
     "<label><input type=radio name=echo value=adaptive><span>adaptive</span></label>"
     "<label><input type=radio name=echo value=always><span>always</span></label>"
     "</div></div>"
+    "<label>Command <span class=hint>(runs in place of the login shell, "
+    "e.g. tmux new -A -s deck)</span></label>"
+    "<input name=command maxlength=127 placeholder=\"blank: login shell\">"
     "<label>Authentication</label>"
     "<div class=seg>"
     "<label><input type=radio name=auth value=password checked onclick=am()><span>Password</span></label>"
@@ -210,7 +213,8 @@ static const char FORM_TAIL[] =
     "d.profiles.forEach(function(p){"
     "var r=document.createElement('div');r.className='pr';"
     "var t=document.createElement('span');"
-    "t.textContent=p.name+' \\u2014 '+p.user+'@'+p.host+':'+p.port+' ['+p.auth+']';"
+    "t.textContent=p.name+' \\u2014 '+p.user+'@'+p.host+':'+p.port+' ['+p.auth+']'"
+    "+(p.command?' $ '+p.command:'');"
     "var be=document.createElement('button');be.type='button';be.className='sm';"
     "be.textContent='EDIT';be.onclick=function(){fill(p)};"
     "var bd=document.createElement('button');bd.type='button';bd.className='sm rd';"
@@ -220,6 +224,7 @@ static const char FORM_TAIL[] =
     "function fill(p){var f=document.forms[0];"
     "f.name.value=p.name;f.host.value=p.host;f.port.value=p.port;f.user.value=p.user;"
     "f.auth.value=p.auth;am();f.via.value=p.via||'ssh';f.echo.value=p.echo||'off';vm();"
+    "f.command.value=p.command||'';"
     "if(p.auth=='key'){document.getElementById('ks').value=p.key_id||'';ku()}"
     "f.password.value='';f.passphrase.value='';window.scrollTo(0,0)}"
     "function del(n){if(!confirm('Delete profile \"'+n+'\" from the deck?'))return;"
@@ -445,6 +450,7 @@ typedef struct {
     char           pop[24];
     char           password[128];
     char           passphrase[128];
+    char           command[STORAGE_COMMAND_MAX];
     conn_profile_t old;          /* hydrated: carries the stored plaintext */
     conn_profile_t pf;           /* the new profile to save                */
 } save_scratch_t;
@@ -529,6 +535,8 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
     form_field(body, "keyid",      keyid,             sizeof(keyid));
     form_field(body, "via",        via,               sizeof(via));
     form_field(body, "echo",       echo,              sizeof(echo));
+    /* Absent (a scripted post): the stored command stays. */
+    const int has_cmd = form_field(body, "command", sc->command, sizeof(sc->command));
 
     if (!name[0] || !host[0] || !user[0]) {
         set_err("name, host and user are required");
@@ -546,6 +554,13 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
         httpd_resp_set_status(req, "400 Bad Request");
         return ok_page(req, "&#10007; Bad input",
                        "Fields cannot contain control characters.");
+    }
+    _Static_assert(STORAGE_COMMAND_MAX == 128, "the message below names the cap");
+    if (has_cmd < 0 || !storage_command_valid(sc->command)) {
+        set_err("command too long or not one line");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return ok_page(req, "&#10007; Bad command",
+                       "Command: one line, at most 127 characters.");
     }
     if (strpbrk(name, "[]")) {
         set_err("name cannot contain [ or ]");
@@ -702,7 +717,8 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
 
     if (slot < 0) slot = n++;
     list[slot] = *pf;
-    esp_err_t ae = storage_save_profiles(list, n);
+    esp_err_t ae = storage_save_profile_edit(list, n, slot, NULL,
+                                             has_cmd ? sc->command : NULL);
     if (ae != ESP_OK) {
         free_profile_set(list);
         set_err("failed to save profile");
@@ -750,19 +766,22 @@ static esp_err_t post_list(httpd_req_t *req)
     if (!authed)
         return json_reply(req, "403 Forbidden", "{\"ok\":false}");
 
-    /* Worst case, every field escapes to fill its buffer. That is ~560 B a
-     * profile and ~360 B a key: 20 profiles + 32 keys need ~23 KB (PSRAM). */
-    enum { OUT_CAP = 24576 };
+    /* Worst case, every field escapes to fill its buffer. That is ~830 B a
+     * profile and ~360 B a key: 20 profiles + 32 keys need ~29 KB (PSRAM). */
+    enum { OUT_CAP = 32768, CMD_ESC = 2 * STORAGE_COMMAND_MAX + 8 };
     int n = 0;
     conn_profile_t *list = load_profile_set(&n);
     char *out = heap_caps_malloc(OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    char *cmd = heap_caps_malloc(STORAGE_COMMAND_MAX + CMD_ESC,
+                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     char (*ids)[STORAGE_KEY_ID_LEN] =
         heap_caps_malloc(IMPORT_KEY_LIST_MAX * STORAGE_KEY_ID_LEN,
                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!list || !out || !ids) {
-        free_profile_set(list); free(out); free(ids);
+    if (!list || !out || !cmd || !ids) {
+        free_profile_set(list); free(out); free(cmd); free(ids);
         return json_reply(req, "500 Internal Server Error", "{\"ok\":false}");
     }
+    char *cmd_esc = cmd + STORAGE_COMMAND_MAX;
 
     int o = 0;
     o = json_append(out, OUT_CAP, o, "{\"max\":%d,\"profiles\":[",
@@ -778,13 +797,17 @@ static esp_err_t post_list(httpd_req_t *req)
         json_escape(list[i].key_id, e2, sizeof(e2));
         o = json_append(out, OUT_CAP, o,
                         ",\"user\":\"%s\",\"auth\":\"%s\",\"key_id\":\"%s\""
-                        ",\"via\":\"%s\",\"echo\":\"%s\"}",
+                        ",\"via\":\"%s\",\"echo\":\"%s\"",
                         e1, list[i].auth == STORAGE_AUTH_KEY ? "key" : "password",
                         list[i].auth == STORAGE_AUTH_KEY ? e2 : "",
                         list[i].transport == STORAGE_TRANSPORT_MOSH ? "mosh" : "ssh",
                         storage_echo_name(list[i].mosh_echo));
+        storage_profile_command(list[i].name, cmd, STORAGE_COMMAND_MAX);
+        json_escape(cmd, cmd_esc, CMD_ESC);
+        o = json_append(out, OUT_CAP, o, ",\"command\":\"%s\"}", cmd_esc);
     }
     free_profile_set(list);
+    free(cmd);
 
     o = json_append(out, OUT_CAP, o, "],\"keys\":[");
     int nk = 0;

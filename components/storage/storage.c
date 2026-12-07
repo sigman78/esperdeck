@@ -257,9 +257,48 @@ static const char *const OWNED_KEYS[] = {
     "mosh_predict",
 };
 
+#define COMMAND_KEY "command"
+
+bool storage_command_valid(const char *s)
+{
+    if (!s) return false;
+    size_t n = 0;
+    for (; s[n]; n++)
+        if ((unsigned char)s[n] < 0x20 || s[n] == 0x7f) return false;
+    return n < STORAGE_COMMAND_MAX;
+}
+
+esp_err_t storage_profile_command(const char *name, char *out, size_t cap)
+{
+    if (!name || !out || !cap) return ESP_ERR_INVALID_ARG;
+    out[0] = '\0';
+    char path[STORAGE_PATH_CAPACITY(128)];
+    profiles_path(path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f) return ESP_ERR_NOT_FOUND;
+
+    char line[256], section[32], key[32], val[224];
+    bool in = false, seen = false;
+    while (fgets(line, sizeof(line), f)) {
+        rtrim(line);
+        if (line[0] == '#' || line[0] == ';') continue;
+        if (parse_section(line, section, sizeof(section))) {
+            in = strcmp(section, name) == 0;
+            seen |= in;
+        } else if (in && parse_kv(line, key, sizeof(key), val, sizeof(val)) &&
+                   strcmp(key, COMMAND_KEY) == 0 && storage_command_valid(val)) {
+            copy_str(out, cap, val);
+        }
+    }
+    fclose(f);
+    return seen ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
 /* Copy the keys of section @p name in @p old that the struct does not
- * hold. A renamed profile passes its old name. */
-static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
+ * hold, except @p skip (NULL = none). A renamed profile passes its old
+ * name. */
+static void copy_foreign_keys(FILE *old, const char *name, const char *skip,
+                              FILE *out)
 {
     if (!old) return;
     rewind(old);
@@ -277,6 +316,7 @@ static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
             bool owned = false;
             for (size_t k = 0; k < sizeof(OWNED_KEYS) / sizeof(OWNED_KEYS[0]); k++)
                 if (strcmp(key, OWNED_KEYS[k]) == 0) owned = true;
+            if (skip && strcmp(key, skip) == 0) owned = true;
             if (!owned) fprintf(out, "%s=%s\n", key, val);
         }
         if (!whole) {                   /* drop the rest of an overlong line */
@@ -290,11 +330,11 @@ static void copy_foreign_keys(FILE *old, const char *name, FILE *out)
 
 /* A row with its bit in @p bundled gets the @bundle marker instead of its
  * password. The diverting save writes straight from the caller's array,
- * with no staging copy. Row @p renamed takes its other keys from section
- * @p prev_name. */
+ * with no staging copy. Row @p slot takes its other keys from section
+ * @p prev_name, and its command from @p command; NULL skips each. */
 static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
-                                uint32_t bundled, int renamed,
-                                const char *prev_name)
+                                uint32_t bundled, int slot,
+                                const char *prev_name, const char *command)
 {
     if (!profiles && count > 0) return ESP_ERR_INVALID_ARG;
 
@@ -329,7 +369,11 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
             fprintf(f, "transport=mosh\n");
         if (p->mosh_echo != STORAGE_ECHO_OFF)
             fprintf(f, "mosh_predict=%s\n", storage_echo_name(p->mosh_echo));
-        copy_foreign_keys(old, i == renamed && prev_name ? prev_name : p->name, f);
+        const bool edit = i == slot;
+        if (edit && command && command[0])
+            fprintf(f, COMMAND_KEY "=%s\n", command);
+        copy_foreign_keys(old, edit && prev_name ? prev_name : p->name,
+                          edit && command ? COMMAND_KEY : NULL, f);
         fprintf(f, "\n");
     }
     if (old) fclose(old);
@@ -341,7 +385,7 @@ static esp_err_t profiles_write(const conn_profile_t *profiles, int count,
 
 esp_err_t storage_profiles_write_raw(const conn_profile_t *profiles, int count)
 {
-    return profiles_write(profiles, count, 0, -1, NULL);
+    return profiles_write(profiles, count, 0, -1, NULL, NULL);
 }
 
 storage_cred_scratch_t *storage_cred_scratch(void)
@@ -374,13 +418,21 @@ esp_err_t storage_save_profiles(const conn_profile_t *profiles, int count)
 esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int count,
                                         int slot, const char *prev_name)
 {
+    return storage_save_profile_edit(profiles, count, slot, prev_name, NULL);
+}
+
+esp_err_t storage_save_profile_edit(const conn_profile_t *profiles, int count,
+                                    int slot, const char *prev_name,
+                                    const char *command)
+{
+    if (command && !storage_command_valid(command)) return ESP_ERR_INVALID_ARG;
     /* Secrets-under-MK: with an UNLOCKED store, passwords divert into the
      * wrapped bundle, and the ini keeps metadata only. keystore_secrets_prune()
      * then drops any stale bundle entry (a deleted or renamed profile) not
      * in the saved list. With the store locked or absent, storage writes
      * plaintext as before, and the next unlock adopts it (ks_adopt_secrets). */
     if (keystore_state() != KEYSTORE_UNLOCKED)
-        return profiles_write(profiles, count, 0, slot, prev_name);
+        return profiles_write(profiles, count, 0, slot, prev_name, command);
 
     const char *names[STORAGE_MAX_PROFILES];
     int n = count > STORAGE_MAX_PROFILES ? STORAGE_MAX_PROFILES : count;
@@ -398,7 +450,7 @@ esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int coun
         /* set failure: leave the password in the ini — never drop it */
     }
     keystore_secrets_prune("profile:", names, n);
-    return profiles_write(profiles, n, bundled, slot, prev_name);
+    return profiles_write(profiles, n, bundled, slot, prev_name, command);
 }
 
 /* WiFi profiles — wifi.ini:

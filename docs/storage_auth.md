@@ -368,8 +368,12 @@ A `conn_profile_t` is 232 B. What each extra host costs:
 | `app.profiles` (HOME list, hydrated passwords) | internal `.bss` | always | 232 B |
 | Secrets cache `KS_SECRETS_MAX` (worst-case line) | internal `.bss` | always | 104 B |
 | `storage_profile_set_alloc()` set | internal heap | one save, unlock adopt, or remove | 232 B |
-| Web import profile set and list reply | PSRAM | one request | ~800 B |
-| `profiles.ini` row + key file | flash | stored | ~150 B + 0.5–3.5 KB |
+| Web import profile set and list reply | PSRAM | one request | ~1.1 KB |
+| `profiles.ini` row + key file | flash | stored | ~150 B (+ up to 136 B `command=`) + 0.5–3.5 KB |
+
+The remote `command` and the `mosh_*` keys cost no RAM per host: they
+stay in the ini, and only the connecting or edited host's copy is read
+(PSRAM).
 
 At 20 hosts the permanent internal RAM is about 8.8 KB: `app.profiles`
 4.9 KB, the secrets cache 3 KB, and the Wi-Fi-only staging scratch

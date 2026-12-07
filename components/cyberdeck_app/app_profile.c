@@ -19,13 +19,12 @@
 #include "esp_heap_caps.h"   /* key-id list lives in SPIRAM */
 #include "esp_log.h"
 
-/* Entries first (ids 1-5), then the other parts. Tab walks them in order. */
+/* Five rows on every font; the 66x20 grid holds five. See the host form
+ * in docs/ui-kit.md. Tab walks the parts in pf_tab_order. */
 enum {
-    ID_NAME = 1, ID_USER, ID_HOST, ID_PORT, ID_PASS,
-    ID_KEY, ID_SHOW, ID_SAVE,
-    ID_AUTH,                        /* chips: ID_AUTH + 0 password, + 1 key */
-    ID_VIA = ID_AUTH + 2,           /* chips: ID_VIA + 0 ssh, + 1 mosh      */
-    ID_ECHO = ID_VIA + 2,           /* chips: + storage_echo_t, mosh only   */
+    ID_NAME = 1, ID_USER, ID_HOST, ID_PORT, ID_PASS, ID_CMD,
+    ID_SIGNIN, ID_SHOW, ID_SAVE, ID_ECHO,
+    ID_VIA,                         /* chips: ID_VIA + 0 ssh, + 1 mosh      */
 };
 
 static const char *TAG = "app_profile";
@@ -49,6 +48,9 @@ static struct {
     int      nkeys;
     int      key_sel;               /* index into keys, -1 = none       */
     char     key_type[24];          /* cached type of the selected key  */
+    /* SPIRAM, STORAGE_COMMAND_MAX. Without memory the entry does not
+     * show, and the save keeps the stored value. */
+    char    *cmd;
 } s_pf = { .edit_idx = -1, .key_sel = -1, .form = { .def = &PF_FORM } };
 
 void profile_creds_wipe(void)
@@ -75,6 +77,7 @@ static char *pf_buf(ui_id_t id, int *max)
     case ID_HOST: *max = sizeof(s_pf.draft.host) - 1;     return s_pf.draft.host;
     case ID_PORT: *max = 5;                               return s_pf.port;
     case ID_PASS: *max = sizeof(s_pf.draft.password) - 1; return s_pf.draft.password;
+    case ID_CMD:  *max = STORAGE_COMMAND_MAX - 1;         return s_pf.cmd;
     default:      *max = 0;                               return NULL;
     }
 }
@@ -119,31 +122,35 @@ static void pf_load_keys(void)
     pf_key_refresh_info();
 }
 
-/* Title and dim right text of the Key part, @p cap cells inside. The
- * right text is the place in the list, after the type where it fits. */
-static void pf_key_text(char *title, char *right, size_t sz, int cap)
+/* Title and dim right text of the Sign-in part, @p cap cells inside. The
+ * list is password, then the stored keys; the right text is the place
+ * in it, after the key type where that fits. */
+static void pf_signin_text(char *title, char *right, size_t sz, int cap)
 {
     const bool known = s_pf.key_sel >= 0 && s_pf.key_sel < s_pf.nkeys;
+    const int n = 1 + s_pf.nkeys;
+    char pos[24] = "";
     right[0] = 0;
+    if (!pf_key_auth()) {
+        snprintf(title, sz, "password");
+        if (n > 1) snprintf(right, sz, "1/%d", n);
+        return;
+    }
     if (!known) {
         if (s_pf.draft.key_id[0])
-            snprintf(title, sz, "%s (missing)", s_pf.draft.key_id);
+            snprintf(title, sz, "key %s (missing)", s_pf.draft.key_id);
         else
-            snprintf(title, sz, "none stored");
+            snprintf(title, sz, "key, none stored");
         return;
     }
     const char *id = s_pf.keys[s_pf.key_sel], *type = s_pf.key_type;
-    char pos[24] = "";
-    if (s_pf.nkeys > 1)
-        snprintf(pos, sizeof pos, "%d/%d", s_pf.key_sel + 1, s_pf.nkeys);
-    snprintf(title, sz, "%s", id);
+    snprintf(pos, sizeof pos, "%d/%d", s_pf.key_sel + 2, n);
+    snprintf(title, sz, "key %s", id);
     if (!type[0] ||
-        (int)(strlen(id) + strlen(type) + strlen(pos)) + 4 > cap)
+        (int)(strlen(title) + strlen(type) + strlen(pos)) + 4 > cap)
         snprintf(right, sz, "%s", pos);
-    else if (pos[0])
-        snprintf(right, sz, "%s  %s", type, pos);
     else
-        snprintf(right, sz, "%s", type);
+        snprintf(right, sz, "%s  %s", type, pos);
 }
 
 typedef struct { bool port, name, host, user, key; } pf_bad_t;
@@ -194,7 +201,6 @@ static void render_profile(uint64_t now)
     (void)now;
     const int faults = ui_faults();
     const ui_slate_t pg = ui_slate_page();
-    static const char *const AUTH[2] = { "password", "key" };
     static const char *const VIA[2]  = { "ssh", "mosh" };
     static const char *const ECHO[3] = { "off", "adaptive", "always" };
     const ui_rect_t body = pg.body;
@@ -227,26 +233,27 @@ static void render_profile(uint64_t now)
     y = ui_form_row(body, &g, 1, "Host", "Port");
     pf_entry(ui_rect(g.x1, y, g.a, 3), ID_HOST, show_host, false);
     pf_entry(ui_rect(g.x2, y, 9, 3), ID_PORT, bad.port, false);
+    char text[96], right[96];
+    pf_signin_text(text, right, sizeof text, g.a - 4);
     y = ui_form_row(body, &g, 2, "Sign-in", "Via");
-    ui_chips(ui_rect(g.x1, y, g.a, 3), ID_AUTH, AUTH, 2, key ? 1 : 0, 0);
+    ui_part(ui_rect(g.x1, y, g.a, 3), ID_SIGNIN,
+            &(ui_part_t){ .title = text, .right = right }, NULL);
     ui_chips(ui_rect(g.x2, y, g.b, 3), ID_VIA, VIA, 2, pf_mosh() ? 1 : 0, 0);
 
-    int row = 3;
-    if (key) {
-        char text[96], right[96];
-        pf_key_text(text, right, sizeof text, g.a - 4);
-        y = ui_form_row(body, &g, row++, "Key", NULL);
-        ui_part(ui_rect(g.x1, y, g.a, 3), ID_KEY,
-                &(ui_part_t){ .title = text, .right = right,
-                              .flags = s_pf.nkeys ? 0 : UI_PART_OFF }, NULL);
-    }
-    y = ui_form_row(body, &g, row++, key ? "Passphrase" : "Password", "Show");
+    y = ui_form_row(body, &g, 3, key ? "Passphrase" : "Password", "Show");
     pf_entry(ui_rect(g.x1, y, g.a, 3), ID_PASS, false, true);
     ui_switch(ui_rect(g.x2, y, UI_SWITCH_W, 3), ID_SHOW, s_pf.form.show, 0);
-    if (pf_mosh()) {
-        y = ui_form_row(body, &g, row++, "Local echo", NULL);
-        ui_chips(ui_rect(g.x1, y, g.a, 3), ID_ECHO, ECHO, 3, s_pf.draft.mosh_echo, 0);
-    }
+
+    /* Command takes the whole row unless the Echo control sits beside it. */
+    y = ui_form_row(body, &g, 4, s_pf.cmd ? "Command" : NULL,
+                    pf_mosh() ? "Echo" : NULL);
+    if (s_pf.cmd)
+        pf_entry(ui_rect(g.x1, y, pf_mosh() ? g.a : g.x2 + g.b - g.x1, 3),
+                 ID_CMD, false, false);
+    if (pf_mosh())
+        ui_part(ui_rect(g.x2, y, ui_act_w("adaptive", NULL), 3), ID_ECHO,
+                &(ui_part_t){ .title = ECHO[s_pf.draft.mosh_echo],
+                              .flags = UI_PART_ROOMY }, NULL);
     y += 3;
 
     const char *alert = pf_alert(&bad);
@@ -278,6 +285,13 @@ static void profile_enter(intptr_t arg, uint64_t now)
         snprintf(s_pf.port, sizeof(s_pf.port), "22");
     }
     pf_load_keys();
+    if (!s_pf.cmd)
+        s_pf.cmd = heap_caps_malloc(STORAGE_COMMAND_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_pf.cmd) {
+        s_pf.cmd[0] = 0;
+        if (s_pf.edit_idx >= 0)
+            storage_profile_command(s_pf.orig_name, s_pf.cmd, STORAGE_COMMAND_MAX);
+    }
     app_form_reset(&s_pf.form);
     s_pf.dirty = false;
     s_pf.saved_focus = 0;
@@ -368,8 +382,9 @@ static const char *profile_commit_set(conn_profile_t *set, bool drop_key)
         keystore_wipe(old.password, sizeof old.password);  /* key id only */
     }
     set[slot] = s_pf.draft;
-    if (storage_save_profiles_renamed(set, n, slot,
-                                      s_pf.edit_idx >= 0 ? s_pf.orig_name : NULL) != ESP_OK)
+    if (storage_save_profile_edit(set, n, slot,
+                                  s_pf.edit_idx >= 0 ? s_pf.orig_name : NULL,
+                                  s_pf.cmd) != ESP_OK)
         return "Could not save.";
 
     /* The edit dropped or swapped a key, and the user chose to delete it.
@@ -483,28 +498,27 @@ static void pf_set_via(bool mosh)
     pf_changed();
 }
 
-static void pf_set_echo(int echo)
+static void pf_echo_step(void)
 {
-    if (s_pf.draft.mosh_echo == echo) return;
-    s_pf.draft.mosh_echo = (uint8_t)echo;
+    s_pf.draft.mosh_echo = (uint8_t)((s_pf.draft.mosh_echo + 1) %
+                                     (STORAGE_ECHO_ALWAYS + 1));
     pf_changed();
 }
 
-static void pf_set_auth(int auth)
+/* Sign-in steps password -> each stored key -> password. With no stored
+ * key it steps password -> key (none stored) -> password. A missing key
+ * steps to the first stored one. */
+static void pf_signin_step(void)
 {
-    const int want = auth ? STORAGE_AUTH_KEY : STORAGE_AUTH_PASSWORD;
-    if (s_pf.draft.auth == want) return;
-    s_pf.draft.auth = (uint8_t)want;
-    if (auth) pf_adopt_key();
-    pf_changed();
-}
-
-/* Step to the next stored key; wraps. A missing key goes to the first. */
-static void pf_key_step(void)
-{
-    if (s_pf.nkeys <= 0) return;
-    s_pf.key_sel = (s_pf.key_sel + 1) % s_pf.nkeys;
-    pf_adopt_key();
+    if (!pf_key_auth()) {
+        s_pf.draft.auth = STORAGE_AUTH_KEY;
+        if (s_pf.nkeys > 0) s_pf.key_sel = 0;
+    } else if (s_pf.key_sel + 1 < s_pf.nkeys) {
+        s_pf.key_sel++;
+    } else {
+        s_pf.draft.auth = STORAGE_AUTH_PASSWORD;
+    }
+    if (pf_key_auth()) pf_adopt_key();
     pf_key_refresh_info();
     pf_changed();
 }
@@ -518,41 +532,35 @@ static void pf_press(ui_id_t id, ui_id_t prev, uint64_t now)
     s_pf.form.edit = false;
     if (id == UI_ID_BACK)            pf_back(now);
     else if (id == ID_SAVE)          pf_save(now);
-    else if (id == ID_AUTH)          pf_set_auth(0);
-    else if (id == ID_AUTH + 1)      pf_set_auth(1);
+    else if (id == ID_SIGNIN)        pf_signin_step();
     else if (id == ID_VIA)           pf_set_via(false);
     else if (id == ID_VIA + 1)       pf_set_via(true);
-    else if (id >= ID_ECHO && id <= ID_ECHO + STORAGE_ECHO_ALWAYS)
-        pf_set_echo(id - ID_ECHO);
-    else if (id == ID_KEY)           pf_key_step();
+    else if (id == ID_ECHO)          pf_echo_step();
     else if (id == ID_SHOW)          s_pf.form.show = !s_pf.form.show;
 }
 
-/* Tab order of the controls on screen now. Save drops out while off. */
+/* Tab order of the controls on screen now, row by row. Save drops out
+ * while off. */
 static int pf_tab_order(ui_id_t *o)
 {
     int n = 0;
     const pf_bad_t bad = pf_bad();
     o[n++] = ID_NAME; o[n++] = ID_USER; o[n++] = ID_HOST; o[n++] = ID_PORT;
-    o[n++] = (ui_id_t)(ID_AUTH + (pf_key_auth() ? 1 : 0));
+    o[n++] = ID_SIGNIN;
     o[n++] = (ui_id_t)(ID_VIA + (pf_mosh() ? 1 : 0));
-    if (pf_key_auth() && s_pf.nkeys > 0) o[n++] = ID_KEY;
     o[n++] = ID_PASS;
     o[n++] = ID_SHOW;
-    if (pf_mosh()) o[n++] = (ui_id_t)(ID_ECHO + s_pf.draft.mosh_echo);
+    if (s_pf.cmd) o[n++] = ID_CMD;
+    if (pf_mosh()) o[n++] = ID_ECHO;
     if (!pf_wrong(&bad)) o[n++] = ID_SAVE;
     return n;
 }
 
-/* Each chip pair shares one tab stop: the selected chip. */
+/* The chip pair shares one tab stop: the selected chip. */
 static ui_id_t pf_tab_cur(ui_id_t cur)
 {
-    if (cur == ID_AUTH || cur == ID_AUTH + 1)
-        return (ui_id_t)(ID_AUTH + (pf_key_auth() ? 1 : 0));
     if (cur == ID_VIA || cur == ID_VIA + 1)
         return (ui_id_t)(ID_VIA + (pf_mosh() ? 1 : 0));
-    if (cur >= ID_ECHO && cur <= ID_ECHO + STORAGE_ECHO_ALWAYS)
-        return (ui_id_t)(ID_ECHO + s_pf.draft.mosh_echo);
     return cur;
 }
 

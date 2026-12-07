@@ -1,6 +1,7 @@
 /* The start-up output scanner and command builder (mosh_start). The
- * input is the server's output, line by line. Its first two lines also
- * serve as the command and the locale for the builder. */
+ * input is the server's output, line by line. Its bytes also serve as
+ * the server program, the locale and the profile's command for the
+ * builder. */
 #include "fuzz_common.h"
 #include "mosh_start.h"
 
@@ -60,11 +61,18 @@ static void build(const uint8_t *data, size_t size)
     c = take(&in, take8(&in) % sizeof loc, &got);
     memcpy(loc, c, got);
     loc[got] = '\0';
+    char run[64];
+    c = take(&in, take8(&in) % sizeof run, &got);
+    memcpy(run, c, got);
+    run[got] = '\0';
+    size_t run_quotes = 0;
+    for (const char *s = run; *s; s++) run_quotes += *s == '\'';
 
     const mosh_start_opts_t o = {
         .command = flags & 1 ? cmd : NULL, .locale = flags & 2 ? loc : NULL,
         .port_lo = lo, .port_hi = hi,
         .orphan_s = flags & 4 ? lo * 1000u : 0, .truecolor = flags & 8,
+        .run = flags & 16 ? run : NULL,
     };
     char *out = malloc(cap ? cap : 1);
     CHECK(out);
@@ -73,10 +81,13 @@ static void build(const uint8_t *data, size_t size)
         CHECK(n < cap && out[n] == '\0' && strlen(out) == n);
         for (size_t i = 0; i < n; i++)
             CHECK((unsigned char)out[i] >= 0x20 && out[i] != 0x7f);
-        /* the locale sits between the only two quotes */
+        /* the locale sits between the only two quotes; a command adds
+         * its own pair, and each of its quotes becomes '\'' */
         size_t quotes = 0;
         for (size_t i = 0; i < n; i++) quotes += out[i] == '\'';
-        CHECK(quotes == 2);
+        const bool ran = (flags & 16) && run[0];
+        CHECK(quotes == 2 + (ran ? 2 + 3 * run_quotes : 0));
+        CHECK(!ran || out[n - 1] == '\'');
     }
     free(out);
 }

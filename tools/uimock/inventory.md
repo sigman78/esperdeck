@@ -145,10 +145,11 @@ on the back bar. Leaving the page marks all read.
 - **Model:** `mo-notes`, `mo-notes-empty`, `mo-notes-few`.
 
 ### HOST FORM (`app_profile.c`)
-- **Shows:** Name, User, Host, Port, Sign-in chips (password, key). With
-  a password: the Password entry and a show switch. With a key: the Key
-  part (id, type, place in the list) and the Passphrase entry with its
-  show switch. A Save button in the header, off while the form is
+- **Shows:** Name, User, Host, Port; a Sign-in part that steps
+  password, each stored key (id, type, place in the list); Via chips
+  (ssh, mosh); the Password or Passphrase entry with a show switch; the
+  Command entry, with an Echo part beside it on a mosh host (steps off,
+  adaptive, always). Five rows on every font. A Save button in the header, off while the form is
   invalid. One alert line under the last row.
 - **Input:** an entry types in place with a movable caret. Tab walks the
   controls and opens an entry for typing. Port takes digits only.

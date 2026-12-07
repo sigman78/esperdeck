@@ -167,9 +167,11 @@ column is a quarter of the body, 16 to 24 cells, at its right edge; its
 caption column is the longest second caption plus four. The first control
 column takes the rest: on the host form, 26 cells at 12x24 and 50 at 8x16.
 An entry holds the value only. The host form's rows: Name and User, Host
-and Port, Sign-in, Key (key sign-in only), Password or Passphrase and
-Show. Key sign-in with its alert line fills the 16 body rows at 12x24
-exactly. The Wi-Fi add form keeps the captions but stops its entries at
+and Port, Sign-in and Via, Password or Passphrase and Show, Command and
+Echo (Echo on a mosh host only; Command takes the row without it).
+Sign-in and Echo are parts that step through their values on a press.
+The five rows and the alert line fill the 16 body rows at 12x24
+exactly, on every sign-in and transport. The Wi-Fi add form keeps the captions but stops its entries at
 40 cells; Show and its switch follow the password entry.
 
 **An edged part sits on the screen background.** The edge styles carry

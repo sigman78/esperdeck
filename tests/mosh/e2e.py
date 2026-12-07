@@ -39,6 +39,13 @@ def profiles(ip):
         ("echo", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"
                  "mosh_predict=always\n"),
         ("bad-user", "transport=mosh\n", "no-such-user"),
+        # the profile's command: the shell must expand it, so the
+        # screen shows 42 and never the literal text
+        ("cmd", "command=echo cmd-$((40+2)); exec sleep 60\n"),
+        ("cmd-fail", "command=no-such-command-on-deck\n"),
+        ("mosh-cmd", f"transport=mosh\nmosh_command={W}/mosh-server-wrap\n"
+                     "command=echo 'mosh cmd-'$((40+2)); exec sleep 60\n"),
+        ("tmux", "command=tmux new -A -s decktest\n"),
     ]
     return "\n".join(f"[{r[0]}]\n{base(*r[2:])}{r[1]}" for r in rows)
 
@@ -144,6 +151,29 @@ CASES = {
             "|expect-no-term:hunter2|" + END,
         "at": [(9.5, "pkill -STOP mosh-server"), (12.5, "pkill -CONT mosh-server")],
     },
+    # the profile's command runs in place of the shell, over SSH and mosh
+    "cmd": HOME + slot(9) + "key:enter|sleep:4000|wait:50|expect:session"
+        "|expect-term:cmd-42|" + END,
+    "cmd-fail": HOME + slot(10) +
+        "key:enter|sleep:4000|wait:50|wait:1500|expect:home"
+        "|expect-text:command exit 127|quit",
+    "mosh-cmd": HOME + slot(11) + UP + "expect-term:mosh cmd-42|" + END,
+    # tmux new -A: a second connect finds the first one's shell
+    "tmux": HOME + slot(12) + "key:enter|sleep:4000|wait:50|expect:session"
+        "|type:M=tmux-$((40+2))|key:enter|sleep:1000|wait:50"
+        "|chord:Super+D|sleep:3000|wait:50|wait:1500|" + HOME + slot(12) +
+        "key:enter|sleep:4000|wait:50|expect:session"
+        "|type:echo $M|key:enter|sleep:1500|wait:50|expect-term:tmux-42|" + END,
+    # a kill of the server's per-connection sshd ends the link with no
+    # EOF. Auto-reconnect signs in again and tmux new -A reattaches.
+    "tmux-drop": {
+        "drive": HOME + slot(12) + "key:enter|sleep:4000|wait:50|expect:session"
+            "|type:M=tmux-$((40+2))|key:enter|sleep:7000|wait:50"
+            "|expect-text:session dropped - reconnecting|wait:6000|sleep:5000"
+            "|wait:50|wait:500|expect:session"
+            "|type:echo $M|key:enter|sleep:1500|wait:50|expect-term:tmux-42|" + END,
+        "at": [(9, "pkill -9 -f '^sshd: .*@'")],
+    },
     # a user end that the frozen server never acks: the server stays
     "left": {
         "drive": HOME + UP +
@@ -176,7 +206,7 @@ def main():
     fails = 0
     for name in a.cases or list(CASES):
         case = CASES[name] if isinstance(CASES[name], dict) else {"drive": CASES[name]}
-        on_server("pkill -CONT mosh-server; pkill -f mosh-server; true")
+        on_server("pkill -CONT mosh-server; pkill -f mosh-server; tmux kill-server; true")
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "storage"
             (store / "keys").mkdir(parents=True)
@@ -195,7 +225,7 @@ def main():
         left = on_server("pgrep mosh-server || true")
         if case.get("leaves") and remote:
             left = "" if left else "none"
-            on_server("pkill -CONT mosh-server; pkill -f mosh-server; true")
+            on_server("pkill -CONT mosh-server; pkill -f mosh-server; tmux kill-server; true")
         logged = case.get("log", "") in p.stderr
         ok = p.returncode == 0 and not left and logged
         fails += not ok
@@ -207,7 +237,7 @@ def main():
         elif not logged:
             why = f" no log line '{case['log']}'"
         print(f"{'PASS' if ok else 'FAIL'}  {name}{why}", flush=True)
-    on_server("pkill -CONT mosh-server; pkill -f mosh-server; true")
+    on_server("pkill -CONT mosh-server; pkill -f mosh-server; tmux kill-server; true")
     return 1 if fails else 0
 
 
