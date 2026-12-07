@@ -1366,7 +1366,7 @@ function moHostKey(ui, app, changed) {
   const fp = cutTop(body, 5);
   moSlab(ui, fp, moLook(ui, 0, {}));
   ui.pen(MO_LABEL);
-  ui.text(rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), 'SHA256', S.PANEL_MUTED, LEFT);
+  ui.text(rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), 'SHA256  ssh-ed25519', S.PANEL_MUTED, LEFT);
   ui.pen(C.WHITE);
   for (let i = 0; i < 2; i++) {
     const groups = [];

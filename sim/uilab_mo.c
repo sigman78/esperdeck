@@ -1861,8 +1861,8 @@ static void draw_hostkey(bool changed)
     const ui_rect_t fp = ui_cut_top(&pg.body, 5);
     ui_panel(fp, 0);
     ui_pen(OVERLAY_COL_CYAN);
-    ui_text(ui_rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), "SHA256", UI_PANEL_MUTED,
-            UI_LEFT);
+    ui_text(ui_rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), "SHA256  ssh-ed25519",
+            UI_PANEL_MUTED, UI_LEFT);
     ui_pen(OVERLAY_COL_WHITE);
     for (int row = 0; row < 2; row++) {
         char groups[40] = "";
