@@ -876,12 +876,12 @@ static const cat_t MO_SETUP[] = {
         { IT_ACT, "Pair keyboard", .nav = true },
         { IT_ACT, "Forget all", .accent = OVERLAY_COL_RED,
           .danger = true } } },
-    { "CRT FX", "scanlines, phosphor", 3, {
+    { "CRT FX", "on", 3, {
         { IT_TOGGLE, "Scanlines", .init = 1 },
         { IT_TOGGLE, "Bold pop", .init = 1 },
         { IT_PICK, "Phosphor", .init = 0, .nset = 3,
           .set = { "color", "green", "amber" } } } },
-    { "Motion FX", "wobble, wipe, static", 4, {
+    { "Motion FX", "on", 4, {
         { IT_PICK, "Wobble", .init = 2, .nset = 4,
           .set = { "off", "subtle", "medium", "deep" } },
         { IT_PICK, "Wipe in", .init = 1, .nset = 3,
@@ -890,11 +890,9 @@ static const cat_t MO_SETUP[] = {
           .set = { "off", "0.2 s", "0.5 s" } },
         { IT_PICK, "Static", .init = 1, .nset = 3,
           .set = { "off", "light", "heavy" } } } },
-    { "System", "saver, reset", 8, {
+    { "System", "font, reset", 7, {
         { IT_PICK, "Font size", .init = 2, .nset = 3,
           .set = { "8x16", "10x20", "12x24" } },
-        { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
-          .set = { "1", "3", "5", "10", "30" } },
         { IT_TOGGLE, "Edge scroll", .init = 0 },
         { IT_PICK, "Notifications", .init = 2, .nset = 3,
           .set = { "off", "quiet", "popup" } },
@@ -909,7 +907,10 @@ static const cat_t MO_SETUP[] = {
         { IT_ACT, "Lock deck" }, { IT_ACT, "Change code", .nav = true },
         { IT_ACT, "Remove code", .nav = true, .accent = OVERLAY_COL_RED,
           .danger = true } }, .stack = true },
-    { "Saver", "3 of 5 in turn", 0, { { 0 } } },
+    { "Saver", "on", 2, {
+        { IT_TOGGLE, "Saver", .init = 1 },
+        { IT_PICK, "Saver + lock", .unit = "min", .init = 2, .nset = 5,
+          .set = { "1", "3", "5", "10", "30" } } } },
     { "Status", NULL, 5, {
         { IT_TOGGLE, "Progress bar", .init = 1 },
         { IT_PICK, "Top line", .init = 1, .nset = 3,
@@ -1507,8 +1508,10 @@ static void scr_section_danger(void) { draw_section(5, 9); }
 static void scr_section_keystore(void) { draw_section(6, 0); }
 static void scr_section_status(void) { draw_section(8, 0); }
 
-/* One tile per saver. A ticked saver carries the stripe and the mark. */
-static void scr_section_saver(void)
+/* The Saver section: the switch and the timeout, then one tile per
+ * saver. A ticked saver carries the stripe and the mark. With the saver
+ * off the tiles are shut. */
+static void draw_saver(bool off)
 {
     static const struct { const char *name, *blurb; bool on; } SV[] = {
         { "rain", "paints the clock", true },
@@ -1518,37 +1521,59 @@ static void scr_section_saver(void)
         { "snow", "caps the clock", true },
     };
     ui_slate_t pg = ui_slate_page();
+    cat_t c = MO_SETUP[7];
+    if (off) c.it[0].init = 0;
+    sec_row_t rows[LAB_SEC_ROWS];
     const int gx = pg.m.gutter, n = NELEM(SV);
-    int tcols = 0, tper = 0, pages = 1;
+    int plain = 0, tcols = 0, tper = 0, pages = 1, list_y = 0, list_h = 0;
 
     for (int room = pg.body.w, pass = 0; pass < 2; pass++, room -= 2) {
-        const ui_grid_t g = ui_grid(ui_rect(0, 0, room, pg.body.h),
+        plain = pack_rows(&c, room, gx, false, rows);
+        list_y = plain ? plain * 3 + 1 : 0;
+        list_h = pg.body.h - list_y > 0 ? pg.body.h - list_y : 0;
+        const ui_grid_t g = ui_grid(ui_rect(0, 0, room, list_h),
                                     ui_cols_for(room, 24, gx), 4, gx, 0);
         tcols = g.ncols;
         tper = ui_grid_capacity(&g);
         pages = ui_page_count(n, tper);
         if (pages == 1) break;
     }
+    int cap_w = 0;
+    for (int i = 0; i < c.n; i++) {
+        const int w = ui_caption_w(c.it[i].label);
+        if (w > cap_w) cap_w = w;
+    }
     ui_focus_default(MO_OPT);
     const ui_rect_t head = ui_pages(pg.header, MO_PREV, MO_NEXT, 0, pages);
-    ui_title(head, "Setup", MO_SETUP[7].name, NULL, true);
+    ui_title(head, "Setup", c.name, NULL, true);
     if (pages > 1) {
         ui_rail(ui_cut_right(&pg.body, 1), 0, pages);
         ui_cut_right(&pg.body, 1);
     }
-    const ui_grid_t g = ui_grid(pg.body, tcols, 4, gx, 0);
+    const ui_grid_t g = ui_grid(ui_rect(pg.body.x, pg.body.y + list_y,
+                                        pg.body.w, list_h), tcols, 4, gx, 0);
     for (int i = 0; i < tper && i < n; i++)
         ui_part(ui_grid_cell(&g, i), (ui_id_t)(MO_HOST + i),
                 &(ui_part_t){
                     .title = SV[i].name, .detail = SV[i].blurb,
                     .right = SV[i].on ? UI_S_CHECK " on" : "off",
                     .stripe = SV[i].on ? OVERLAY_COL_GREEN : 0,
-                    .flags = SV[i].on ? 0 : UI_PART_PLAIN },
+                    .flags = (uint8_t)((SV[i].on ? 0 : UI_PART_PLAIN) |
+                                       (off ? UI_PART_OFF : 0)) },
                 NULL);
-    ui_debug_pose((ui_id_t)MO_HOST, UI_POSE_FOCUS);
+    if (!off) ui_debug_pose((ui_id_t)MO_HOST, UI_POSE_FOCUS);
+    for (int ri = 0; ri < plain; ri++) {
+        const int it = rows[ri].c[0].it;
+        value_row(&c.it[it], ui_rect(pg.body.x, pg.body.y + ri * 3,
+                                     rows[ri].c[0].w, 3),
+                  (ui_id_t)(MO_OPT + it * 8), cap_w);
+    }
     mo_bar(pg.status,"A change applies at once.",
               UI_S_ENTER " change  Esc back", NULL);
 }
+
+static void scr_section_saver(void)     { draw_saver(false); }
+static void scr_section_saver_off(void) { draw_saver(true); }
 
 /* A long list in pages. The header carries the page and its controls,
  * the rail at the side shows where the page sits. */
@@ -2537,6 +2562,7 @@ static const lab_screen_t MO_SCREENS[] = {
       .focus = MO_OPT + 16 },
     { "mo-section-status", scr_section_status, .slate = true },
     { "mo-section-saver", scr_section_saver, .slate = true },
+    { "mo-section-saver-off", scr_section_saver_off, .slate = true },
     { "mo-section-hosts", scr_section_hosts, .slate = true },
     { "mo-section-hosts-few", scr_section_hosts_few, .slate = true },
     { "mo-section-hosts-32", scr_section_hosts_32, .slate = true },
