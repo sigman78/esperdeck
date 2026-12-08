@@ -377,33 +377,24 @@ static const menu_item_t fx_motion_items[] = {
     FX_PICK("Static",  APP_FX_STATIC),
 };
 
-/* The tunables that are not at preset 0: "scanlines, phosphor". */
-static const char *fx_note(const menu_item_t *items, int n, char *buf,
-                           size_t sz)
+/* "on" when any tunable of the page is past preset 0. */
+static const char *fx_note(const menu_item_t *items, int n)
 {
-    size_t len = 0;
-    buf[0] = '\0';
-    for (int i = 0; i < n; i++) {
-        if (fx_ix(items[i].arg) == 0) continue;
-        if (len && len + 2 < sz) {
-            buf[len++] = ',';
-            buf[len++] = ' ';
-        }
-        for (const char *s = items[i].label; *s && len + 1 < sz; s++)
-            buf[len++] = (*s >= 'A' && *s <= 'Z') ? (char)(*s + 32) : *s;
-        buf[len] = '\0';
-    }
-    return len ? buf : "all off";
+    for (int i = 0; i < n; i++)
+        if (fx_ix(items[i].arg) != 0) return "on";
+    return "off";
 }
 
 static const char *note_fx_crt(char *buf, size_t sz)
 {
-    return fx_note(fx_crt_items, NELEM(fx_crt_items), buf, sz);
+    (void)buf; (void)sz;
+    return fx_note(fx_crt_items, NELEM(fx_crt_items));
 }
 
 static const char *note_fx_motion(char *buf, size_t sz)
 {
-    return fx_note(fx_motion_items, NELEM(fx_motion_items), buf, sz);
+    (void)buf; (void)sz;
+    return fx_note(fx_motion_items, NELEM(fx_motion_items));
 }
 
 /* The i-th size this build has, or FONT_SIZE_COUNT. */
@@ -525,18 +516,43 @@ static void savers_open(int i, uint64_t now)
         menu_note(now, MENU_MSG_MS, false, "one saver stays on");
 }
 
+/* With the saver off its tiles are shut. */
+static bool savers_shut(void)
+{
+    return !saver_enabled();
+}
+
 static const menu_list_t savers_list = {
     .count = saver_count, .row = savers_row, .open = savers_open,
-    .empty = "", .min_w = 24,
+    .off = savers_shut, .empty = "", .min_w = 24,
+};
+
+static bool saver_is_on(intptr_t a)
+{
+    (void)a;
+    return saver_enabled();
+}
+
+static void saver_flip(intptr_t a, uint64_t now)
+{
+    (void)a; (void)now;
+    app_settings_saver_enable_flip();
+}
+
+/* The timeout also sets the idle lock, so it stays live with the saver
+ * off. */
+static const menu_item_t saver_items[] = {
+    { .kind = MENU_SWITCH, .label = "Saver", .action = saver_flip,
+      .on = saver_is_on },
+    { .kind = MENU_PICK, .label = "Saver + lock", .unit = "min",
+      .count = saver_n,
+      .index = saver_ix, .option = saver_opt, .set = saver_set },
 };
 
 static const char *note_saver(char *buf, size_t sz)
 {
-    const int on = saver_on_count();
-    for (int i = 0; on == 1 && i < saver_count(); i++)
-        if (saver_on(i)) return saver_name(i);
-    snprintf(buf, sz, "%d of %d in turn", on, saver_count());
-    return buf;
+    (void)buf; (void)sz;
+    return saver_enabled() ? "on" : "off";
 }
 
 static int notify_n(intptr_t t)
@@ -665,9 +681,6 @@ static void act_factory(intptr_t a, uint64_t now)
 static const menu_item_t system_items[] = {
     { .kind = MENU_PICK, .label = "Font size", .count = font_n,
       .index = font_ix, .option = font_opt, .set = font_set },
-    { .kind = MENU_PICK, .label = "Saver + lock", .unit = "min",
-      .count = saver_n,
-      .index = saver_ix, .option = saver_opt, .set = saver_set },
 #if CONFIG_INPUT_TOUCH_SCROLL
     { .kind = MENU_SWITCH, .label = "Edge scroll", .action = act_touch,
       .on = touch_on },
@@ -688,7 +701,7 @@ static const menu_item_t system_items[] = {
 
 static const char *note_system(char *buf, size_t sz)
 {
-    if (!app.cfg.version || !app.cfg.version[0]) return "saver, reset";
+    if (!app.cfg.version || !app.cfg.version[0]) return "font, reset";
     snprintf(buf, sz, "version %s", app.cfg.version);
     return buf;
 }
@@ -764,6 +777,7 @@ ASSERT_FITS(hosts_items);     ASSERT_FITS(wifi_items);
 ASSERT_FITS(kbd_items);       ASSERT_FITS(fx_crt_items);
 ASSERT_FITS(fx_motion_items); ASSERT_FITS(system_items);
 ASSERT_FITS(ks_items);       ASSERT_FITS(status_items);
+ASSERT_FITS(saver_items);
 
 static const menu_page_t PAGES[MS_COUNT] = {
     [MS_MAIN]      = { .title = "Session", .back_to = MENU_BACK_LEAVE },
@@ -796,8 +810,9 @@ static const menu_page_t PAGES[MS_COUNT] = {
                        .back_to = MS_CONFIG,
                        .on_open = ks_snap, .note = note_keystore,
                        .unavail = unavail_keystore },
-    [MS_SAVER]     = { .title = "Saver", .list = &savers_list,
-                       .back_to = MS_CONFIG,
+    [MS_SAVER]     = { .title = "Saver", .items = saver_items,
+                       .list = &savers_list,
+                       .count = NELEM(saver_items), .back_to = MS_CONFIG,
                        .hold = APP_SETTINGS_HOLD_SYS, .note = note_saver },
     [MS_STATUS]    = { .title = "Status", .items = status_items,
                        .count = NELEM(status_items), .back_to = MS_SYSTEM,

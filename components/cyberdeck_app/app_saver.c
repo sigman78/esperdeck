@@ -41,7 +41,8 @@ static struct {
     uint64_t  since;         /* when the saver went up                */
     uint64_t  began;         /* when the saver on screen started      */
     uint64_t  turn;          /* when the next saver takes over        */
-} s_sv = { .cfg = { .idle_min = APP_SAVER_DEFAULT_MIN }, .on = 1 };
+} s_sv = { .cfg = { .idle_min = APP_SAVER_DEFAULT_MIN, .enabled = true },
+           .on = 1 };
 
 /* Bold 6x7 block font (2-px strokes) for the saver clock, bit 5 =
  * leftmost column. Digits 0-9 plus ':' at index 10. */
@@ -121,6 +122,9 @@ bool saver_toggle(int i)
     s_sv.on = next;
     return true;
 }
+
+bool saver_enabled(void)          { return s_sv.cfg.enabled; }
+void saver_set_enabled(bool on)   { s_sv.cfg.enabled = on; }
 
 void saver_on_list(char *buf, size_t sz)
 {
@@ -262,6 +266,7 @@ const nav_screen_t saver_screen = {
  * straight back onto it. */
 static void saver_plugin_tick(uint64_t now)
 {
+    if (!s_sv.cfg.enabled) return;
     int cur = nav_current();
     bool eligible = cur == SCR_HOME ||
                     (cur == SCR_UNLOCK && unlock_is_gate());

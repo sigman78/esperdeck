@@ -22,10 +22,11 @@
 extern const char app_fx_section[];
 extern const storage_kv_field_t app_fx_fields[];
 
-/* [saver] — idle minutes; doubles as the auto-lock interval. on
- * lists the savers of app_saver.c that take turns: "rain,snow". */
+/* [saver] — idle minutes; doubles as the auto-lock interval. enabled
+ * off keeps the saver down; the idle lock still runs. on lists the
+ * savers of app_saver.c that take turns: "rain,snow". */
 #define APP_SAVER_DEFAULT_MIN 3u
-typedef struct { uint32_t idle_min; char on[96]; } app_saver_cfg_t;
+typedef struct { uint32_t idle_min; bool enabled; char on[96]; } app_saver_cfg_t;
 extern const char app_saver_section[];
 extern const storage_kv_field_t app_saver_fields[];
 
@@ -95,6 +96,7 @@ int         app_settings_saver_index(void);
 const char *app_settings_saver_label(int idx);
 void        app_settings_saver_set(int idx);
 bool        app_settings_saver_toggle(int idx);
+void        app_settings_saver_enable_flip(void);
 
 #if CONFIG_INPUT_TOUCH_SCROLL
 void        app_settings_touch_toggle(void);

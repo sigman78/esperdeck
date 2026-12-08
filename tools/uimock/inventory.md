@@ -132,8 +132,9 @@ shows switches, choices and actions on one page; a long one pages.
 | CRT FX | Scanlines, Bold pop, Phosphor; Row glow and Glow decay when built |
 | Motion FX | Wobble, Wipe in, Collapse, Static |
 | Font | Size 8x16, 10x20, 12x24 (asks, then restarts) |
-| System | Saver + lock (1/3/5/10/30 min), Edge scroll, Notifications (off/quiet/popup), Popup time (4 s/8 s/15 s/stay), Clear host keys (asks), Factory reset (asks) |
+| System | Edge scroll, Notifications (off/quiet/popup), Popup time (4 s/8 s/15 s/stay), Status, Clear host keys (asks), Factory reset (asks) |
 | Keystore | Lock deck, Create keystore or Change code, Remove code |
+| Saver | Saver on/off, Saver + lock (1/3/5/10/30 min; also the idle lock, live with the saver off), the savers that take turns (shut while off) |
 
 Edit, delete and reorder moved to the host page; the pickers are gone.
 
