@@ -61,7 +61,10 @@ static void render_hostkey(uint64_t now)
     const int fl = (int)strlen(fp);
     ui_panel(box, 0);
     ui_pen(OVERLAY_COL_CYAN);
-    ui_text(ui_rect(box.x + 2, box.y + 1, box.w - 4, 1), "SHA256",
+    char label[64];
+    const char *type = ssh_session_hostkey_type();
+    snprintf(label, sizeof label, "SHA256%s%s", type[0] ? "  " : "", type);
+    ui_text(ui_rect(box.x + 2, box.y + 1, box.w - 4, 1), label,
             UI_PANEL_MUTED, UI_LEFT);
     ui_pen(OVERLAY_COL_WHITE);
     for (int row = 0; row < 2; row++) {
@@ -96,8 +99,9 @@ static void hostkey_trust_and_connect(uint64_t now)
 {
     const conn_profile_t *p = conn_active();
     const char *fp = ssh_session_fingerprint();
-    storage_known_host_set(p->host, p->port, fp);
-    connect_arm_pinned(fp, now);
+    const char *type = ssh_session_hostkey_type();
+    storage_known_host_set(p->host, p->port, fp, type);
+    connect_arm_pinned(fp, type, now);
 }
 
 /* The question page calls this after it popped itself. */

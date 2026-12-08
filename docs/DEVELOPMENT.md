@@ -98,7 +98,7 @@ sim_storage/
   profiles.ini       # connection profiles (host/user/auth per section)
   wifi.ini           # WiFi credentials
   settings.ini       # [fx]/[font]/[saver]/[touch] sections (optional)
-  known_hosts.ini    # pinned host-key fingerprints (optional)
+  known_hosts.ini    # pinned host keys: fingerprint + key type (optional)
   keys/              # SSH private keys (PEM) + optional .pub companions,
                      # referenced from profiles.ini by file name
 ```
@@ -151,6 +151,9 @@ Host-compiled Unity suites (no ESP-IDF required) live under
   from the BLE peer: truncated, oversized and malformed input)
 - **`ssh_txbuf`** — the SSH TX FIFO (append, partial consume, EAGAIN keeps
   the head bytes, overflow)
+- **`ssh_hostkey`** — the host-key method order behind the pin
+  (certificates dropped, the pinned key type first) and the key-type
+  parse of a host-key blob
 - **`mosh`** — `test_mosh`: the transport codecs. AES-128-OCB (Offset
   Codebook mode) against the RFC 7253 vectors and OpenSSL, zlib against
   Python, protobuf against Google's runtime, fragments in any order, and

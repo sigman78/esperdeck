@@ -652,7 +652,8 @@ in a `sim_storage/` directory. The INI format is the same both ways:
   and the `mosh_*` keys stay out of `conn_profile_t`; the connect reads
   them for the one profile in use (`storage_profile_command()`)
 - **`wifi.ini`** — WiFi networks, tried in file order
-- **`known_hosts.ini`** — pinned host-key fingerprints (see below)
+- **`known_hosts.ini`** — pinned host keys, one `host:port=<hex SHA256>
+  <key type>` line per host (see below)
 - **`keys/*.pem`** — private keys for public-key auth (encrypted ed25519
   supported)
 - **`settings.ini`** — one section per concern: `[fx]` CRT effects
@@ -708,6 +709,24 @@ and, on acceptance, pins it in `known_hosts.ini`. A later mismatch returns
 `SSH_ERR_HOSTKEY_MISMATCH`, is flagged in red, and blocks the connection
 *before any credentials are sent*. The fingerprint check happens inside
 `ssh_client_connect()`, between handshake and auth.
+
+A server holds several host keys (RSA, ECDSA, ed25519) and shows one per
+connection: the first type in the client's list that it has. So the pin
+stores the key type with the fingerprint, and the next connect offers
+that type first (`ssh_hostkey_pref()`). A key type the server adds later
+then cannot look like a changed key. The list leaves out host
+certificates: the pin hashes the whole key blob, and a certificate's blob
+changes on every reissue (serial, validity), which made each renewal look
+like a new key. The deck does not check certificates against a
+certificate authority. A pin from before key types holds only the
+fingerprint. It matches on that alone, and gains its type on the first
+connect that gets past the check. The hex leads the value, so older
+firmware still reads a typed line.
+
+Pins follow the profiles. Every profile save drops the pins that no saved
+profile targets: a deleted profile, or an edited host or port. An empty
+save keeps them, because the built-in `(default)` host exists only while
+`profiles.ini` is empty. The list holds two entries per profile slot.
 
 **Keystore (credentials at rest).** With a keystore created, SSH private
 keys and secrets are wrapped: encrypted under a key derived from the

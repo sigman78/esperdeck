@@ -57,6 +57,9 @@ typedef struct {
      * fingerprint set.
      */
     const char *expected_fp;
+    /* Key type of that pin ("ssh-ed25519"), offered to the host first so
+     * it answers with the pinned key. NULL or "": the default order. */
+    const char *expected_type;
     /* Remote-output consumer; required for a shell. Must outlive the
      * session. */
     const ssh_sink_t *sink;
@@ -188,6 +191,9 @@ int ssh_client_exit_status(void);
  * and SSH_ERR_HOSTKEY_MISMATCH. Empty string otherwise.
  */
 const char *ssh_client_get_fingerprint(void);
+
+/** Key type of that host key ("ssh-ed25519"); "" when unknown. */
+const char *ssh_client_get_hostkey_type(void);
 
 /**
  * Human-readable description of the most recent connect failure.

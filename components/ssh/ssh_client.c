@@ -15,6 +15,7 @@
 
 #include "ssh_client.h"
 #include "ssh_txbuf.h"
+#include "ssh_hostkey.h"
 #include "keystore.h"       /* keystore_wipe: exec output may hold a key */
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -167,8 +168,9 @@ static int s_redraw_step = 0;
 #define SSH_CONNECT_SLICE_MS   200
 static volatile bool s_connect_cancel = false;
 
-/* Fingerprint of the most recent connect attempt + last error message. */
+/* Host key of the most recent connect attempt + last error message. */
 static char s_fingerprint[65] = "";
+static char s_hostkey_type[40] = "";
 static char s_last_error[96]  = "";
 
 static void set_last_error(const char *msg)
@@ -666,6 +668,33 @@ void ssh_client_radio_hold(bool on)
 #endif
 }
 
+/* Host-key methods for the handshake, the pinned key type first. No
+ * certificates: a reissue changes their blob, and so the pin. */
+static bool set_hostkey_pref(const char *pinned_type)
+{
+    const char **algs = NULL;
+    const int n = libssh2_session_supported_algs(s_session,
+                                                 LIBSSH2_METHOD_HOSTKEY, &algs);
+    if (n <= 0) {
+        ESP_LOGE(TAG, "no host key methods (%d)", n);
+        return false;
+    }
+    char pref[512];
+    const bool ok = ssh_hostkey_pref(algs, n, pinned_type, pref, sizeof(pref));
+    libssh2_free(s_session, (void *)algs);
+    if (!ok) {
+        ESP_LOGE(TAG, "host key method list does not fit");
+        return false;
+    }
+    const int rc = libssh2_session_method_pref(s_session, LIBSSH2_METHOD_HOSTKEY,
+                                               pref);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "host key method pref failed: %d", rc);
+        return false;
+    }
+    return true;
+}
+
 esp_err_t ssh_client_connect(const ssh_config_t *config)
 {
     const bool exec = config && config->exec_cmd;
@@ -682,6 +711,7 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
     }
 
     s_fingerprint[0] = '\0';
+    s_hostkey_type[0] = '\0';
     s_last_error[0]  = '\0';
     s_exec_ran  = false;
     s_exec_exit = -1;
@@ -763,6 +793,12 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
      * (do_connect runs synchronously on the shell task). */
     libssh2_session_set_timeout(s_session, SSH_BLOCKING_TIMEOUT_MS);
 
+    if (!set_hostkey_pref(config->expected_type)) {
+        set_last_error("host key setup failed");
+        ssh_cleanup();
+        return ESP_FAIL;
+    }
+
     ESP_LOGI(TAG, "SSH handshake...");
     int rc = libssh2_session_handshake(s_session, s_sock);
     if (rc != 0) {
@@ -781,7 +817,14 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
     }
     for (int i = 0; i < 32; i++)
         snprintf(s_fingerprint + i * 2, 3, "%02x", (unsigned char)fp[i]);
-    ESP_LOGI(TAG, "Host fingerprint SHA256: %s", s_fingerprint);
+    size_t blob_len = 0;
+    int blob_kind = 0;
+    const char *blob = libssh2_session_hostkey(s_session, &blob_len, &blob_kind);
+    if (!blob || !ssh_hostkey_blob_type((const unsigned char *)blob, blob_len,
+                                        s_hostkey_type, sizeof(s_hostkey_type)))
+        s_hostkey_type[0] = '\0';
+    ESP_LOGI(TAG, "Host key %s SHA256: %s",
+             s_hostkey_type[0] ? s_hostkey_type : "?", s_fingerprint);
 
     if (!config->expected_fp) {
         /* Unknown host: stop BEFORE sending credentials so the user can
@@ -790,9 +833,13 @@ esp_err_t ssh_client_connect(const ssh_config_t *config)
         ssh_cleanup();
         return SSH_ERR_HOSTKEY_UNKNOWN;
     }
-    if (strcmp(config->expected_fp, s_fingerprint) != 0) {
-        ESP_LOGE(TAG, "HOST KEY MISMATCH for %s (expected %s)",
-                 config->host, config->expected_fp);
+    /* An untyped pin predates key types: the fingerprint alone decides. */
+    const char *want_type = config->expected_type ? config->expected_type : "";
+    if (strcmp(config->expected_fp, s_fingerprint) != 0 ||
+        (want_type[0] && strcmp(want_type, s_hostkey_type) != 0)) {
+        ESP_LOGE(TAG, "HOST KEY MISMATCH for %s (expected %s %s)",
+                 config->host, want_type[0] ? want_type : "?",
+                 config->expected_fp);
         set_last_error("HOST KEY MISMATCH");
         ssh_cleanup();
         return SSH_ERR_HOSTKEY_MISMATCH;
@@ -1137,6 +1184,11 @@ int ssh_client_exit_status(void)
 const char *ssh_client_get_fingerprint(void)
 {
     return s_fingerprint;
+}
+
+const char *ssh_client_get_hostkey_type(void)
+{
+    return s_hostkey_type;
 }
 
 const char *ssh_client_last_error(void)

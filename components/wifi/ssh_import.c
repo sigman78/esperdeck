@@ -881,11 +881,9 @@ static esp_err_t post_delete(httpd_req_t *req)
                     strcmp(list[i].key_id, doomed.key_id) == 0) { shared = true; break; }
             if (!shared) storage_delete_key(doomed.key_id);
         }
-        bool host_shared = false;
-        for (int i = 0; i < n; i++)
-            if (list[i].port == doomed.port &&
-                strcmp(list[i].host, doomed.host) == 0) { host_shared = true; break; }
-        if (!host_shared) storage_known_host_delete(doomed.host, doomed.port);
+        /* The save pruned the pin unless another profile targets the
+         * host. It skips an empty set, so the last profile's pin goes here. */
+        if (n == 0) storage_known_host_delete(doomed.host, doomed.port);
     }
     free_profile_set(list);
     keystore_wipe(&doomed, sizeof(doomed));

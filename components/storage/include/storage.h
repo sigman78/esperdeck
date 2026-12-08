@@ -175,22 +175,26 @@ esp_err_t storage_wifi_save(const wifi_profile_t *profiles, int count);
 
 /* Settings go through the generic kv API in storage_kv.h. */
 
-/* Known SSH host keys (TOFU pinning). */
+/* Known SSH host keys (TOFU pinning). One pin per host:port; a profile
+ * save drops the pins no saved profile targets. */
+
+typedef struct {
+    char fp[65];        /* lowercase hex SHA256 of the host-key blob */
+    char type[40];      /* key type ("ssh-ed25519"); "" = pinned before types */
+} storage_host_pin_t;
 
 /**
- * Look up the pinned host-key fingerprint for host:port.
- *
- * @param fp_out    Buffer for the hex SHA256 fingerprint (>= 65 bytes).
+ * Look up the pin for host:port.
  * @return ESP_OK if found, ESP_ERR_NOT_FOUND if the host is unknown.
  */
 esp_err_t storage_known_host_get(const char *host, uint16_t port,
-                                 char *fp_out, size_t fp_len);
+                                 storage_host_pin_t *pin);
 
 /**
- * Pin (add or replace) the fingerprint for host:port in known_hosts.ini.
+ * Pin (add or replace) host:port. @p type may be NULL or "".
  */
 esp_err_t storage_known_host_set(const char *host, uint16_t port,
-                                 const char *fp_hex);
+                                 const char *fp_hex, const char *type);
 
 /**
  * Remove the pinned fingerprint for host:port.

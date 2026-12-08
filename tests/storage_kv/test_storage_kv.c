@@ -1,6 +1,8 @@
 /*
  * test_storage_kv.c — the generic key=value settings API (storage_kv.h):
  * load/save, defaults, ranges, sections, the atomic pair, reset registry.
+ * Also known_hosts.ini: typed pins, the list size, the prune on a profile
+ * save.
  */
 
 #include "unity.h"
@@ -63,7 +65,15 @@ static void write_text(const char *path, const char *text)
     fclose(f);
 }
 
-void setUp(void)    { remove(KV_PATH); }
+#define KH_PATH TEST_MOUNT "/known_hosts.ini"
+#define PROFILES_PATH TEST_MOUNT "/profiles.ini"
+
+void setUp(void)
+{
+    remove(KV_PATH);
+    remove(KH_PATH);
+    remove(PROFILES_PATH);
+}
 void tearDown(void) {}
 
 static void test_roundtrip_all_types(void)
@@ -291,6 +301,162 @@ static void test_reset_register_overflow(void)
     TEST_ASSERT_TRUE(full > 0);        /* ...and the cap holds   */
 }
 
+#define FP_A "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+#define FP_B "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+static int count_lines(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    int n = 0;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) n++;
+    fclose(f);
+    return n;
+}
+
+static void read_text(const char *path, char *buf, size_t cap)
+{
+    FILE *f = fopen(path, "r");
+    TEST_ASSERT_NOT_NULL(f);
+    const size_t n = fread(buf, 1, cap - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+}
+
+static conn_profile_t prof(const char *name, const char *host, uint16_t port)
+{
+    conn_profile_t p;
+    memset(&p, 0, sizeof(p));
+    snprintf(p.name, sizeof(p.name), "%s", name);
+    snprintf(p.host, sizeof(p.host), "%s", host);
+    snprintf(p.user, sizeof(p.user), "u");
+    p.port = port;
+    return p;
+}
+
+static void test_known_host_untyped_line_reads(void)
+{
+    write_text(KH_PATH, "pi:22=" FP_A "\n");
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("pi", 22, &pin));
+    TEST_ASSERT_EQUAL_STRING(FP_A, pin.fp);
+    TEST_ASSERT_EQUAL_STRING("", pin.type);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_known_host_get("pi", 23, &pin));
+}
+
+/* The hex leads the value, so older firmware that copies 64 characters
+ * still reads a typed line. */
+static void test_known_host_typed_line_hex_first(void)
+{
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+        storage_known_host_set("pi", 22, FP_A, "ssh-ed25519"));
+    char text[256];
+    read_text(KH_PATH, text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("pi:22=" FP_A " ssh-ed25519\n", text);
+
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("pi", 22, &pin));
+    TEST_ASSERT_EQUAL_STRING(FP_A, pin.fp);
+    TEST_ASSERT_EQUAL_STRING("ssh-ed25519", pin.type);
+}
+
+static void test_known_host_replace_in_place(void)
+{
+    storage_known_host_set("a", 22, FP_A, NULL);
+    storage_known_host_set("pi", 22, FP_A, "ssh-ed25519");
+    storage_known_host_set("c", 22, FP_A, "");
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+        storage_known_host_set("pi", 22, FP_B, "ecdsa-sha2-nistp256"));
+    TEST_ASSERT_EQUAL_INT(3, count_lines(KH_PATH));
+
+    storage_host_pin_t pin;
+    storage_known_host_get("pi", 22, &pin);
+    TEST_ASSERT_EQUAL_STRING(FP_B, pin.fp);
+    TEST_ASSERT_EQUAL_STRING("ecdsa-sha2-nistp256", pin.type);
+    storage_known_host_get("a", 22, &pin);
+    TEST_ASSERT_EQUAL_STRING("", pin.type);
+}
+
+static void test_known_host_rejects_spaces(void)
+{
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG,
+        storage_known_host_set("pi", 22, "aa bb", NULL));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG,
+        storage_known_host_set("pi", 22, FP_A, "ssh ed25519"));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG,
+        storage_known_host_set("pi", 22, "", NULL));
+}
+
+/* Every profile slot gets a pin (the old list held 16). */
+static void test_known_host_holds_every_profile(void)
+{
+    char host[16];
+    for (int i = 0; i < STORAGE_MAX_PROFILES; i++) {
+        snprintf(host, sizeof(host), "h%02d", i);
+        TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_set(host, 22, FP_A, NULL));
+    }
+    storage_host_pin_t pin;
+    for (int i = 0; i < STORAGE_MAX_PROFILES; i++) {
+        snprintf(host, sizeof(host), "h%02d", i);
+        TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get(host, 22, &pin));
+    }
+}
+
+static void test_known_host_full_list_drops_oldest(void)
+{
+    char host[16];
+    const int cap = 2 * STORAGE_MAX_PROFILES;
+    for (int i = 0; i <= cap; i++) {
+        snprintf(host, sizeof(host), "h%02d", i);
+        storage_known_host_set(host, 22, FP_A, NULL);
+    }
+    TEST_ASSERT_EQUAL_INT(cap, count_lines(KH_PATH));
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_known_host_get("h00", 22, &pin));
+    snprintf(host, sizeof(host), "h%02d", cap);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get(host, 22, &pin));
+}
+
+static void test_known_host_delete(void)
+{
+    storage_known_host_set("a", 22, FP_A, NULL);
+    storage_known_host_set("b", 22, FP_B, NULL);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_delete("a", 22));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_known_host_delete("a", 22));
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("b", 22, &pin));
+    TEST_ASSERT_EQUAL_INT(1, count_lines(KH_PATH));
+}
+
+/* A profile save drops pins no saved profile targets: a deleted
+ * profile, or an edited host or port. */
+static void test_profile_save_prunes_orphan_pins(void)
+{
+    storage_known_host_set("a", 22, FP_A, NULL);
+    storage_known_host_set("b", 22, FP_A, NULL);
+    storage_known_host_set("c", 2222, FP_A, NULL);
+    storage_known_host_set("c", 22, FP_A, NULL);
+    const conn_profile_t set[] = { prof("one", "a", 22), prof("two", "c", 2222) };
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profiles(set, 2));
+
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("a", 22, &pin));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("c", 2222, &pin));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_known_host_get("b", 22, &pin));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, storage_known_host_get("c", 22, &pin));
+}
+
+/* The prune skips an empty set. The built-in "(default)" host lives only
+ * while profiles.ini is empty, and its pin must survive. */
+static void test_profile_save_empty_set_keeps_pins(void)
+{
+    storage_known_host_set("a", 22, FP_A, NULL);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_save_profiles(NULL, 0));
+    storage_host_pin_t pin;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, storage_known_host_get("a", 22, &pin));
+}
+
 int main(void)
 {
     storage_init();
@@ -310,6 +476,15 @@ int main(void)
     RUN_TEST(test_overlong_line_skipped_whole);
     RUN_TEST(test_long_section_name_rejected);
     RUN_TEST(test_atomic_open_rejects_long_path);
+    RUN_TEST(test_known_host_untyped_line_reads);
+    RUN_TEST(test_known_host_typed_line_hex_first);
+    RUN_TEST(test_known_host_replace_in_place);
+    RUN_TEST(test_known_host_rejects_spaces);
+    RUN_TEST(test_known_host_holds_every_profile);
+    RUN_TEST(test_known_host_full_list_drops_oldest);
+    RUN_TEST(test_known_host_delete);
+    RUN_TEST(test_profile_save_prunes_orphan_pins);
+    RUN_TEST(test_profile_save_empty_set_keeps_pins);
     RUN_TEST(test_reset_register_overflow);   /* fills the registry — last */
     return UNITY_END();
 }
