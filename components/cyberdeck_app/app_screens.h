@@ -168,6 +168,9 @@ bool        saver_toggle(int i);
 /** The names of the savers that are on, with commas between: the "on"
  *  value of [saver]. A name that does not fit whole stays out. */
 void        saver_on_list(char *buf, size_t sz);
+/** The master switch: off, the saver never comes up. */
+bool        saver_enabled(void);
+void        saver_set_enabled(bool on);
 
 extern const nav_screen_t pairing_screen;
 void enter_pairing(uint64_t now);

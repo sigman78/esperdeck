@@ -41,6 +41,7 @@ const storage_kv_field_t app_fx_fields[] = {
 
 const storage_kv_field_t app_saver_fields[] = {
     { "idle_min", offsetof(app_saver_cfg_t, idle_min), STORAGE_KV_U32, 0, 1, 60 },
+    { "enabled", offsetof(app_saver_cfg_t, enabled), STORAGE_KV_BOOL, 0, 0, 0 },
     { "on", offsetof(app_saver_cfg_t, on), STORAGE_KV_STR,
       sizeof(((app_saver_cfg_t *)0)->on), 0, 0 },
     { NULL, 0, 0, 0, 0, 0 },
@@ -264,6 +265,12 @@ bool app_settings_saver_toggle(int idx)
     return true;
 }
 
+void app_settings_saver_enable_flip(void)
+{
+    saver_set_enabled(!saver_enabled());
+    s_dirty |= DIRTY_SAVER;
+}
+
 static const char *const NOTIFY_L[] = { "off", "quiet", "popup" };
 static const uint8_t     POPUP_S[]  = { 4, 8, 15, 0 };
 static const char *const POPUP_L[]  = { "4 s", "8 s", "15 s", "stay" };
@@ -381,7 +388,8 @@ void app_settings_idle_flush(void)
     }
     if ((s_dirty & DIRTY_SAVER) && !(s_hold & APP_SETTINGS_HOLD_SYS)) {
         s_dirty &= (uint8_t)~DIRTY_SAVER;
-        app_saver_cfg_t sv = { .idle_min = session_guard_idle_min() };
+        app_saver_cfg_t sv = { .idle_min = session_guard_idle_min(),
+                               .enabled  = saver_enabled() };
         saver_on_list(sv.on, sizeof sv.on);
         storage_kv_save(cyberdeck_settings_ini, app_saver_section,
                         app_saver_fields, &sv);

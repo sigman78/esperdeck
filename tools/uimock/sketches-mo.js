@@ -917,20 +917,19 @@ const MO_SETUP = [
       open: (st, n, app) => { st.kbdi = n; app.go('mo-kbd'); } }, items: [
     { t: 'act', label: 'Pair keyboard', nav: true },
     { t: 'act', label: 'Forget all', accent: C.RED, danger: true, ask: 'Forget every paired keyboard?' }] },
-  { name: 'CRT FX', note: 'scanlines, phosphor', items: [
+  { name: 'CRT FX', note: 'on', items: [
     { t: 'toggle', key: 'scan', label: 'Scanlines', init: true },
     { t: 'toggle', key: 'pop', label: 'Bold pop', init: true },
     { t: 'pick', key: 'phos', label: 'Phosphor', set: ['color', 'green', 'amber'], init: 0 }] },
-  { name: 'Motion FX', note: 'wobble, wipe, static', items: [
+  { name: 'Motion FX', note: 'on', items: [
     { t: 'pick', key: 'wob', label: 'Wobble', set: ['off', 'subtle', 'medium', 'deep'], init: 2 },
     { t: 'pick', key: 'wipe', label: 'Wipe in', set: ['off', '0.3 s', '0.6 s'], init: 1 },
     { t: 'pick', key: 'coll', label: 'Collapse', set: ['off', '0.2 s', '0.5 s'], init: 1 },
     { t: 'pick', key: 'stat', label: 'Static', set: ['off', 'light', 'heavy'], init: 1 }] },
-  { name: 'System', note: 'saver, reset', items: [
+  { name: 'System', note: 'font, reset', items: [
     { t: 'pick', key: 'font', label: 'Font size', set: ['8x16', '10x20', '12x24'], init: 2,
       ask: (v) => ({ title: `Restart with the ${v} font?`, verb: 'Restart', accent: C.AMBER,
         lines: ['The deck restarts to change the font.', 'An open session ends.'] }) },
-    { t: 'pick', key: 'saver', label: 'Saver + lock', unit: 'min', set: ['1', '3', '5', '10', '30'], init: 2 },
     { t: 'toggle', key: 'edge', label: 'Edge scroll', init: false },
     { t: 'pick', key: 'ntf', label: 'Notifications', set: ['off', 'quiet', 'popup'], init: 2 },
     { t: 'pick', key: 'ntft', label: 'Popup time', set: ['4 s', '8 s', '15 s', 'stay'], init: 1 },
@@ -940,8 +939,12 @@ const MO_SETUP = [
   { name: 'Keystore', note: 'unlocked', stack: true, items: [
     { t: 'act', label: 'Lock deck', go: 'mo-unlock' }, { t: 'act', label: 'Change code', nav: true },
     { t: 'act', label: 'Remove code', accent: C.RED, danger: true, nav: true, go: 'mo-unlock' }] },
-  { name: 'Saver', note: '3 of 5 in turn', items: [],
-    list: { minW: 24, empty: '', rows: moSaverRows, open: moSaverTap } },
+  // The timeout also sets the idle lock, so it stays live with the saver off.
+  { name: 'Saver', note: 'on', items: [
+    { t: 'toggle', key: 'sv', label: 'Saver', init: true },
+    { t: 'pick', key: 'saver', label: 'Saver + lock', unit: 'min', set: ['1', '3', '5', '10', '30'], init: 2 }],
+    list: { minW: 24, empty: '', rows: moSaverRows, open: moSaverTap,
+      off: (st) => !!st.opt && st.opt.sv === false } },
   // Not on the hub: System's Status item opens it, and so does Settings on
   // the status page. `up` is the section Back returns to.
   { name: 'Status', sub: true, up: 5, items: [
@@ -2249,6 +2252,7 @@ export const MO_GATE = [
     pose: { focus: MO_ID.OPT + 48 } },
   { name: 'mo-section-keystore', sketch: 'mo-section', state: () => ({ cat: 6 }), pose: { focus: MO_ID.OPT + 16 } },
   { name: 'mo-section-saver', sketch: 'mo-section', state: () => ({ cat: 7, tileFocus: true }) },
+  { name: 'mo-section-saver-off', sketch: 'mo-section', state: () => ({ cat: 7, opt: { sv: false } }) },
   { name: 'mo-section-hosts', sketch: 'mo-section', state: () => ({ cat: 0 }) },
   { name: 'mo-section-hosts-few', sketch: 'mo-section',
     state: () => ({ cat: 0, hosts: PROFILES.slice(0, 5) }) },

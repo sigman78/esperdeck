@@ -174,39 +174,50 @@ SCENARIOS = {
         "|expect-text:HomeAP|expect-no-text:127.0.0.1|key:esc|wait:500"
         "|expect:home|quit",
     # Hub tiles, row-major, three columns: Hosts, Wi-Fi, Keyboard (off),
-    # CRT FX, Motion FX, System, Keystore. Two switches flip and a
-    # chip picks Phosphor: the CRT FX note then reads "phosphor".
+    # CRT FX, Motion FX, System, Keystore, Saver. An FX tile says "on"
+    # while any of its effects is on. Two switches flip and a chip picks
+    # Phosphor. System no longer holds the saver timeout.
     "config-pages":
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
-        "|wait:500|expect:menu|expect-text:scanlines, bold pop"
+        "|wait:500|expect:menu|expect-no-text:scanlines"
         "|key:down|key:enter|wait:300|expect-text:Setup / CRT FX"
         "|key:enter|wait:200|key:down|key:enter|wait:200"
         "|key:down|key:left|key:left|key:left|key:right|key:enter|wait:200"
-        "|key:esc|wait:400|expect-text:phosphor"
+        "|key:esc|wait:400|expect-no-text:phosphor"
         "|key:right|key:enter|wait:300|expect-text:Setup / Motion FX"
         "|expect-text:Wobble|key:esc|wait:300|key:right|key:enter|wait:300"
-        "|expect-text:Setup / System|expect-text:Font size|key:esc|wait:300"
+        "|expect-text:Setup / System|expect-text:Font size"
+        "|expect-no-text:Saver + lock|key:esc|wait:300"
         "|expect:menu|key:esc|wait:500|expect:home|quit",
     # A switch shows its new word at once.
     "config-switch":
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:right|key:right|key:enter"
-        "|wait:300|expect-text:Setup / System|key:down|key:down|key:left"
+        "|wait:300|expect-text:Setup / System|key:down|key:left"
         "|expect-text:On"
         "|key:enter|wait:300|expect-text:Off|key:enter|wait:300"
         "|expect-text:On|key:esc|wait:300|key:esc|wait:500|expect:home|quit",
+    # The Saver page holds the switch and the timeout. Off, the hub tile
+    # says so and an idle HOME stays up.
+    "config-saver":
+        "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
+        "|wait:500|expect:menu|key:down|key:down|key:right|key:enter"
+        "|wait:300|expect-text:Setup / Saver|expect-text:Saver + lock"
+        "|expect-text:On|key:enter|wait:300|expect-text:Off"
+        "|key:esc|wait:400|expect:menu|key:esc|wait:500|expect:home"
+        "|wait:185000|expect:home|quit",
     # A destructive action asks on its own page; Cancel is the default.
     # A new font size asks too, and the active size does nothing.
     "config-destructive":
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:right|key:right|key:enter"
         "|wait:300|expect-text:Setup / System|key:down|key:down|key:down"
-        "|key:down|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
+        "|key:down|key:down|key:left|key:enter|wait:300|expect:ask"
         "|expect-text:Clear every pinned host key?|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System"
         "|key:enter|wait:300|expect:ask|key:right|key:enter|wait:300"
         "|expect:menu|expect-text:Setup / System|expect-text:host keys"
-        "|key:up|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300"
+        "|key:up|key:up|key:up|key:up|key:up|key:enter|wait:300"
         "|expect:menu"
         "|key:right|key:enter|wait:300|expect:ask"
         "|expect-text:Restart with the 10x20 font?|key:esc|wait:300"
@@ -328,7 +339,7 @@ SCENARIOS = {
     "notes-stay":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
         "|expect-text:Setup / System|expect-text:Popup time"
-        "|key:down|key:down|key:down|key:down|key:right|key:right"
+        "|key:down|key:down|key:down|key:right|key:right"
         "|key:right|key:enter|wait:300|key:esc|wait:300|key:esc|wait:500"
         "|expect:home|session:up|wait:3500|feed:\\e]9;stayhere\\a"
         "|wait:16500|expect-text:stayhere|key:f12|wait:300"
@@ -344,7 +355,7 @@ SCENARIOS = {
         "|feed:\\e]9;cardup\\a|wait:200|expect-text:cardup|key:f12"
         "|wait:300|key:down|key:enter|wait:500|key:down|key:right"
         "|key:right|key:enter|wait:300|expect-text:Setup / System"
-        "|key:down|key:down|key:down|key:right|key:enter|wait:300"
+        "|key:down|key:down|key:right|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:300|key:esc|wait:300"
         "|expect-stack:session|feed:\\e]9;quietone\\a|wait:300"
         "|expect-no-text:quietone|expect-notes:2,2,0|key:f12|wait:300"
@@ -411,7 +422,7 @@ SCENARIOS = {
     "notes-off":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
         "|expect-text:Setup / System|expect-text:Notifications"
-        "|key:down|key:down|key:down|key:enter|wait:300"
+        "|key:down|key:down|key:enter|wait:300"
         "|key:esc|wait:300|key:esc|wait:500|expect:home|session:up|wait:300"
         "|feed:\\e]9;one\\a|wait:200|expect-notes:0,0,0|key:f12|wait:300"
         "|expect-text:off|key:right|key:enter|wait:300"
@@ -591,17 +602,22 @@ SCENARIOS = {
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:down|key:right|key:enter"
         "|wait:300|expect-text:Setup / Saver|expect-text:paints the clock"
+        "|key:down|key:down|key:left|key:left"
         "|key:right|key:enter|wait:300|key:left|key:enter|wait:300"
-        "|key:esc|wait:300|expect-text:fire|key:esc|wait:500|expect:home"
+        "|key:esc|wait:300|expect:menu|key:esc|wait:500|expect:home"
         "|wait:185000|expect:saver|expect-saver:fire|quit",
     # An untick of the only ticked saver changes nothing.
     "saver-last-stays":
         "key:esc|wait:400|expect:home|key:up|key:right|key:enter"
         "|wait:500|expect:menu|key:down|key:down|key:right|key:enter"
-        "|wait:300|expect-text:Setup / Saver|key:enter|wait:300"
+        "|wait:300|expect-text:Setup / Saver|key:down|key:down|key:left"
+        "|key:left|key:enter|wait:300"
         "|expect-text:one saver stays on|key:esc|wait:300|key:esc"
         "|wait:500|expect:home|wait:185000|expect:saver"
         "|expect-saver:rain|quit",
+    # A saver switched off in settings.ini stays down over an idle HOME.
+    "saver-off-load":
+        "key:esc|wait:400|expect:home|wait:185000|expect:home|quit",
     # The deck reads the list from settings.ini at start.
     "saver-on-load":
         "key:esc|wait:400|expect:home|wait:185000|expect:saver"
@@ -907,7 +923,7 @@ SCENARIOS = {
     "pbar-setting":
         HUB + "|key:down|key:right|key:right|key:enter|wait:300"
         "|expect-text:Setup / System|expect-no-text:Progress bar"
-        "|key:down|key:down|key:down|key:down|key:down|key:enter"
+        "|key:down|key:down|key:down|key:down|key:enter"
         "|wait:300|expect-text:Setup / Status|expect-text:Tree peek"
         "|key:enter|wait:300|key:esc|wait:300|expect-text:Setup / System"
         "|key:enter|wait:300|expect-text:Setup / Status|key:esc|wait:300"
@@ -1372,6 +1388,7 @@ FIXTURE_FILES["peek-open"] = {"settings.ini": "[status]\nbar=1\n"}
 FIXTURE_FILES["peek-off"] = {"settings.ini": "[status]\npeek=0\n"}
 FIXTURE_FILES["notes-card-motion"] = FIXTURE_FILES["notes-load"]
 FIXTURE_FILES["saver-on-load"] = {"settings.ini": "[saver]\non=life\n"}
+FIXTURE_FILES["saver-off-load"] = {"settings.ini": "[saver]\nenabled=0\n"}
 FIXTURE_FILES["saver-on-unknown"] = {"settings.ini": "[saver]\non=bogus,mix\n"}
 FIXTURE_FILES["saver-turns"] = {"settings.ini": "[saver]\non=fire, snow\n"}
 FIXTURE_FILES["keys-rebind"] = {"settings.ini": "[keys]\nmenu=Super+M\n"}
@@ -1379,6 +1396,7 @@ FIXTURE_FILES["keys-rebind"] = {"settings.ini": "[keys]\nmenu=Super+M\n"}
 # Lines a scenario must leave in a section of settings.ini.
 FIXTURE_WROTE = {
     "notes-stay": ("notify", "popup_s=0"),
+    "config-saver": ("saver", "enabled=0"),
     "notes-quiet": ("notify", "mode=1"),
     "notes-off": ("notify", "mode=0"),
     "saver-tick": ("saver", "on=fire"),
