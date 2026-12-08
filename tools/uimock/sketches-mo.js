@@ -604,7 +604,7 @@ function moHost(ui, app) {
 function moConfirm(ui, app) {
   const st = app.state, pg = moPage(ui), p = moHostOf(st);
   const ask = st.ask || { title: `Delete ${p.name}?`, verb: 'Delete',
-    lines: ['The entry and its stored password go.', 'The pinned host key stays.'] };
+    lines: ['The entry and its stored password go.', 'Its pinned host key goes too.'] };
   const accent = ask.accent || C.RED, yes = ask.yes || (() => app.home());
   const area = rect(pg.body.x, pg.header.y, pg.body.w, pg.header.h + pg.body.h);
   const box = center(area, Math.min(area.w, 46), 9), card = cutTop(box, 6);
@@ -1369,7 +1369,7 @@ function moHostKey(ui, app, changed) {
   const fp = cutTop(body, 5);
   moSlab(ui, fp, moLook(ui, 0, {}));
   ui.pen(MO_LABEL);
-  ui.text(rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), 'SHA256', S.PANEL_MUTED, LEFT);
+  ui.text(rect(fp.x + 2, fp.y + 1, fp.w - 4, 1), 'SHA256  ssh-ed25519', S.PANEL_MUTED, LEFT);
   ui.pen(C.WHITE);
   for (let i = 0; i < 2; i++) {
     const groups = [];

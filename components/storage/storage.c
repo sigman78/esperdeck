@@ -421,9 +421,27 @@ esp_err_t storage_save_profiles_renamed(const conn_profile_t *profiles, int coun
     return storage_save_profile_edit(profiles, count, slot, prev_name, NULL);
 }
 
+static void known_hosts_prune(const conn_profile_t *profiles, int count);
+static esp_err_t profiles_save(const conn_profile_t *profiles, int count,
+                               int slot, const char *prev_name,
+                               const char *command);
+
+/* Every profile save ends here. A deleted profile, or an edited host or
+ * port, leaves a pin no profile targets. The prune drops it. */
 esp_err_t storage_save_profile_edit(const conn_profile_t *profiles, int count,
                                     int slot, const char *prev_name,
                                     const char *command)
+{
+    const esp_err_t e = profiles_save(profiles, count, slot, prev_name, command);
+    if (e == ESP_OK)
+        known_hosts_prune(profiles, count > STORAGE_MAX_PROFILES
+                                        ? STORAGE_MAX_PROFILES : count);
+    return e;
+}
+
+static esp_err_t profiles_save(const conn_profile_t *profiles, int count,
+                               int slot, const char *prev_name,
+                               const char *command)
 {
     if (command && !storage_command_valid(command)) return ESP_ERR_INVALID_ARG;
     /* Secrets-under-MK: with an UNLOCKED store, passwords divert into the
@@ -823,44 +841,99 @@ esp_err_t storage_reset_register(const char *filename)
     return ESP_OK;
 }
 
-/* Known SSH host keys: known_hosts.ini, flat "host:port=fp" lines. */
+/* Known SSH host keys: known_hosts.ini, "host:port=<hex fp>[ <key type>]".
+ * The hex leads so older firmware, which reads the value into 65 bytes,
+ * still matches a typed line. */
 
-#define KNOWN_HOSTS_MAX 16
+/* Room for every profile plus orphans left by older firmware, until the
+ * next profile save prunes them. */
+#define KNOWN_HOSTS_MAX (2 * STORAGE_MAX_PROFILES)
 
-/* In-RAM copy of known_hosts.ini for read-modify-write. ~3.6 KB: heap, not
- * stack. known_host_set/delete are reachable from the 6 KB httpd worker
- * task (web profile manager). A stack copy of this size would overflow
- * that task. */
+/* ~9 KB, PSRAM heap: set/delete/prune run on the 6 KB httpd worker too. */
 typedef struct {
+    int  n;
     char keys[KNOWN_HOSTS_MAX][96];
     char vals[KNOWN_HOSTS_MAX][128];
 } known_hosts_t;
-
-static known_hosts_t *known_hosts_alloc(void)
-{
-    return heap_caps_malloc(sizeof(known_hosts_t),
-                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-}
 
 static void known_hosts_path(char *buf, size_t bufsz)
 {
     snprintf(buf, bufsz, "%s/known_hosts.ini", storage_platform_mount_point());
 }
 
-esp_err_t storage_known_host_get(const char *host, uint16_t port,
-                                 char *fp_out, size_t fp_len)
+static void known_host_key(char *buf, size_t bufsz, const char *host,
+                           uint16_t port)
 {
-    if (!host || !fp_out || fp_len == 0) return ESP_ERR_INVALID_ARG;
+    snprintf(buf, bufsz, "%s:%u", host, (unsigned)port);
+}
+
+static void pin_parse(const char *val, storage_host_pin_t *pin)
+{
+    const size_t n = strcspn(val, " ");
+    snprintf(pin->fp, sizeof(pin->fp), "%.*s", (int)n, val);
+    const char *t = val + n;
+    while (*t == ' ') t++;
+    snprintf(pin->type, sizeof(pin->type), "%s", t);
+}
+
+/* NULL only when out of memory; a missing file loads as empty. */
+static known_hosts_t *known_hosts_load(void)
+{
+    known_hosts_t *kh = heap_caps_malloc(sizeof(known_hosts_t),
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!kh) return NULL;
+    kh->n = 0;
+    char path[STORAGE_PATH_CAPACITY(128)];
+    known_hosts_path(path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f) return kh;
+    char line[256];
+    while (kh->n < KNOWN_HOSTS_MAX && fgets(line, sizeof(line), f)) {
+        rtrim(line);
+        if (parse_kv(line, kh->keys[kh->n], sizeof(kh->keys[0]),
+                     kh->vals[kh->n], sizeof(kh->vals[0])))
+            kh->n++;
+    }
+    fclose(f);
+    return kh;
+}
+
+/* Writes and frees @p kh. */
+static esp_err_t known_hosts_save(known_hosts_t *kh)
+{
+    char path[STORAGE_PATH_CAPACITY(128)];
+    known_hosts_path(path, sizeof(path));
+    storage_atomic_file_t af;
+    FILE *f = storage_atomic_open(&af, path);
+    if (!f) { free(kh); return ESP_FAIL; }
+    for (int i = 0; i < kh->n; i++)
+        fprintf(f, "%s=%s\n", kh->keys[i], kh->vals[i]);
+    free(kh);
+    return storage_atomic_close(&af) == ESP_OK ? ESP_OK : ESP_FAIL;
+}
+
+/* Drops row @p i, keeping the order. */
+static void known_hosts_drop(known_hosts_t *kh, int i)
+{
+    const size_t tail = (size_t)(kh->n - i - 1);
+    memmove(kh->keys[i], kh->keys[i + 1], tail * sizeof(kh->keys[0]));
+    memmove(kh->vals[i], kh->vals[i + 1], tail * sizeof(kh->vals[0]));
+    kh->n--;
+}
+
+esp_err_t storage_known_host_get(const char *host, uint16_t port,
+                                 storage_host_pin_t *pin)
+{
+    if (!host || !pin) return ESP_ERR_INVALID_ARG;
+    pin->fp[0] = pin->type[0] = '\0';
 
     char path[STORAGE_PATH_CAPACITY(128)];
     known_hosts_path(path, sizeof(path));
-
     FILE *f = fopen(path, "r");
     if (!f) return ESP_ERR_NOT_FOUND;
 
     char want[96];
-    snprintf(want, sizeof(want), "%s:%u", host, (unsigned)port);
-
+    known_host_key(want, sizeof(want), host, port);
     char line[256];
     while (fgets(line, sizeof(line), f)) {
         rtrim(line);
@@ -868,7 +941,7 @@ esp_err_t storage_known_host_get(const char *host, uint16_t port,
         if (!parse_kv(line, key, sizeof(key), val, sizeof(val))) continue;
         if (strcmp(key, want) == 0) {
             fclose(f);
-            snprintf(fp_out, fp_len, "%s", val);
+            pin_parse(val, pin);
             return ESP_OK;
         }
     }
@@ -877,59 +950,29 @@ esp_err_t storage_known_host_get(const char *host, uint16_t port,
 }
 
 esp_err_t storage_known_host_set(const char *host, uint16_t port,
-                                 const char *fp_hex)
+                                 const char *fp_hex, const char *type)
 {
-    if (!host || !fp_hex) return ESP_ERR_INVALID_ARG;
+    if (!host || !fp_hex || !fp_hex[0] || strchr(fp_hex, ' ') ||
+        (type && strchr(type, ' ')))
+        return ESP_ERR_INVALID_ARG;
 
-    char path[STORAGE_PATH_CAPACITY(128)];
-    known_hosts_path(path, sizeof(path));
-
-    /* Read existing entries so we can replace in place */
-    known_hosts_t *kh = known_hosts_alloc();
+    known_hosts_t *kh = known_hosts_load();
     if (!kh) return ESP_ERR_NO_MEM;
-    int n = 0;
-
-    FILE *f = fopen(path, "r");
-    if (f) {
-        char line[256];
-        while (fgets(line, sizeof(line), f) && n < KNOWN_HOSTS_MAX) {
-            rtrim(line);
-            if (!parse_kv(line, kh->keys[n], sizeof(kh->keys[n]),
-                          kh->vals[n], sizeof(kh->vals[n]))) continue;
-            n++;
-        }
-        fclose(f);
-    }
 
     char want[96];
-    snprintf(want, sizeof(want), "%s:%u", host, (unsigned)port);
-
+    known_host_key(want, sizeof(want), host, port);
     int idx = -1;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < kh->n; i++)
         if (strcmp(kh->keys[i], want) == 0) { idx = i; break; }
-    }
     if (idx < 0) {
-        if (n >= KNOWN_HOSTS_MAX) {
-            /* Drop the first (oldest) entry */
-            memmove(kh->keys[0], kh->keys[1],
-                    sizeof(kh->keys[0]) * (KNOWN_HOSTS_MAX - 1));
-            memmove(kh->vals[0], kh->vals[1],
-                    sizeof(kh->vals[0]) * (KNOWN_HOSTS_MAX - 1));
-            n = KNOWN_HOSTS_MAX - 1;
-        }
-        idx = n++;
+        if (kh->n >= KNOWN_HOSTS_MAX) known_hosts_drop(kh, 0);   /* oldest */
+        idx = kh->n++;
     }
-    snprintf(kh->keys[idx], sizeof(kh->keys[idx]), "%s", want);
-    snprintf(kh->vals[idx], sizeof(kh->vals[idx]), "%s", fp_hex);
+    snprintf(kh->keys[idx], sizeof(kh->keys[0]), "%s", want);
+    snprintf(kh->vals[idx], sizeof(kh->vals[0]), "%s%s%s", fp_hex,
+             type && type[0] ? " " : "", type ? type : "");
 
-    storage_atomic_file_t af;
-    f = storage_atomic_open(&af, path);
-    if (!f) { free(kh); return ESP_FAIL; }
-    for (int i = 0; i < n; i++)
-        fprintf(f, "%s=%s\n", kh->keys[i], kh->vals[i]);
-    free(kh);
-    if (storage_atomic_close(&af) != ESP_OK) return ESP_FAIL;
-
+    if (known_hosts_save(kh) != ESP_OK) return ESP_FAIL;
     ESP_LOGI(TAG, "Pinned host key for %s", want);
     return ESP_OK;
 }
@@ -938,49 +981,45 @@ esp_err_t storage_known_host_delete(const char *host, uint16_t port)
 {
     if (!host) return ESP_ERR_INVALID_ARG;
 
-    char path[STORAGE_PATH_CAPACITY(128)];
-    known_hosts_path(path, sizeof(path));
-
-    FILE *f = fopen(path, "r");
-    if (!f) return ESP_ERR_NOT_FOUND;
-
-    known_hosts_t *kh = known_hosts_alloc();
-    if (!kh) { fclose(f); return ESP_ERR_NO_MEM; }
-    int n = 0;
-
-    char line[256];
-    while (fgets(line, sizeof(line), f) && n < KNOWN_HOSTS_MAX) {
-        rtrim(line);
-        if (!parse_kv(line, kh->keys[n], sizeof(kh->keys[n]),
-                      kh->vals[n], sizeof(kh->vals[n]))) continue;
-        n++;
-    }
-    fclose(f);
+    known_hosts_t *kh = known_hosts_load();
+    if (!kh) return ESP_ERR_NO_MEM;
 
     char want[96];
-    snprintf(want, sizeof(want), "%s:%u", host, (unsigned)port);
+    known_host_key(want, sizeof(want), host, port);
+    const int before = kh->n;
+    for (int i = kh->n - 1; i >= 0; i--)
+        if (strcmp(kh->keys[i], want) == 0) known_hosts_drop(kh, i);
+    if (kh->n == before) { free(kh); return ESP_ERR_NOT_FOUND; }
 
-    int w = 0;
-    for (int i = 0; i < n; i++) {
-        if (strcmp(kh->keys[i], want) == 0) continue;
-        if (w != i) {
-            memcpy(kh->keys[w], kh->keys[i], sizeof(kh->keys[0]));
-            memcpy(kh->vals[w], kh->vals[i], sizeof(kh->vals[0]));
-        }
-        w++;
-    }
-    if (w == n) { free(kh); return ESP_ERR_NOT_FOUND; }
-
-    storage_atomic_file_t af;
-    f = storage_atomic_open(&af, path);
-    if (!f) { free(kh); return ESP_FAIL; }
-    for (int i = 0; i < w; i++)
-        fprintf(f, "%s=%s\n", kh->keys[i], kh->vals[i]);
-    free(kh);
-    if (storage_atomic_close(&af) != ESP_OK) return ESP_FAIL;
-
+    if (known_hosts_save(kh) != ESP_OK) return ESP_FAIL;
     ESP_LOGI(TAG, "Unpinned host key for %s", want);
     return ESP_OK;
+}
+
+/* Drops every pin no profile in the saved set targets. It skips an empty
+ * set: the Kconfig "(default)" host lives only while profiles.ini is
+ * empty, and its pin must survive. */
+static void known_hosts_prune(const conn_profile_t *profiles, int count)
+{
+    if (!profiles || count <= 0) return;
+    known_hosts_t *kh = known_hosts_load();
+    if (!kh) return;
+
+    const int before = kh->n;
+    char key[96];
+    for (int i = kh->n - 1; i >= 0; i--) {
+        bool used = false;
+        for (int j = 0; j < count && !used; j++) {
+            known_host_key(key, sizeof(key), profiles[j].host, profiles[j].port);
+            used = strcmp(kh->keys[i], key) == 0;
+        }
+        if (!used) known_hosts_drop(kh, i);
+    }
+    if (kh->n == before) { free(kh); return; }
+
+    const int dropped = before - kh->n;
+    if (known_hosts_save(kh) == ESP_OK)
+        ESP_LOGI(TAG, "Pruned %d orphan host key(s)", dropped);
 }
 
 const conn_profile_t *storage_find_profile(const conn_profile_t *profiles,

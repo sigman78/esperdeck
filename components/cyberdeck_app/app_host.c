@@ -46,7 +46,8 @@ static void render_host(uint64_t now)
     const conn_profile_t *p = &app.profiles[s_host.idx];
     const bool stored = s_host.idx < app.stored_count;
 
-    char addr[96], sign[64], pin[32], hex[128];
+    char addr[96], sign[64], pin[32];
+    storage_host_pin_t hk;
     snprintf(addr, sizeof addr, "%s  port %u", p->host, (unsigned)p->port);
     if (p->auth == STORAGE_AUTH_KEY)
         snprintf(sign, sizeof sign, "key %s", p->key_id);
@@ -56,9 +57,8 @@ static void render_host(uint64_t now)
                  p->password[0] ? "password, stored"
                  : keystore_state() == KEYSTORE_LOCKED ? "password, locked"
                  : "password, none");
-    const bool pinned = storage_known_host_get(p->host, p->port, hex,
-                                               sizeof hex) == ESP_OK;
-    if (pinned) short_print(hex, pin, sizeof pin);
+    const bool pinned = storage_known_host_get(p->host, p->port, &hk) == ESP_OK;
+    if (pinned) short_print(hk.fp, pin, sizeof pin);
 
     const ui_info_row_t rows[4] = {
         { .label = "Address", .value = addr },
@@ -158,11 +158,10 @@ bool profile_key_unshared(int idx)
 }
 
 /* Delete the stored profile at @p idx, plus its key files and TOFU
- * host pin. It deletes the files only if no other profile still
- * references them. @p keep_pin leaves the pin in place. This never
- * touches a live session, which runs on the connect module's snapshot
- * instead. */
-esp_err_t profile_delete_at(int idx, bool keep_pin)
+ * host pin. It deletes them only if no other profile still references
+ * them. This never touches a live session, which runs on the connect
+ * module's snapshot instead. */
+esp_err_t profile_delete_at(int idx)
 {
     if (idx < 0 || idx >= app.stored_count) return ESP_ERR_INVALID_ARG;
     conn_profile_t doomed = app.profiles[idx];
@@ -185,14 +184,9 @@ esp_err_t profile_delete_at(int idx, bool keep_pin)
     keystore_wipe(&set[n], sizeof set[n]);   /* the vacated tail row */
     if (key_goes) storage_delete_key(doomed.key_id);
 
-    /* Drop the host's pin too when no surviving profile targets it; a
-     * re-added profile then gets a fresh TOFU prompt. */
-    bool host_shared = false;
-    for (int i = 0; i < n; i++)
-        if (set[i].port == doomed.port &&
-            strcmp(set[i].host, doomed.host) == 0) { host_shared = true; break; }
-    if (!host_shared && !keep_pin)
-        storage_known_host_delete(doomed.host, doomed.port);
+    /* The save above pruned the pin unless another profile targets the
+     * host. It skips an empty set, so the last profile's pin goes here. */
+    if (n == 0) storage_known_host_delete(doomed.host, doomed.port);
 
     keystore_wipe(&doomed, sizeof doomed);
     load_profiles();
@@ -202,7 +196,7 @@ esp_err_t profile_delete_at(int idx, bool keep_pin)
 static void host_delete_yes(intptr_t arg, uint64_t now)
 {
     /* The question popped itself: a failure leaves the host page up. */
-    if (profile_delete_at((int)arg, true) != ESP_OK) {   /* pin stays */
+    if (profile_delete_at((int)arg) != ESP_OK) {
         toast(now, "delete failed");
         nav_invalidate();
         return;
@@ -224,6 +218,10 @@ static void host_ask_delete(uint64_t now)
     const conn_profile_t *p = &app.profiles[s_host.idx];
     char title[64];
     snprintf(title, sizeof title, "Delete %s?", p->name);
+    bool host_shared = false;
+    for (int i = 0; i < app.stored_count && !host_shared; i++)
+        host_shared = i != s_host.idx && app.profiles[i].port == p->port &&
+                      strcmp(app.profiles[i].host, p->host) == 0;
     const char *what =
         profile_key_unshared(s_host.idx) ? "The entry and its SSH key files go."
       : p->auth == STORAGE_AUTH_KEY      ? "The entry goes. Its key stays in use."
@@ -231,7 +229,8 @@ static void host_ask_delete(uint64_t now)
     ask_open(&(ask_t){
         .title = title,
         .line1 = what,
-        .line2 = "The pinned host key stays.",
+        .line2 = host_shared ? "Another entry keeps its host key."
+                             : "Its pinned host key goes too.",
         .verb = "Delete", .accent = OVERLAY_COL_RED,
         .yes = host_delete_yes, .arg = s_host.idx,
     }, now);

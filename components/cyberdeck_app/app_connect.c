@@ -342,11 +342,12 @@ void connect_resume_active(uint64_t now)
     show_connecting(now);
 }
 
-/* Re-arm a connect to the active snapshot with @p fp pre-pinned — the
- * hostkey prompt's trust path (explicit user action, not a retry). */
-void connect_arm_pinned(const char *fp, uint64_t now)
+/* Re-arm a connect to the active snapshot with @p fp (key @p type)
+ * pre-pinned — the hostkey prompt's trust path (explicit user action, not
+ * a retry). */
+void connect_arm_pinned(const char *fp, const char *type, uint64_t now)
 {
-    ssh_session_rearm_pinned(fp, now);
+    ssh_session_rearm_pinned(fp, type, now);
     show_connecting(now);
 }
 

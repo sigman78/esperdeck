@@ -29,7 +29,7 @@ static const char *TAG = "ssh_session";
 static struct {
     conn_profile_t       active;    /* connect/session snapshot        */
     ssh_session_policy_t pol;
-    char     pinned_fp[65];         /* expected_fp, "" = none          */
+    storage_host_pin_t pin;         /* expected key, fp "" = none      */
     uint64_t connect_at;            /* not before                      */
     uint64_t attempt_started;
     int      attempt;               /* counts auto-retries             */
@@ -387,7 +387,8 @@ static void launch(uint64_t now)
         .host        = p->host,
         .port        = p->port,
         .username    = p->user,
-        .expected_fp = s_ss.pinned_fp[0] ? s_ss.pinned_fp : NULL,
+        .expected_fp = s_ss.pin.fp[0] ? s_ss.pin.fp : NULL,
+        .expected_type = s_ss.pin.type,
         .sink        = &s_sink,
         .term_cols   = (uint16_t)s_ss.pol.term_cols,
         .term_rows   = (uint16_t)s_ss.pol.term_rows,
@@ -482,6 +483,17 @@ static void launch(uint64_t now)
     s_ss.attempt_started = now;
 }
 
+/* A pin from before key types matched. Add the type: the next connect
+ * then asks the host for that key first. */
+static void type_the_pin(void)
+{
+    const char *type = ssh_client_get_hostkey_type();
+    if (!s_ss.pin.fp[0] || s_ss.pin.type[0] || !type[0]) return;
+    if (storage_known_host_set(s_ss.active.host, s_ss.active.port,
+                               s_ss.pin.fp, type) == ESP_OK)
+        snprintf(s_ss.pin.type, sizeof(s_ss.pin.type), "%s", type);
+}
+
 /* Classify the async connect result. */
 static ssh_session_event_t finish(uint64_t now, esp_err_t err)
 {
@@ -498,6 +510,7 @@ static ssh_session_event_t finish(uint64_t now, esp_err_t err)
         s_ss.state = SSH_SESSION_IDLE;
         return SSH_SESSION_EV_CANCELLED;
     }
+    if (err == ESP_OK || err == SSH_ERR_AUTH) type_the_pin();   /* key matched */
     if (s_mosh.last && err == ESP_OK) return mosh_after_exec(now);
     switch (err) {
     case ESP_OK:
@@ -527,8 +540,8 @@ static ssh_session_event_t finish(uint64_t now, esp_err_t err)
 static void load_pinned_fp(void)
 {
     if (storage_known_host_get(s_ss.active.host, s_ss.active.port,
-                               s_ss.pinned_fp, sizeof(s_ss.pinned_fp)) != ESP_OK)
-        s_ss.pinned_fp[0] = '\0';
+                               &s_ss.pin) != ESP_OK)
+        s_ss.pin.fp[0] = s_ss.pin.type[0] = '\0';
 }
 
 void ssh_session_begin(const conn_profile_t *profile,
@@ -572,9 +585,10 @@ void ssh_session_rearm(uint64_t now)
     s_ss.state      = SSH_SESSION_ARMED;
 }
 
-void ssh_session_rearm_pinned(const char *fp, uint64_t now)
+void ssh_session_rearm_pinned(const char *fp, const char *type, uint64_t now)
 {
-    snprintf(s_ss.pinned_fp, sizeof(s_ss.pinned_fp), "%s", fp);
+    snprintf(s_ss.pin.fp, sizeof(s_ss.pin.fp), "%s", fp);
+    snprintf(s_ss.pin.type, sizeof(s_ss.pin.type), "%s", type ? type : "");
     s_ss.attempt    = 0;
     s_ss.connect_at = now;
     s_ss.state      = SSH_SESSION_ARMED;
@@ -760,6 +774,11 @@ const char *ssh_session_last_error(void)
 const char *ssh_session_fingerprint(void)
 {
     return ssh_client_get_fingerprint();
+}
+
+const char *ssh_session_hostkey_type(void)
+{
+    return ssh_client_get_hostkey_type();
 }
 
 void ssh_session_creds_wipe(void)
