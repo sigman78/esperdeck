@@ -52,7 +52,7 @@ void splash_show(void)
     /* Title box, full width minus a 2-cell margin. */
     const int inner = cols - 6;
     char title[96];
-    snprintf(title, sizeof(title), "CYBERDECK SSH TERMINAL %s - ESP32-S3 - Terminus %s",
+    snprintf(title, sizeof(title), "PocketTTY SSH Terminal %s - ESP32-S3 - Terminus %s",
              esp_app_get_description()->version,
              font_size_name(font_active_size()));
     int tlen = (int)strlen(title);

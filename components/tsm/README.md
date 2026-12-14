@@ -1,7 +1,7 @@
 Terminal State Machine (tsm)
 ============================
 
-Cyberdeck's own terminal-emulation engine — this project's development,
+PocketTTY's own terminal-emulation engine — this project's development,
 MIT-licensed (see the source file headers). Two parts:
 
 - `vtparse` — VT100/VT220/xterm escape-sequence parser

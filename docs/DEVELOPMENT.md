@@ -412,7 +412,7 @@ recorded in [`btop-freeze-investigation.md`](btop-freeze-investigation.md).
 
 ## Licenses — MIT code, OFL font
 
-First-party Cyberdeck code is **MIT** — see [`LICENSE`](../LICENSE).
+First-party PocketTTY code is **MIT** — see [`LICENSE`](../LICENSE).
 Bundled and third-party components keep their own (permissive,
 MIT-compatible) licenses; preserve their notices when redistributing:
 

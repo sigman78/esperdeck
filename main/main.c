@@ -224,7 +224,7 @@ static font_size_t boot_font_size(void)
 void app_main(void)
 {
     ESP_LOGI(TAG, "===========================================");
-    ESP_LOGI(TAG, "Cyberdeck SSH Terminal");
+    ESP_LOGI(TAG, "PocketTTY SSH Terminal");
     ESP_LOGI(TAG, "ESP32-S3 @ %d MHz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
     ESP_LOGI(TAG, "===========================================");
 

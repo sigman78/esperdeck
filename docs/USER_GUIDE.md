@@ -1,4 +1,4 @@
-# Cyberdeck User Guide
+# PocketTTY User Guide
 
 How to use the device — no source code knowledge needed. If you want to
 build or modify the firmware instead, start with the
@@ -47,7 +47,7 @@ anything real — edit or delete it and add your own
 
 HOME lists your hosts as tiles, two per row: the name, `user@host` (plus
 `:port` when it is not 22) and the tile number. The top left shows the
-CYBERDECK name and the firmware version; a crowded header drops the
+PocketTTY name and the firmware version; a crowded header drops the
 version first, then the name. More than a page shows a pager at the top
 right, with the page number between its two buttons.
 

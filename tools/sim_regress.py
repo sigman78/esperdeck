@@ -70,7 +70,7 @@ EDIT_DROPS_KEY = (
 SCENARIOS = {
     # boot -> HOME, arrow navigation, profile reload + wifi kick keys
     "home-nav":
-        "key:esc|wait:400|expect:home|expect-text:CYBERDECK sim"
+        "key:esc|wait:400|expect:home|expect-text:PocketTTY sim"
         "|key:right|key:down|key:left|key:up|key:r|key:w"
         "|wait:600|expect:home|quit",
     # An unchanged form leaves on one Esc, with no question.
@@ -662,7 +662,7 @@ SCENARIOS = {
     # Points (8x16): 40,24 back bar; 400,300 empty; 100,90 tile; 100,448 Forget.
     "wifiprov-esc":
         WIFI_OPEN + "|expect-text:Add network (phone)|expect-text:Join this Wi-Fi:"
-        "|expect-text:CYBERDECK-SIM|expect-text:Proof code:|expect-text:1A2B3C4D"
+        "|expect-text:PocketTTY-SIM|expect-text:Proof code:|expect-text:1A2B3C4D"
         "|expect-text:Waiting for the phone|expect-text:scan with the app"
         "|key:esc|wait:400|expect:home|quit",
     "wifiprov-back-tap":

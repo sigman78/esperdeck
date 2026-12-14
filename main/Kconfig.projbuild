@@ -1,4 +1,4 @@
-menu "Cyberdeck Configuration"
+menu "PocketTTY Configuration"
 
     config DISPLAY_SIMD
         bool "ESP32-S3 two-pass SIMD text rendering"

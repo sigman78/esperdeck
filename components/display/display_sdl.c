@@ -53,7 +53,7 @@ esp_err_t display_init(void)
     ESP_LOGI(TAG, "Initializing SDL2 display (%dx%d)", DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
     s_window = SDL_CreateWindow(
-        "unbreezy cyberdeck — simulator",
+        "PocketTTY — simulator",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         DISPLAY_WIDTH, DISPLAY_HEIGHT,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);

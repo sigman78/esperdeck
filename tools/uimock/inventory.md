@@ -56,7 +56,7 @@ no status bar.
 Logo wipe and tagline; CRT collapse after a session. Any input skips.
 
 ### HOME (`app_home.c`)
-- **Shows:** a header with the CYBERDECK wordmark and the firmware
+- **Shows:** a header with the PocketTTY wordmark and the firmware
   version, a pager when the tiles need pages, and the buttons Setup and
   + New. Lock shows with
   a keystore. Pair shows until a keyboard is bonded. A phone dot (PHN)

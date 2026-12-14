@@ -105,7 +105,7 @@ bool ssh_import_qr_module(int x, int y)
 static const char FORM_HEAD[] =
     "<!doctype html><html><head><meta charset=utf-8>"
     "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<title>Cyberdeck - add SSH profile</title><style>"
+    "<title>PocketTTY - add SSH profile</title><style>"
     "body{background:#0b0f0b;color:#5f5;font-family:ui-monospace,Menlo,Consolas,monospace;"
     "margin:0;padding:16px;font-size:16px}"
     ".c{max-width:520px;margin:0 auto}"

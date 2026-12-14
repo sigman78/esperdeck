@@ -1065,7 +1065,7 @@ static void test_onboard_steps_fit_every_grid(void)
 {
     const ui_step_t wifi[] = {
         { '1', "Get the \"ESP SoftAP Provisioning\" app", NULL, 0 },
-        { '2', "Join this Wi-Fi:", "CYBERDECK-SIM", 1 },
+        { '2', "Join this Wi-Fi:", "PocketTTY-SIM", 1 },
         { '3', "Proof code:", "1A2B3C4D", 4 },
         { '4', "Pick your Wi-Fi and password in the app.", NULL, 0 },
     };

@@ -584,7 +584,7 @@ static void scr_home(void)
         ui_pill(&pg.header, MO_PILL + 3, "Pair", UI_TONE_TINT,
                 OVERLAY_COL_CYAN, 0);
     const ui_rect_t rest = ui_pages(pg.header, MO_PREV, MO_NEXT, page, pages);
-    ui_wordmark(rest, "CYBERDECK", s_home_version);
+    ui_wordmark(rest, "PocketTTY", s_home_version);
     const int first = page * per;
     const int shown = s_home_n - first < per ? s_home_n - first : per;
     for (int i = 0; i < shown; i++) {
@@ -2026,7 +2026,7 @@ static void draw_wifi(int phase)
     ui_slate_t pg = ui_slate_page();
     const ui_step_t steps[4] = {
         { .mark = '1', .text = "Get the \"ESP SoftAP Provisioning\" app" },
-        { .mark = '2', .text = "Join this Wi-Fi:", .value = "CYBERDECK-SIM",
+        { .mark = '2', .text = "Join this Wi-Fi:", .value = "PocketTTY-SIM",
           .pen = OVERLAY_COL_GREEN },
         { .mark = '3', .text = "Proof code:", .value = "1A2B3C4D",
           .pen = OVERLAY_COL_AMBER },
@@ -2156,7 +2156,7 @@ static void scr_import_rejected(void)
 }
 
 /* Session menu: a slate sheet centred over the dimmed terminal. */
-#define LAB_HOST_TITLE "deck@homelab: ~/src/cyberdeck"
+#define LAB_HOST_TITLE "deck@homelab: ~/src/pockettty"
 #define LAB_LONG_TITLE \
     "deck@edge-gateway-03.eu-west-2.compute.internal: " \
     "/srv/releases/api-gateway/2.14.1/config"
@@ -2212,7 +2212,7 @@ static const lab_note_t MO_NOTE_LIST[] = {
     { "pytest", "3 failed, 211 passed in 58.20 s", 8000, false, 1 },
     { "Download", "ubuntu-26.04-live-server-arm64.iso is complete", 9000, false, 1 },
     { "", "timer: tea is ready", 9500, false, 1 },
-    { "docker", "image cyberdeck-ci:latest built", 9900, false, 1 },
+    { "docker", "image pockettty-ci:latest built", 9900, false, 1 },
     { "", "agent: waiting for your input", 10000, false, 1 },
 };
 

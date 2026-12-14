@@ -4,7 +4,7 @@ This document explains how the firmware is built, for people changing the
 code. The [`README`](../README.md) is the overview.
 [`USER_GUIDE.md`](USER_GUIDE.md) explains how to use the device.
 
-Cyberdeck is one C codebase that builds two ways:
+PocketTTY is one C codebase that builds two ways:
 
 - **Device** — ESP-IDF firmware for the Waveshare ESP32-S3-Touch-LCD-7.
 - **Simulator** — a native Windows/SDL2 program, used for fast UI work.

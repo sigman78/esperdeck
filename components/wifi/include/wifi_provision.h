@@ -34,7 +34,7 @@ void wifi_provision_stop(void);
 /** Current WIFI_PROV_ST_* value. */
 int wifi_provision_state(void);
 
-/** SoftAP SSID the phone should join (e.g. "CYBERDECK-1A2B"). */
+/** SoftAP SSID the phone should join (e.g. "PocketTTY-1A2B"). */
 const char *wifi_provision_service_name(void);
 
 /** Proof-of-possession the phone must enter. */

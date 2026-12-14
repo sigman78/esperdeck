@@ -40,7 +40,7 @@ uint32_t ble_presence_age_ms(void);
 int ble_presence_rssi(void);
 
 /* Enrollment: this module advertises as a connectable peripheral
- * ("CYBERDECK"). Pairing from the phone (iOS Settings > Bluetooth, or any
+ * ("PocketTTY"). Pairing from the phone (iOS Settings > Bluetooth, or any
  * BLE app like nRF Connect) bonds the phone. It also hands over the
  * phone's IRK, which the module then persists. */
 void ble_presence_enroll_start(void);

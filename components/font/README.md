@@ -1,7 +1,7 @@
 # Font sources
 
 `terminus8x16.c`, `terminus10x20.c`, and `terminus12x24.c` are committed
-generated Esperdeck font tables. They combine pinned Terminus Font 4.49.1
+generated PocketTTY font tables. They combine pinned Terminus Font 4.49.1
 BDFs with 17 original symbols from `tui_symbols.json`, all under the
 [SIL Open Font License 1.1](LICENSE).
 

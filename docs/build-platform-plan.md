@@ -2,7 +2,7 @@
 
 Status: preliminary plan with immediate host fixes implemented, 2026-10-03.
 The original review was source-only; follow-up validation is recorded below.
-Based on Cyberdeck and the local Muse ESP32 SDK. Findings describe the inspected working trees;
+Based on PocketTTY and the local Muse ESP32 SDK. Findings describe the inspected working trees;
 references should be checked again before each change.
 
 ## Scope and direction
@@ -22,7 +22,7 @@ This plan complements the application/plugin work; it does not replace it.
 
 ## Reference map
 
-Cyberdeck links below are relative to this document. Muse paths are relative
+PocketTTY links below are relative to this document. Muse paths are relative
 to the external local checkout:
 
 `D:\non-esp\muse-gadget-sdk\esp32`
@@ -155,7 +155,7 @@ parts and starts services.
 Avoid a board/display dependency cycle by using explicit initialization
 contracts and composition in main. Keep app-visible capabilities separate
 from hardware handles. Muse's combined LVGL/codec/GPIO interface is a useful
-example, not the desired public API for Cyberdeck.
+example, not the desired public API for PocketTTY.
 
 ### 4. Share the input contract and gesture logic
 
@@ -217,7 +217,7 @@ seed diagnostics and flash behavior during the move; changing provisioning
 policy is a separate decision.
 
 **Check:** the CMake above, [storage_dev.c](../components/storage/storage_dev.c),
-and [development flashing guidance](DEVELOPMENT.md). This is a Cyberdeck
+and [development flashing guidance](DEVELOPMENT.md). This is a PocketTTY
 ownership improvement, not a Muse implementation to copy.
 
 ### 7. Add simulator facilities only where they support this work

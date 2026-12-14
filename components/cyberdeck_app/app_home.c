@@ -114,7 +114,7 @@ static void render_home(uint64_t now)
     /* The wordmark is the title; the pager alone tells the page. */
     const ui_rect_t rest = ui_pages(pg.header, ID_PREV, ID_NEXT, s_home.page,
                                     pages);
-    const int used = ui_wordmark(rest, "CYBERDECK", app.cfg.version);
+    const int used = ui_wordmark(rest, "PocketTTY", app.cfg.version);
 
     /* Phone dot at the right end of the title row, if the title leaves room. */
     uint8_t ppen;
@@ -339,7 +339,7 @@ static void home_phone_key(uint64_t now)
         toast(now, "phone enroll cancelled");
     } else if (!pr->enrolled()) {
         pr->enroll_start();
-        toast(now, "pair 'CYBERDECK' from the phone now");
+        toast(now, "pair 'PocketTTY' from the phone now");
     } else if (now - s_p_last < 2000) {
         pr->forget();
         pr->enroll_start();
