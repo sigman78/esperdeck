@@ -4,7 +4,7 @@
  * parts live in ui_part.c. No shell state.
  */
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 
 #include <stdio.h>
 

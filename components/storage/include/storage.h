@@ -1,5 +1,5 @@
 /*
- * storage.h — Persistent profile and key storage for the Cyberdeck.
+ * storage.h — Persistent profile and key storage for PocketTTY.
  *
  * Provides:
  *   - INI-based SSH connection profiles (load/save)

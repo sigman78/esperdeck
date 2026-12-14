@@ -1,5 +1,5 @@
 /*
- * ssh_client.c — libssh2-based SSH client for the Cyberdeck terminal.
+ * ssh_client.c — libssh2-based SSH client for the PocketTTY terminal.
  *
  * Lifecycle:
  *   ssh_client_connect()  — TCP connect, SSH handshake, auth, PTY, shell

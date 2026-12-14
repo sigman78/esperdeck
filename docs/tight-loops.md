@@ -225,7 +225,7 @@ The practices that would have caught both:
 ### The rest
 
 **Benchmark the configuration you ship.** `bench_stress` returned before
-`cyberdeck_app_init()`, so `display_fx_set()` was never called and the
+`pt_app_init()`, so `display_fx_set()` was never called and the
 wobble LUT stayed flat. **Every ISR number ever recorded had wobble
 silently disabled** — while the shipped default enables it, and it was
 overrunning the band deadline. Check that your harness reaches the real

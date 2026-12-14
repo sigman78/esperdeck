@@ -54,7 +54,7 @@ static void ntp_task(void *arg)
         struct addrinfo hints = { .ai_family   = AF_INET,
                                   .ai_socktype = SOCK_DGRAM };
         struct addrinfo *res = NULL;
-        if (getaddrinfo(CONFIG_CYBERDECK_NTP_SERVER, "123",
+        if (getaddrinfo(CONFIG_PTTY_NTP_SERVER, "123",
                         &hints, &res) != 0 || !res)
             continue;
 
@@ -75,7 +75,7 @@ static void ntp_task(void *arg)
                         (int64_t)(secs - 2208988800u) * 1000000LL
                         - esp_timer_get_time();
                     ESP_LOGI(TAG, "NTP synced via %s",
-                             CONFIG_CYBERDECK_NTP_SERVER);
+                             CONFIG_PTTY_NTP_SERVER);
                 }
             }
             close(sock);

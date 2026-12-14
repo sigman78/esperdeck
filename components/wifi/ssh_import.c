@@ -609,7 +609,7 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
     bool want_key = (strcmp(auth, "key") == 0);
     if (want_key) {
         pf->auth = STORAGE_AUTH_KEY;
-        /* password field doubles as the key passphrase (see cyberdeck_app);
+        /* password field doubles as the key passphrase (see ptty_app);
          * on a same-name update a blank passphrase keeps the stored one. */
         copy_str(pf->password, sizeof(pf->password), sc->passphrase);
         if (!pf->password[0] && sc->old.auth == STORAGE_AUTH_KEY)

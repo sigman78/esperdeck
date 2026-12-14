@@ -6,12 +6,12 @@
  * Flashing then ships ciphertext, and a freshly flashed deck comes up
  * locked.
  *
- *   cyberdeck_sim --keystore-status
- *   cyberdeck_sim --keystore-init            --pin 1234
- *   cyberdeck_sim --import-key id_ed25519.pem [key-id] --pin 1234
- *   cyberdeck_sim --export-key <key-id>      --pin 1234     (PEM -> stdout)
- *   cyberdeck_sim --unlock-test              --pin 1234
- *   cyberdeck_sim --change-pin --pin 1234 --new-pin 567890
+ *   ptty_sim --keystore-status
+ *   ptty_sim --keystore-init            --pin 1234
+ *   ptty_sim --import-key id_ed25519.pem [key-id] --pin 1234
+ *   ptty_sim --export-key <key-id>      --pin 1234     (PEM -> stdout)
+ *   ptty_sim --unlock-test              --pin 1234
+ *   ptty_sim --change-pin --pin 1234 --new-pin 567890
  *
  * A missing --pin prompts on stdin (echoed — this is a dev-host tool).
  * --unlock-test times the Argon2id attempt and verifies every wrapped key.

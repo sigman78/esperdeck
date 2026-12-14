@@ -3,7 +3,7 @@
 // Run it after any change to the kit, the theme or a font, then run
 // check.mjs and kitcheck.mjs.
 //
-//   node tools/uimock/export.mjs [path to cyberdeck_uilab]
+//   node tools/uimock/export.mjs [path to ptty_uilab]
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -11,10 +11,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const exe = process.platform === 'win32' ? 'cyberdeck_uilab.exe' : 'cyberdeck_uilab';
+const exe = process.platform === 'win32' ? 'ptty_uilab.exe' : 'ptty_uilab';
 const lab = process.argv[2] || join(here, '..', '..', 'build-sim', 'sim', exe);
 if (!existsSync(lab)) {
-  console.error(`no lab binary at ${lab}\nbuild the cyberdeck_uilab target, or pass its path`);
+  console.error(`no lab binary at ${lab}\nbuild the ptty_uilab target, or pass its path`);
   process.exit(1);
 }
 

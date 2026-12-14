@@ -3,7 +3,7 @@
  * metrics, a touch in pixels and clipped text (ui_widgets.h).
  */
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 #include "ui_pure.h"
 #include "font.h"   /* font_width/height() — touch pixel→cell mapping */
 

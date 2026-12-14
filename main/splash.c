@@ -1,12 +1,12 @@
 /*
  * splash.c — boot splash: an ANSI color-capability test card drawn through
  * the normal vterm pipeline. Layout adapts to the active character grid
- * (100×30 / 80×24 / 66×20); compiled out unless CONFIG_CYBERDECK_BOOT_SPLASH.
+ * (100×30 / 80×24 / 66×20); compiled out unless CONFIG_PTTY_BOOT_SPLASH.
  */
 
 #include "splash.h"
 
-#if CONFIG_CYBERDECK_BOOT_SPLASH
+#if CONFIG_PTTY_BOOT_SPLASH
 
 #include <string.h>
 #include <stdarg.h>
@@ -136,4 +136,4 @@ void splash_show(void)
     fgbg(10, 0); vw(AC_BOLD "  Initializing system..." AC_RESET "\r\n");
 }
 
-#endif /* CONFIG_CYBERDECK_BOOT_SPLASH */
+#endif /* CONFIG_PTTY_BOOT_SPLASH */

@@ -9,7 +9,7 @@ menu "PocketTTY Configuration"
             lines. Supports 8x16, 10x20 and 12x24 fonts. Unsupported geometry
             retains the scalar renderer. Costs a 4 KB internal mask table.
 
-    config CYBERDECK_KEYSTORE
+    config PTTY_KEYSTORE
         bool "Secure store (PIN vault, device lock, secrets bundle)"
         default y
         help
@@ -21,7 +21,7 @@ menu "PocketTTY Configuration"
             the deck behaves exactly like a store-less build: plaintext
             profiles/keys, no gates, no KEYSTORE menu.
 
-    config CYBERDECK_BOOT_SPLASH
+    config PTTY_BOOT_SPLASH
         bool "Show the boot splash (ANSI color test card)"
         default n
         help
@@ -29,7 +29,7 @@ menu "PocketTTY Configuration"
             while the system brings up WiFi/BLE/SSH. Purely cosmetic; the
             layout adapts to the active font's character grid.
 
-    config CYBERDECK_DIAG_CHIPS
+    config PTTY_DIAG_CHIPS
         bool "Diagnostic status-row chips (dev tool)"
         default n
         help
@@ -37,7 +37,7 @@ menu "PocketTTY Configuration"
             how often the terminal's synchronized-update watchdog fired.
             Off in release builds.
 
-    config CYBERDECK_BENCH_STRESS
+    config PTTY_BENCH_STRESS
         bool "Boot into the ISR render bench stress screen (dev tool)"
         default n
         help
@@ -46,7 +46,7 @@ menu "PocketTTY Configuration"
             DISPLAY_ISR_BENCH per-chunk cycle counters every 5 s. Used to
             quantify render/decoder changes — not a user feature.
 
-    config CYBERDECK_BENCH_ARGON2
+    config PTTY_BENCH_ARGON2
         bool "Run the Argon2id KDF parameter sweep at boot (dev tool)"
         default n
         help
@@ -56,15 +56,15 @@ menu "PocketTTY Configuration"
             the ~1 s unlock target (docs/storage_auth.md). Adds several
             seconds to boot; normal startup continues after the sweep.
 
-    choice CYBERDECK_BENCH_STRESS_FONT
+    choice PTTY_BENCH_STRESS_FONT
         prompt "Bench font size"
-        depends on CYBERDECK_BENCH_STRESS
-        default CYBERDECK_BENCH_STRESS_FONT_10X20
-        config CYBERDECK_BENCH_STRESS_FONT_8X16
+        depends on PTTY_BENCH_STRESS
+        default PTTY_BENCH_STRESS_FONT_10X20
+        config PTTY_BENCH_STRESS_FONT_8X16
             bool "8x16"
-        config CYBERDECK_BENCH_STRESS_FONT_10X20
+        config PTTY_BENCH_STRESS_FONT_10X20
             bool "10x20"
-        config CYBERDECK_BENCH_STRESS_FONT_12X24
+        config PTTY_BENCH_STRESS_FONT_12X24
             bool "12x24"
     endchoice
 
@@ -72,39 +72,39 @@ menu "PocketTTY Configuration"
 
     comment "Sizes selectable at runtime (Config > Font, applied on reboot)"
 
-    config CYBERDECK_FONT_RT_8X16
+    config PTTY_FONT_RT_8X16
         bool "Terminus 8x16 (100x30 grid)"
         default y
-    config CYBERDECK_FONT_RT_10X20
+    config PTTY_FONT_RT_10X20
         bool "Terminus 10x20 (80x24 grid)"
         default y
-    config CYBERDECK_FONT_RT_12X24
+    config PTTY_FONT_RT_12X24
         bool "Terminus 12x24 (66x20 grid)"
         default y
 
     comment "WARNING: enable at least one font size"
-        depends on !CYBERDECK_FONT_RT_8X16 && !CYBERDECK_FONT_RT_10X20 && \
-                   !CYBERDECK_FONT_RT_12X24
+        depends on !PTTY_FONT_RT_8X16 && !PTTY_FONT_RT_10X20 && \
+                   !PTTY_FONT_RT_12X24
 
-    choice CYBERDECK_FONT_DEFAULT
+    choice PTTY_FONT_DEFAULT
         prompt "Font used before one is chosen"
-        default CYBERDECK_FONT_DEFAULT_8X16
+        default PTTY_FONT_DEFAULT_8X16
         help
             Applied on first boot and whenever the stored choice names a size
             that is not enabled above (a setting can outlive a Kconfig
             change). If this size is disabled too, the first enabled one wins.
 
-        config CYBERDECK_FONT_DEFAULT_8X16
+        config PTTY_FONT_DEFAULT_8X16
             bool "8x16"
-        config CYBERDECK_FONT_DEFAULT_10X20
+        config PTTY_FONT_DEFAULT_10X20
             bool "10x20"
-        config CYBERDECK_FONT_DEFAULT_12X24
+        config PTTY_FONT_DEFAULT_12X24
             bool "12x24"
     endchoice
 
     endmenu
 
-    config CYBERDECK_FONT_BOLD
+    config PTTY_FONT_BOLD
         bool "Real bold glyphs (Terminus bold face)"
         default y
         help
@@ -192,7 +192,7 @@ menu "PocketTTY Configuration"
             a session ends or drops.  When disabled, it halts in STATE_ERROR
             so the disconnect is visible and must be reset manually.
 
-    config CYBERDECK_TZ
+    config PTTY_TZ
         string "POSIX timezone for the on-screen clock"
         default "UTC0"
         help
@@ -201,7 +201,7 @@ menu "PocketTTY Configuration"
             Examples: "UTC0", "MSK-3", "CET-1CEST,M3.5.0,M10.5.0/3",
             "EST5EDT,M3.2.0,M11.1.0".
 
-    config CYBERDECK_NTP_SERVER
+    config PTTY_NTP_SERVER
         string "NTP server for the on-screen clock"
         default "pool.ntp.org"
         help

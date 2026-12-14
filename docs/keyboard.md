@@ -114,7 +114,7 @@ xterm's modified cursor and function keys (`CSI 1 ; 5 A`,
 ## The plan in one picture
 
 ```
- BLE driver / sim / UART        shell (cyberdeck_app)               remote
+ BLE driver / sim / UART        shell (ptty_app)                    remote
  every key edge:          ┌─▶ deck shortcut table ──▶ deck action
  usage, L/R mods,  ─queue─┤     (eats press, repeat, release)
  press/repeat/release,    └─▶ key encoder ─────────────────────▶ ssh_client_send
@@ -242,7 +242,7 @@ the remote.
   repeats). The queue item grows by 2 bytes.
 - **`tsm`.** The kitty and MOK requests, the two answers, the stacks
   and the keypad mode. Read through `vterm` under the terminal lock.
-- **`cyberdeck_app`.** The shortcut table and its actions (pure
+- **`ptty_app`.** The shortcut table and its actions (pure
   matcher, its own host suite), the release filter at the front door,
   and the held-key bookkeeping. `ui_key_t` stays the menus' view of a
   key.

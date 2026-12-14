@@ -64,7 +64,7 @@ device.
 ```bash
 cmake --preset sim-windows
 cmake --build build-sim
-./build-sim/sim/cyberdeck_sim.exe [host [port [user [password]]]]
+./build-sim/sim/ptty_sim.exe [host [port [user [password]]]]
 ```
 
 Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.

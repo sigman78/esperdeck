@@ -1,7 +1,7 @@
 /*
  * keystore_stub.c — inert stand-in for the secure store (keystore.c).
  *
- * This file compiles when CONFIG_CYBERDECK_KEYSTORE turns off the vault.
+ * This file compiles when CONFIG_PTTY_KEYSTORE turns off the vault.
  * It also compiles when the vault implementation is absent from the tree
  * (closed-source builds strip it).
  * Every answer is the ABSENT-store answer, which the rest of the firmware

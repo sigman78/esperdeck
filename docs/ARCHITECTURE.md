@@ -22,7 +22,7 @@ Contents:
 - [Runtime data flow — two one-way pipes](#runtime-data-flow--two-one-way-pipes)
   - [Threading model (device) — render on core 1, network on core 0](#threading-model-device--render-on-core-1-network-on-core-0)
   - [Terminal locking — two tasks, one mutex](#terminal-locking--two-tasks-one-mutex)
-- [The shell (`cyberdeck_app`) — a platform-neutral state machine](#the-shell-cyberdeck_app--a-platform-neutral-state-machine)
+- [The shell (`ptty_app`) — a platform-neutral state machine](#the-shell-ptty_app--a-platform-neutral-state-machine)
 - [Component boundaries — what each edge actually carries](#component-boundaries--what-each-edge-actually-carries)
 - [Memory model — placement is load-bearing](#memory-model--placement-is-load-bearing)
 - [Storage & configuration — settings are data, not firmware](#storage--configuration--settings-are-data-not-firmware)
@@ -52,7 +52,7 @@ Platform code is assembled in exactly two places, the composition roots:
   events, and runs the same shell.
 
 Both roots are thin. Everything the user experiences lives in the
-**`cyberdeck_app`** shell. The shell includes no FreeRTOS or SDL headers.
+**`ptty_app`** shell. The shell includes no FreeRTOS or SDL headers.
 It receives timestamps and input events from the root, and calls back into
 the components.
 
@@ -65,7 +65,7 @@ main/               device composition root (main.c, splash, Kconfig)
 sim/                 host composition root (SDL event loop)
 components/
   board/             header-only panel constants (DISPLAY_WIDTH/HEIGHT)
-  cyberdeck_app/     THE SHELL — boot→picker→session FSM (finite-state
+  ptty_app/          THE SHELL — boot→picker→session FSM (finite-state
                      machine), one module per screen
                      (app_home/menu/connect/unlock/saver/...)
   ui/                the UI kit — overlay TUI (text UI) primitives, the
@@ -112,7 +112,7 @@ tests/               host suites: tsm, font, input, keys, keystore, storage_kv,
                      ssh_txbuf (SSH TX FIFO), mosh (transport codecs, SSP,
                      start-up scan; e2e.py drives the sim through SSH);
                      tests/sim is a Python check of the sim storage dir
-cmake/               cyberdeck_component_register() — IDF/sim dual registration
+cmake/               pt_component_register() — IDF/sim dual registration
 docs/                this and the other guides — see the doc index in README
 ```
 
@@ -286,7 +286,7 @@ costs 19–24% *average* ISR time for zero simplification, so the per-row
 cache stays.
 
 To re-run the numbers after render or decoder work: enable
-`CYBERDECK_BENCH_STRESS` (+ `DISPLAY_ISR_BENCH`), flash, and read the
+`PTTY_BENCH_STRESS` (+ `DISPLAY_ISR_BENCH`), flash, and read the
 5-second `bench_stress` log lines.
 [`bench-methodology.md`](bench-methodology.md) is the full recipe, and
 lists the caveats that invalidate a comparison.
@@ -326,7 +326,7 @@ diagram traces both pipes; the bullets below it restate each one in words.
                                               terminal replies   LCD DMA ISR (IRAM,
                                               (DA/DSR/CPR) ──┐    core 1) renders
                                                              │    bands
-  BLE / touch / UART ──► input_hal queue ──► main_task ──► cyberdeck_app_tick
+  BLE / touch / UART ──► input_hal queue ──► main_task ──► pt_app_tick
                                               (core 1)     + _handle_input
                                                              │
                                         in SESSION: key bytes ▼
@@ -493,15 +493,15 @@ back to critical-section library calls of comparable cost.
 
 ---
 
-## The shell (`cyberdeck_app`) — a platform-neutral state machine
+## The shell (`ptty_app`) — a platform-neutral state machine
 
 The shell is a platform-neutral state machine plus an overlay TUI
 (`components/ui`). The root calls three entry points:
 
 ```c
-cyberdeck_app_init(cfg, now_ms);      // load profiles, start WiFi, show boot
-cyberdeck_app_tick(now_ms);           // every main-loop iteration (>=10 Hz)
-cyberdeck_app_handle_input(ev, now);  // one key or touch event
+pt_app_init(cfg, now_ms);             // load profiles, start WiFi, show boot
+pt_app_tick(now_ms);                  // every main-loop iteration (>=10 Hz)
+pt_app_handle_input(ev, now);         // one key or touch event
 ```
 
 Flow: **BOOT** → (**UNLOCK**, when a keystore exists) → **HOME** (profile
@@ -532,14 +532,14 @@ Design choices inside the shell:
   live and cancellable during DNS, TCP, handshake, and auth.
 - **Capability services.** The shell reaches optional platform
   capabilities through named ops structs the composition root registers
-  in the config's service list — `cyberdeck_ble_ops_t` under
-  `CYBERDECK_SVC_BLE_KEYBOARD`, `cyberdeck_presence_ops_t`
+  in the config's service list — `pt_ble_ops_t` under
+  `PT_SVC_BLE_KEYBOARD`, `pt_presence_ops_t`
   (walk-away auto-lock: the deck watches for an enrolled phone's BLE
-  advertisements) under `CYBERDECK_SVC_PRESENCE` — so it has no NimBLE
-  dependency; `cyberdeck_service(name)` returns NULL where a platform
+  advertisements) under `PT_SVC_PRESENCE` — so it has no NimBLE
+  dependency; `pt_service(name)` returns NULL where a platform
   registered nothing, and the sim registers none. States cross the seam
-  as shell-side enums (`cyberdeck_ble_state_t`,
-  `cyberdeck_enroll_state_t`), static-asserted against input's enums in
+  as shell-side enums (`pt_ble_state_t`,
+  `pt_enroll_state_t`), static-asserted against input's enums in
   `main/main.c`.
 
 ---
@@ -567,9 +567,9 @@ header, or a stale table entry. No debt edges remain as of item 7
 | `ssh → storage` | the controller resolves keys, secrets, and known hosts | sound |
 | `ssh → mosh` | the controller starts mosh-server over SSH, then runs the UDP session (`docs/mosh.md`) | sound |
 | `mosh → tsm` | the client keeps each server state as a `tsm` grid and a snapshot (`tsm_save`, `tsm_load`); local echo draws on a copy (`tsm_snap_*`) | sound |
-| `cyberdeck_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
-| `cyberdeck_app → pstatus` | the progress bar policy reads status records | sound |
-| `cyberdeck_app → keys` | the shortcut table matches chords; the session encodes key edges at the point of send | sound |
+| `ptty_app → storage ssh wifi display vterm font ui` | full consumer of every service API; draws through the kit | sound |
+| `ptty_app → pstatus` | the progress bar policy reads status records | sound |
+| `ptty_app → keys` | the shortcut table matches chords; the session encodes key edges at the point of send | sound |
 | `ui → display`, `ui → font` | overlay cells + style table; cell size for touch pixel→cell mapping | sound |
 | `wifi → storage` | profile types + wifi.ini persistence | sound |
 | `input → storage` | the BLE bond registry (`storage_ble_*`) | sound |
@@ -585,7 +585,7 @@ ISR reads the very cells `tsm` produces, byte-compatible by static
 assert, and an abstraction here would cost per-cell translation at 39 Hz.
 The shell consumes every service but no platform: no FreeRTOS, SDL, or
 `input` headers — BLE, presence, and the touch-scroll edge are injected
-ops structs, and input events arrive as `cyberdeck_input_t`, a field
+ops structs, and input events arrive as `pt_input_t`, a field
 mirror of `input_event_t` translated by each composition root. `wifi`
 and `input` reaching into `storage` is the proportionality rule working
 as intended: a feature owns its persistence through the public API.
@@ -608,7 +608,7 @@ the point of send, where the terminal mode lives.)
 One structural note: **`storage.h` is the domain-type home.**
 `conn_profile_t`, `wifi_profile_t`, and `ble_device_info_t` are defined
 there, which is why `wifi_manager.h`, `ble_keyboard.h`, and
-`cyberdeck_app.h` all include it from their own public headers.
+`ptty_app.h` all include it from their own public headers.
 Deliberate — a types-only component would be pure ceremony. The shared
 credential scratch buffer lives in opt-in `storage_cred.h`, not in
 `storage.h` — it is an internal staging contract, not general API.
@@ -670,7 +670,7 @@ in a `sim_storage/` directory. The INI format is the same both ways:
 
 Settings ride the generic key=value API (`storage_kv.h`): the owning
 feature keeps one field table per `settings.ini` section, driving both
-load and save, plus the defaults — `components/cyberdeck_app/
+load and save, plus the defaults — `components/ptty_app/
 app_settings.c` holds the shell's tables. The sectioned save is
 read-modify-write and preserves foreign sections verbatim (single-writer:
 every settings write runs on the shell task). Owners register their files

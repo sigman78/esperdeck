@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 
 /** Fill @p out[UI_PAL_COUNT] with every (style, accent) pair resolved
  *  against the screen theme @p fg / @p bg. */

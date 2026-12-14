@@ -229,7 +229,7 @@ buffer. libssh2 only reads the socket inside `channel_read`, so a stalled
 consumer stops at lwIP's 11.5 KB TCP window, whatever the SSH window
 says, and libssh2's allocations go to PSRAM first anyway. **Bumped to
 256 KB on 2026-09-15** (`main/Kconfig.projbuild` default, both sdkconfig
-files, and the simulator mirror in `cmake/cyberdeck_features.cmake`).
+files, and the simulator mirror in `cmake/ptty_features.cmake`).
 That gives a 300 ms btop about five seconds of slack against a dropout
 and removes the acknowledgment round-trip from bulk output. It softens
 the trigger; it does not fix btop.

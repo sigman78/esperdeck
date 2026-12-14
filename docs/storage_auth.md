@@ -9,7 +9,7 @@ remove-code, failed-attempt backoff, and the secrets bundle (passwords
 under the master key, MK). Next per the roadmap below: the device-bound
 eFuse slot (eFuse = one-time-programmable on-chip fuse bits). Code:
 `components/storage/keystore.{h,c}` (both builds), integration in
-`storage.c`, UI in `cyberdeck_app/app_unlock.c` plus
+`storage.c`, UI in `ptty_app/app_unlock.c` plus
 menu/saver/boot/home hooks, CLI in `sim/keystore_cli.c`, tests in
 `tests/keystore/`. With no `keystore.kv1` present, behavior is
 bit-identical to a store-less deck.
@@ -35,12 +35,12 @@ Contents:
 
 Sim CLI (runs headless against `sim_storage/`, exits before SDL):
 
-    cyberdeck_sim --keystore-status
-    cyberdeck_sim --keystore-init            --pin 1234
-    cyberdeck_sim --import-key <pem> [id]    --pin 1234   # + copies <pem>.pub
-    cyberdeck_sim --export-key <id>          --pin 1234   # PEM -> stdout
-    cyberdeck_sim --unlock-test              --pin 1234   # times Argon2id, verifies every .kw1
-    cyberdeck_sim --change-pin --pin 1234 --new-pin 567890
+    ptty_sim --keystore-status
+    ptty_sim --keystore-init            --pin 1234
+    ptty_sim --import-key <pem> [id]    --pin 1234   # + copies <pem>.pub
+    ptty_sim --export-key <id>          --pin 1234   # PEM -> stdout
+    ptty_sim --unlock-test              --pin 1234   # times Argon2id, verifies every .kw1
+    ptty_sim --change-pin --pin 1234 --new-pin 567890
 
 Two implementation choices worth recording:
 
@@ -178,7 +178,7 @@ nonce), and `crypto_wipe`. No new dependencies; sim and device are
 bit-compatible by construction.
 
 Argon2id defaults: **4 MiB work area, 2 passes, 1 lane**. Measured:
-**1.09 s** per attempt on the S3 at 240 MHz (`CYBERDECK_BENCH_ARGON2`
+**1.09 s** per attempt on the S3 at 240 MHz (`PTTY_BENCH_ARGON2`
 boot sweep: 4 MiB ×1 = 645 ms, ×2 = 1090 ms, ×3 = 1566 ms; an 8 MiB
 work area is not allocatable — the whole PSRAM is 8 MiB). Memory is
 pinned at the hardware ceiling and the pass count tunes the time; the
@@ -402,7 +402,7 @@ Three doors, all coexisting. The build system never sees a PIN, and
 the littlefs image never needs plaintext:
 
 1. **PC-side at import** (the vendored workflow): a sim CLI mode
-   (`cyberdeck_sim --keystore-init | --import-key <pem> | --unlock-test`)
+   (`ptty_sim --keystore-init | --import-key <pem> | --unlock-test`)
    wraps PEMs into `sim_storage/keys/` before the
    littlefs image is built. Plaintext masters stay in `~/.ssh`;
    `sim_storage/` stops being a key stash. Flashing ships ciphertext
@@ -596,7 +596,7 @@ task with ≥4 KB of stack headroom, never inline in a UI tick.
 
 - ~~Argon2 params after measuring real S3 PSRAM throughput (tune to
   ~1 s).~~ Measured (see Primitives): 4 MiB × 2 passes = 1.09 s. The
-  `CYBERDECK_BENCH_ARGON2` Kconfig re-runs the sweep if the clock or
+  `PTTY_BENCH_ARGON2` Kconfig re-runs the sweep if the clock or
   PSRAM timing ever changes.
 - ~~Whether profile passwords move under MK.~~ Decided: yes — roadmap
   (3), the secrets bundle. Sensitivity, not auth type, picks the

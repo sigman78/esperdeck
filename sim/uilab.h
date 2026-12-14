@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 
 #define LAB_FG RGB565(85, 255, 85)
 #define LAB_BG RGB565(0, 0, 0)

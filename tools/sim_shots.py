@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SIM_DEFAULT = ROOT / "build-sim/sim/cyberdeck_sim.exe"
+SIM_DEFAULT = ROOT / "build-sim/sim/ptty_sim.exe"
 FONTS = ["8x16", "10x20", "12x24"]
 
 # The storage limit is eight hosts. Names and addresses of mixed length.

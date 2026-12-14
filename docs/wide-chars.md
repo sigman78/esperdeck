@@ -283,7 +283,7 @@ overflow costs ISR time.
 - **Measured so far:** the worst case is 477 distinct Latin glyphs, at
   65% of the 20 MHz band deadline.
 - **Needed before merge:** this has to go through the
-  `CYBERDECK_BENCH_STRESS` cycle with a CJK stress page.
+  `PTTY_BENCH_STRESS` cycle with a CJK stress page.
 
 ### Font source
 

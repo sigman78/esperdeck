@@ -95,7 +95,7 @@ drops taps until the new page has drawn once.
 | `ui_widgets.c` | Helpers every part shares: `ui_text`, `ui_metrics`, `ui_touch_px`. |
 | `ui_parts.c` | The drag converter, the spinner and noise glyphs, the host accent and the session scrollbar. |
 
-`cyberdeck_ui.h` pulls them together. A screen includes it alone.
+`ptty_ui.h` pulls them together. A screen includes it alone.
 
 ## Parts: slabs on a black screen
 
@@ -203,7 +203,7 @@ tests. The production parts have no "draw as focused" option.
 
 ## The lab
 
-`cyberdeck_uilab` (target in `sim/CMakeLists.txt`) links only `ui`,
+`ptty_uilab` (target in `sim/CMakeLists.txt`) links only `ui`,
 `display` and `font`. It draws example screens through the real display
 path with example data.
 
@@ -388,7 +388,7 @@ Notes that cost time to learn:
 3. Write the pure helpers it needs in `ui_pure.c` with unit tests in
    `tests/ui` first.
 4. Add `app_<name>.c`: a `nav_screen_t` with `input` and `render`, an
-   id in `app_screens.h` and a slot in `SCREENS[]` (`cyberdeck_app.c`).
+   id in `app_screens.h` and a slot in `SCREENS[]` (`ptty_app.c`).
    Copy `app_ask.c`: it draws on `ui_slate_page()`, resolves input with
    `app_hot_input()` and counts `ui_faults()`.
 5. Add a scenario to `tools/sim_regress.py`. Check all three fonts.

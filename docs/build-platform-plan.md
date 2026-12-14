@@ -57,7 +57,7 @@ Official references:
 
 ### 1. Give the CMake wrapper private dependencies and includes
 
-**Observed:** [cyberdeck_component.cmake](../cmake/cyberdeck_component.cmake)
+**Observed:** [ptty_component.cmake](../cmake/ptty_component.cmake)
 supports shared/device/simulator sources, but only public dependencies and
 include directories. Host libraries receive every dependency as `PUBLIC`,
 including `idfsim`. Even a component without an SDK dependency inherits the
@@ -159,7 +159,7 @@ example, not the desired public API for PocketTTY.
 
 ### 4. Share the input contract and gesture logic
 
-**Observed:** [cyberdeck_app.h](../components/cyberdeck_app/include/cyberdeck_app.h)
+**Observed:** [ptty_app.h](../components/ptty_app/include/ptty_app.h)
 duplicates input event definitions from [input_hal.h](../components/input/include/input_hal.h)
 because the simulator does not build the device-only input component.
 Touch interpretation exists in both device input and [sim/main.c](../sim/main.c).
@@ -232,7 +232,7 @@ ownership improvement, not a Muse implementation to copy.
 **Check:** M5-M7; [storage_sim.c](../components/storage/storage_sim.c),
 [sim_regress.py](../tools/sim_regress.py), [display_sdl.c](../components/display/display_sdl.c),
 [font bounds](../components/font/include/font.h), and
-[feature configuration](../cmake/cyberdeck_features.cmake).
+[feature configuration](../cmake/ptty_features.cmake).
 
 Muse's screenshot tests compare repeated runs, not approved golden images.
 Keep semantic screen/text assertions. If visual baselines are added, make

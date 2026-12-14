@@ -3,7 +3,7 @@
  */
 #include "bench_stress.h"
 
-#ifdef CONFIG_CYBERDECK_BENCH_STRESS
+#ifdef CONFIG_PTTY_BENCH_STRESS
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +23,9 @@ static const char *TAG = "bench_stress";
 font_size_t bench_stress_font_override(font_size_t normal)
 {
     (void)normal;
-#if defined(CONFIG_CYBERDECK_BENCH_STRESS_FONT_12X24)
+#if defined(CONFIG_PTTY_BENCH_STRESS_FONT_12X24)
     return FONT_SIZE_12X24;
-#elif defined(CONFIG_CYBERDECK_BENCH_STRESS_FONT_10X20)
+#elif defined(CONFIG_PTTY_BENCH_STRESS_FONT_10X20)
     return FONT_SIZE_10X20;
 #else
     return FONT_SIZE_8X16;
@@ -368,4 +368,4 @@ bool bench_stress_start(void)
     return true;
 }
 
-#endif /* CONFIG_CYBERDECK_BENCH_STRESS */
+#endif /* CONFIG_PTTY_BENCH_STRESS */

@@ -9,7 +9,7 @@
  * IRK lives on the deck, so it contributes no key material against a
  * flash dump (see storage_auth.md roadmap 8).
  *
- * Device-only: the shell reaches it through cyberdeck_app's presence ops
+ * Device-only: the shell reaches it through ptty_app's presence ops
  * seam, NULL on the simulator.
  */
 

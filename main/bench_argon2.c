@@ -3,7 +3,7 @@
  */
 #include "bench_argon2.h"
 
-#ifdef CONFIG_CYBERDECK_BENCH_ARGON2
+#ifdef CONFIG_PTTY_BENCH_ARGON2
 
 #include <string.h>
 
@@ -89,4 +89,4 @@ void bench_argon2_run(void)
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* keep boot serialized */
 }
 
-#endif /* CONFIG_CYBERDECK_BENCH_ARGON2 */
+#endif /* CONFIG_PTTY_BENCH_ARGON2 */

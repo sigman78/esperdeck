@@ -1,6 +1,6 @@
 // model.js — the deck's display path as a pure function: a grid of cells
 // in, RGB565 pixels out. Glyphs and style tables come from
-// `cyberdeck_uilab --dump`, never from a hand copy. check.mjs proves the
+// `ptty_uilab --dump`, never from a hand copy. check.mjs proves the
 // output equal to the lab's own screenshots, pixel for pixel.
 // Runs unchanged in Node and in a browser.
 

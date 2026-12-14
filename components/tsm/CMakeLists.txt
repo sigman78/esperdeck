@@ -1,6 +1,6 @@
-include(${PROJECT_DIR}/cmake/cyberdeck_component.cmake)
+include(${PROJECT_DIR}/cmake/ptty_component.cmake)
 
-cyberdeck_component_register(
+pt_component_register(
     SRCS         src/vtparse.c
                  src/color.c
                  src/charsets.c

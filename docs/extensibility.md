@@ -25,10 +25,10 @@ NFC (near-field communication) tap-to-unlock, file transfer + SD card.
   compile-time id-indexed table, and
   navigate via a (screen, arg) stack; the shell owns the
   clear→render→chrome→present frame.
-- **Ops-struct injection.** `cyberdeck_ble_ops_t` / `cyberdeck_presence_ops_t`
-  (`cyberdeck_app.h`) — NULL-able capability structs filled by the
+- **Ops-struct injection.** `pt_ble_ops_t` / `pt_presence_ops_t`
+  (`ptty_app.h`) — NULL-able capability structs filled by the
   composition root. This is the plugin shape in miniature. (Since item
-  5b they ride the named service list — `cyberdeck_service()`.)
+  5b they ride the named service list — `pt_service()`.)
 - **`menu_def_t` page descriptors** (`app_menu_defs.h`) — menus are half
   data-driven already; only the *actions* live in a switch.
 - **The stub-swap build pattern** (`app_unlock.c` / `app_unlock_stub.c`,
@@ -61,7 +61,7 @@ NFC (near-field communication) tap-to-unlock, file transfer + SD card.
 4. ~~No navigation stack~~ — fixed by item 2 (2026-08-26): back is
    `nav_pop`, intents ride the stack entries, the state writes and
    unlock's private return enum are gone.
-5. The UI API is component-private — only `cyberdeck_app.h` is exported. An
+5. The UI API is component-private — only `ptty_app.h` is exported. An
    out-of-component plugin cannot draw a tile.
 
 *Tangled responsibilities:*
@@ -74,8 +74,8 @@ NFC (near-field communication) tap-to-unlock, file transfer + SD card.
   `app_creds_wipe()`; the walk-away auto-lock check sits in HOME's tick.
 - ~~Capability states are magic numbers at call sites (`b == 4`,
   `enroll_state() == 1`) because ops return bare `int`.~~ — fixed by
-  item 5b (2026-08-27): ops return `cyberdeck_ble_state_t` /
-  `cyberdeck_enroll_state_t`, static-asserted against input's enums in
+  item 5b (2026-08-27): ops return `pt_ble_state_t` /
+  `pt_enroll_state_t`, static-asserted against input's enums in
   main.c.
 
 *Wiring debt:*
@@ -106,7 +106,7 @@ NFC (near-field communication) tap-to-unlock, file transfer + SD card.
   (2026-08-26): the scratch now lives in opt-in `storage_cred.h`.
 - The `input` component is invisible to the simulator; `sim/main.c`
   hand-mirrors the GT911 touch state machine, constants synced by comment.
-  Same hazard class: `cyberdeck_input_t` mirrors `input_event_t`
+  Same hazard class: `pt_input_t` mirrors `input_event_t`
   field-for-field, translated by hand in both composition roots.
 - Feature gates triplicated: the keystore `option()` appears verbatim in
   three CMakeLists; every `CONFIG_*` shared code reads must be hand-mirrored
@@ -152,7 +152,7 @@ page, just a screensaver, or a full hardware capability with UI:
 typedef struct {
     const char *name;                     // stable id: menu label, ini file, storage key
     esp_err_t (*init)(const plugin_env_t *env);   // after core services are up
-    void (*tick)(uint32_t now_ms);        // polled from cyberdeck_app_tick
+    void (*tick)(uint32_t now_ms);        // polled from pt_app_tick
     void (*idle_flush)(void);             // deferred flash writes (generalizes menu_fx_flush)
     const screen_def_t   *screens;        // rows for the shared screen table
     const menu_page_t    *menu_pages;     // full pages, actions as callbacks in the table
@@ -162,7 +162,7 @@ typedef struct {
     const kv_field_t     *settings;       // offsetof table -> generic ini load/save,
                                           //   auto-included in factory reset
     const service_def_t  *services;       // named capability ops (generalizes ble/presence)
-} cyberdeck_plugin_t;
+} pt_plugin_t;
 ```
 
 Supporting contracts:
@@ -185,7 +185,7 @@ Supporting contracts:
   the provider is linked in (the stub-swap features). An always-present
   dependency is called directly through its own header; no service
   lookup, no indirection.
-- **Public UI kit**: a curated `cyberdeck_ui.h` exporting the tile grid,
+- **Public UI kit**: a curated `ptty_ui.h` exporting the tile grid,
   hit-testing, fields, and widgets — prerequisite for any out-of-component
   plugin. The kit's design half — part vocabulary, chrome-row contracts,
   the three-layer API model, touch rules, and the extensibility
@@ -206,7 +206,7 @@ Supporting contracts:
    `scan_band_*`, `fx_*`, `decode_record`, …) — plugin symbols must avoid
    them, and any plugin code reachable from the render ISR (interrupt
    service routine) needs `IRAM_ATTR`/`DRAM_ATTR` plus a
-   `CYBERDECK_BENCH_STRESS` pass ([`bench-methodology.md`](bench-methodology.md)).
+   `PTTY_BENCH_STRESS` pass ([`bench-methodology.md`](bench-methodology.md)).
    Effect-style plugins go through the existing per-frame fx snapshot —
    never new ISR hooks.
 2. Descriptor tables live in flash rodata — fine, as long as the ISR never
@@ -216,7 +216,7 @@ Supporting contracts:
 4. Everything must still compile in the third context: the standalone Unity
    test projects build component sources with no ESP-IDF and no SDL.
 5. Shared code stays MSVC-clean (and beware `windows.h`-poisoned
-   identifiers — `near`/`far`; see the `is_near` note in `cyberdeck_app.h`).
+   identifiers — `near`/`far`; see the `is_near` note in `ptty_app.h`).
 
 *Out of scope, deliberately:* dynamic code loading; an event bus; turning
 core-flow screens (boot, connecting, session, unlock) into plugins — the
@@ -286,14 +286,14 @@ in-tree features. Tick items as they merge.
       [`ui-spec.md`](ui-spec.md): ListView (hard prerequisite — grids
       silently drop overflow), Slider/Stepper, one Modal/Confirm helper
       (cloned 3× today), the shared drag converter, unified Toast (one
-      row, one impl), then the curated public `cyberdeck_ui.h`.
+      row, one impl), then the curated public `ptty_ui.h`.
       **First consumers and acceptance test: the StatusCluster and the
       menu rendition redesign** — the kit is right when both build on it
       without shell internals.
 
 ### Phase 2 — the plugin seam
 
-- [x] **5. `cyberdeck_plugin_t` + capability registry + shared
+- [x] **5. `pt_plugin_t` + capability registry + shared
       `plugin_table.c`** compiled by both roots. Plugin screens join the
       shared `SCREENS[]` table (no runtime registration — 2026-08-26 scope
       decision); add per-screen context only if a
@@ -301,7 +301,7 @@ in-tree features. Tick items as they merge.
       registered tiles (visibility predicate + activate) on the new list
       widget. BLE/presence ops migrate to named services with enum states.
 - [x] **6. Build-system convergence + input unification.** One
-      `cyberdeck_features.cmake` defining each feature gate once; the
+      `ptty_features.cmake` defining each feature gate once; the
       sim's mirrored `CONFIG_*` defines generated from the same list;
       document (or script) the sim's `add_subdirectory` ordering. The
       input-sim unification (today `sim/main.c` hand-mirrors the GT911
@@ -443,7 +443,7 @@ in-tree features. Tick items as they merge.
   dynamic extension), so runtime `nav_register()` and the
   `extern int SCR_*` id-stamping are gone. Screens live in one
   compile-time `scr_id_t`-indexed designated table (`SCREENS[]`,
-  cyberdeck_app.c): ids are constants again, order can't drift from the
+  ptty_app.c): ids are constants again, order can't drift from the
   enum, and a compiled-out feature stub-swaps its descriptor under the
   same id (the app_unlock_stub.c pattern). Future plugin screens are
   rows in the same table — it *is* the shared plugin_table.c shape,
@@ -518,7 +518,7 @@ in-tree features. Tick items as they merge.
   the visual direction would be churn. Remaining for item 4: that
   mockup round (slider + two-line items + pages), unified Toast (open
   question on HOME's bottom toast first), StatusCluster, the public
-  cyberdeck_ui.h.
+  ptty_ui.h.
 - **2026-08-26 (item 4, mockup round → design LOCK)** — five
   screenshot rounds in the sim (new `--drive shot:` verb, throwaway
   painters, all three font grids) converged and the user locked the
@@ -533,7 +533,7 @@ in-tree features. Tick items as they merge.
   typing leaves keyboard-assumed). Implementation order: (1)
   dimmed-accent overlay attr in the display render path, (2) menu
   rendition on the item-table model, (3) hub/breadcrumb nav, (4)
-  StatusBar + Toast unification, then the public cyberdeck_ui.h.
+  StatusBar + Toast unification, then the public ptty_ui.h.
 - **2026-08-26 (item 4, rendition steps 1-3)** — dimmed-accent attr
   (PR #12) and the **menu rendition + hub/breadcrumb** (branch
   `feat/menu-rendition`) implemented per the locked spec: EFFECTS split
@@ -561,11 +561,11 @@ in-tree features. Tick items as they merge.
   the indicator span. CAP/NUM wait on lock-state tracking in the input
   component (item 6); a keystore-lock indicator is deliberately absent
   (a locked deck shows the PIN pad — the state is self-evident).
-- **2026-08-27 (item 4 COMPLETE: public `cyberdeck_ui.h`)** — the kit
+- **2026-08-27 (item 4 COMPLETE: public `ptty_ui.h`)** — the kit
   header caps the item: glyph palette, `ui_key_t`, primitives,
   `tilegrid_t` + hit/nav, `ui_drag_t`, `ui_list_t`, the button bar and
   the chrome helpers (all but `ui_drag_t` removed 2026-11) move to
-  `include/cyberdeck_ui.h`; `app_ui.h`
+  `include/ptty_ui.h`; `app_ui.h`
   shrinks to frame composition (init/clear/present/colors — the
   shell's alone) and `app_widgets.h` to shell-state widgets
   (StatusBar, pacman, ram_stats, status strings). The header honors
@@ -580,7 +580,7 @@ in-tree features. Tick items as they merge.
   fx preset API by design; the Modal panel and CAP/NUM wait for
   their first consumer and item 6 respectively.
 - **2026-08-27 (item 5, part a: the plugin seam)** — public
-  `cyberdeck_plugin.h` (the descriptor: name / init / tick /
+  `ptty_plugin.h` (the descriptor: name / init / tick /
   idle_flush / a kv settings table auto-loaded from the plugin's own
   settings.ini section before init / `home_tile_t` rows) +
   `plugin_table.c`, the one edit point per plugin. Deviation from the
@@ -609,16 +609,16 @@ in-tree features. Tick items as they merge.
   cell; the session's transient chrome pass is untouched). 6/6 both
   keystore configs; device build + check_iram OK.
 - **2026-08-27 (item 5, part b: the capability registry — item 5
-  complete)** — `cyberdeck_app_config_t` no longer grows a typed field
-  per capability: the roots pass a `cyberdeck_service_t` list (name +
+  complete)** — `pt_app_config_t` no longer grows a typed field
+  per capability: the roots pass a `pt_service_t` list (name +
   ops) and anyone — shell or plugin — resolves optional deps with
-  `cyberdeck_service(CYBERDECK_SVC_*)`, NULL where the platform
+  `pt_service(PT_SVC_*)`, NULL where the platform
   registered none. The shell resolves its two (`app.ble`,
   `app.presence`) once at init, so call sites kept their shape; the sim
   registers no services and everything degrades to absent, as before.
   States are named enums now: `get_state()` returns
-  `cyberdeck_ble_state_t`, `enroll_state()` returns
-  `cyberdeck_enroll_state_t` — mirrors of input's `ble_state_t` /
+  `pt_ble_state_t`, `enroll_state()` returns
+  `pt_enroll_state_t` — mirrors of input's `ble_state_t` /
   `ble_presence_enroll_t`, pinned by `_Static_assert`s in main.c, the
   one file that sees both headers (the shell stays platform-neutral).
   Every magic number swept: home's KBD/PHN chips and enroll gesture,
@@ -638,11 +638,11 @@ in-tree features. Tick items as they merge.
   (17 edges, the three DEBT edges annotated in the script with their
   repair items). Out of scan scope, noted in the script: the two edges
   that cross through fetched sources (ssh→libssh2_esp,
-  libssh2_esp→monocypher). `cmake/cyberdeck_features.cmake`: the sim's
+  libssh2_esp→monocypher). `cmake/ptty_features.cmake`: the sim's
   CONFIG_* mirror blocks and the FONT_SIZE variant moved out of
   sim/CMakeLists.txt into one commented list, and the keystore gate —
   previously declared in three places — became
-  `cyberdeck_keystore_gate()`, shared by storage, cyberdeck_app, and
+  `pt_keystore_gate()`, shared by storage, ptty_app, and
   the sim root (whose CONFIG_ define stays coupled to keystore_cli.c's
   presence, the excludable-vault perimeter). Deviation from the item's
   wording, proportionality: the mirror is *consolidated*, not
@@ -656,7 +656,7 @@ in-tree features. Tick items as they merge.
   keystore configs, device build with both guards green.
 - **2026-08-27 (item 6, part 2: the input currency — item 6 complete)**
   — special keys now cross the input queue as **USB HID usage +
-  modifier byte** (`INPUT_EVENT_HIDKEY` / `CYBERDECK_INPUT_HIDKEY`);
+  modifier byte** (`INPUT_EVENT_HIDKEY` / `PT_INPUT_HIDKEY`);
   printables and the layout-free singles stay KEY bytes with the
   backend that owns the layout. The session screen is the one place a
   special key becomes wire bytes — `vtkeys_encode` at the point of

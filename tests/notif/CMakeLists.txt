@@ -12,7 +12,7 @@ CPMAddPackage(
     GIT_SHALLOW TRUE
 )
 
-set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/cyberdeck_app)
+set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ptty_app)
 
 # notif is pure C with no dependency beyond the C library.
 add_executable(test_notif

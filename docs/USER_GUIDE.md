@@ -542,7 +542,7 @@ own. **Cancel** is the default answer, so treat the red button as final.
 The same firmware builds as a Windows program:
 
 ```
-cyberdeck_sim.exe [host [port [user [password]]]]
+ptty_sim.exe [host [port [user [password]]]]
 ```
 
 The optional arguments become a ready-made profile. The simulator reads

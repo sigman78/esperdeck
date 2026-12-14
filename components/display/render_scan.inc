@@ -7,7 +7,7 @@
  *   SCAN_FN   name of the emitted function
  *
  * This loop IS the ISR's render floor (~13 cycles/pixel) — treat any edit
- * as hot-path work and re-run the CYBERDECK_BENCH_STRESS numbers. Two
+ * as hot-path work and re-run the PTTY_BENCH_STRESS numbers. Two
  * load-bearing choices at -Os: columns go in PAIRS with hoisted loads,
  * and the pixel loops need RENDER_UNROLL. The glyph stride folds to the
  * constant 2*W*sizeof(SCAN_ROW) because cell height == 2*W for all sizes.
