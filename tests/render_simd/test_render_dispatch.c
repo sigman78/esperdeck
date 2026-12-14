@@ -3,6 +3,15 @@
 #include <string.h>
 
 render_geom_t g_rs;
+
+/* render_scan.c links against this for the cursor pass, which these tests
+ * never run. The real one needs render_cache.c. */
+bool render_cache_overlay_covers(int col, int row)
+{
+    (void)col; (void)row;
+    return false;
+}
+
 static _Alignas(16) color_t scalar[DISPLAY_WIDTH * 16 + 16], simd[DISPLAY_WIDTH * 16 + 16];
 static uint8_t rows[FONT_MAX_CACHE_BYTES];
 static uint32_t palettes[2][FONT_MAX_COLS][4];

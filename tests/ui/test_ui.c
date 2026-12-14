@@ -865,10 +865,10 @@ static void test_wrap_n_counts_characters_not_bytes(void)
     TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[1]);
 }
 
-#define CARD_LONG_BODY \
-    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
-    "rate 0.02 % over 15 min; the previous release stays for rollback " \
-    "until 09:00 UTC tomorrow"
+static const char CARD_LONG_BODY[] =
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error "
+    "rate 0.02 % over 15 min; the previous release stays for rollback "
+    "until 09:00 UTC tomorrow";
 
 static void test_card_is_as_wide_as_its_text_needs(void)
 {
