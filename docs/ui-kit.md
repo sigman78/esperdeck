@@ -95,7 +95,7 @@ drops taps until the new page has drawn once.
 | `ui_widgets.c` | Helpers every part shares: `ui_text`, `ui_metrics`, `ui_touch_px`. |
 | `ui_parts.c` | The drag converter, the spinner and noise glyphs, the host accent and the session scrollbar. |
 
-`cyberdeck_ui.h` pulls them together. A screen includes it alone.
+`ptty_ui.h` pulls them together. A screen includes it alone.
 
 ## Parts: slabs on a black screen
 
@@ -203,7 +203,7 @@ tests. The production parts have no "draw as focused" option.
 
 ## The lab
 
-`cyberdeck_uilab` (target in `sim/CMakeLists.txt`) links only `ui`,
+`ptty_uilab` (target in `sim/CMakeLists.txt`) links only `ui`,
 `display` and `font`. It draws example screens through the real display
 path with example data.
 
@@ -317,7 +317,7 @@ the 800x480 panel shows eighteen.
 | Row grid | A switch or a choice takes a row. The caption column is the page's longest caption plus four. A unit follows the control in dim text. |
 | CRT FX, Motion FX | One control per row. |
 | Forms | Two columns on one grid (`ui_form_cols`); entries hold the value only, the caption sits on the page. "Show" replaces "Show password" and "Show passphrase". The Key part is as wide as an entry; the key type shows where it fits. The Wi-Fi add form uses the same captions with "Network" first; its entries stop at 40 cells. The Key part shows the key id, and dim at its right the place in the list, after the key type where it fits. |
-| HOME title | The spectrum wordmark (`ui_wordmark`): bold white CYBERDECK over a six-colour half-row underline, the firmware version dim beside it. It replaces "Hosts" and the host count. The version shows up to its first '-': a git describe such as "v0.3-120-g336c20d-dirty" shows "v0.3". A tight header drops the version, then the whole mark; there is no short form. The page position is in the header pager alone, shown with more than one page. The plate, duo and keys variants and the page rail were rejected. |
+| HOME title | The spectrum wordmark (`ui_wordmark`): bold white PocketTTY over a six-colour half-row underline, the firmware version dim beside it. It replaces "Hosts" and the host count. The version shows up to its first '-': a git describe such as "v0.3-120-g336c20d-dirty" shows "v0.3". A tight header drops the version, then the whole mark; there is no short form. The page position is in the header pager alone, shown with more than one page. The plate, duo and keys variants and the page rail were rejected. |
 | Keystore | A stacked page (`menu_page_t.stack`): one action per row, all as wide as the widest (at least 24 cells). Remove code follows after one empty row instead of hanging from the foot. |
 | Saver | A page of tiles, one for each saver, as the eighth hub tile. A tap ticks a saver or unticks it; the ticked ones take turns. Ticked shows a green stripe and "✓ on"; unticked shows "off" and a title in regular weight. The last ticked saver stays on. A chip row in System and a tile page that picks one saver were rejected (2026-11-30): six chips do not fit 66 columns. |
 
@@ -388,7 +388,7 @@ Notes that cost time to learn:
 3. Write the pure helpers it needs in `ui_pure.c` with unit tests in
    `tests/ui` first.
 4. Add `app_<name>.c`: a `nav_screen_t` with `input` and `render`, an
-   id in `app_screens.h` and a slot in `SCREENS[]` (`cyberdeck_app.c`).
+   id in `app_screens.h` and a slot in `SCREENS[]` (`ptty_app.c`).
    Copy `app_ask.c`: it draws on `ui_slate_page()`, resolves input with
    `app_hot_input()` and counts `ui_faults()`.
 5. Add a scenario to `tools/sim_regress.py`. Check all three fonts.

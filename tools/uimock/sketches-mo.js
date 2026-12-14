@@ -556,7 +556,7 @@ function moHome(ui, app) {
   ]);
   const rest = moPager(ui, head, st.page, pages,
     { prev: { tap: () => st.page-- }, next: { tap: () => st.page++ } });
-  moWordmark(ui, rest, 'CYBERDECK', st.version || MO_VERSION);
+  moWordmark(ui, rest, 'PocketTTY', st.version || MO_VERSION);
   const first = st.page * per, shown = Math.min(per, hosts.length - first);
   // Arrow keys turn the page at its edges (pageStep); the viewer reads this.
   ui.paged = { base: MO_ID.HOST, count: hosts.length, cols: g.ncols, per,
@@ -1508,7 +1508,7 @@ function moWifi(ui, app) {
   const spin = String.fromCodePoint(spinnerGlyph(ui.frameNo + 2));
   const o = { steps: [
     { mark: '1', text: 'Get the "ESP SoftAP Provisioning" app' },
-    { mark: '2', text: 'Join this Wi-Fi:', value: 'CYBERDECK-SIM', pen: C.GREEN },
+    { mark: '2', text: 'Join this Wi-Fi:', value: 'PocketTTY-SIM', pen: C.GREEN },
     { mark: '3', text: 'Proof code:', value: '1A2B3C4D', pen: C.AMBER },
     { mark: '4', text: 'Pick your Wi-Fi and password in the app.' },
   ], qr: { size: 33, mod: MO_QR_WIFI, caption: 'scan with the app' } };
@@ -1568,7 +1568,7 @@ function moSession(ui, app) {
 // ---- Host messages: the terminal title and notifications from the remote.
 // Design: docs/host-messages.md.
 
-const MO_HOST_TITLE = 'deck@homelab: ~/src/cyberdeck';
+const MO_HOST_TITLE = 'deck@homelab: ~/src/pockettty';
 const MO_LONG_TITLE = 'deck@edge-gateway-03.eu-west-2.compute.internal: '
   + '/srv/releases/api-gateway/2.14.1/config';
 const MO_LONG_BODY = 'rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error rate '
@@ -1590,7 +1590,7 @@ const MO_NOTE_LIST = [
   { title: 'pytest', body: '3 failed, 211 passed in 58.20 s', age: 8000 },
   { title: 'Download', body: 'ubuntu-26.04-live-server-arm64.iso is complete', age: 9000 },
   { title: '', body: 'timer: tea is ready', age: 9500 },
-  { title: 'docker', body: 'image cyberdeck-ci:latest built', age: 9900 },
+  { title: 'docker', body: 'image pockettty-ci:latest built', age: 9900 },
   { title: '', body: 'agent: waiting for your input', age: 10000 },
 ];
 

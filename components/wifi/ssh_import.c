@@ -105,7 +105,7 @@ bool ssh_import_qr_module(int x, int y)
 static const char FORM_HEAD[] =
     "<!doctype html><html><head><meta charset=utf-8>"
     "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<title>Cyberdeck - add SSH profile</title><style>"
+    "<title>PocketTTY - add SSH profile</title><style>"
     "body{background:#0b0f0b;color:#5f5;font-family:ui-monospace,Menlo,Consolas,monospace;"
     "margin:0;padding:16px;font-size:16px}"
     ".c{max-width:520px;margin:0 auto}"
@@ -609,7 +609,7 @@ static esp_err_t handle_save(httpd_req_t *req, char *body, save_scratch_t *sc)
     bool want_key = (strcmp(auth, "key") == 0);
     if (want_key) {
         pf->auth = STORAGE_AUTH_KEY;
-        /* password field doubles as the key passphrase (see cyberdeck_app);
+        /* password field doubles as the key passphrase (see ptty_app);
          * on a same-name update a blank passphrase keeps the stored one. */
         copy_str(pf->password, sizeof(pf->password), sc->passphrase);
         if (!pf->password[0] && sc->old.auth == STORAGE_AUTH_KEY)

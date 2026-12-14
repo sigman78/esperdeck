@@ -31,7 +31,7 @@ ALLOWED = {
                       "storage",           # controller resolves keys/known hosts
                       "mosh"},             # controller runs mosh sessions
     "ui":            {"display", "font"},
-    "cyberdeck_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
+    "ptty_app": {"storage", "ssh", "wifi", "display", "vterm", "font",
                       "ui",
                       "pstatus",           # the bar policy reads its records
                       "keys"},             # shortcuts + the session's key encoder

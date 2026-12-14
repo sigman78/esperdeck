@@ -111,7 +111,7 @@ esp_lcd_panel_handle_t display_get_panel(void);
 #define OVERLAY_ATTR_BOLD     (1 << 0)
 
 /* One overlay style: a resolved color pair. What each index MEANS is the
- * app's concern (cyberdeck_ui.h names them); display only looks them up. */
+ * app's concern (ptty_ui.h names them); display only looks them up. */
 typedef struct {
     color_t fg, bg;
 } display_overlay_style_t;

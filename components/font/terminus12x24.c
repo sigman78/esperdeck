@@ -1,10 +1,10 @@
 /*
- * 12x24 Esperdeck glyph tables — compressed format v2 (spec in
+ * 12x24 PocketTTY glyph tables — compressed format v2 (spec in
  * terminus_font.h, encoder in tools/gen_terminus.py).
  *
  * Derived from the Terminus Font 4.49.1 (ter-u24n.bdf + ter-u24b.bdf).
- * Includes original Esperdeck symbols from tui_symbols.json under the same license.
- * Original symbols copyright (c) 2026 Esperdeck contributors.
+ * Includes original PocketTTY symbols from tui_symbols.json under the same license.
+ * Original symbols copyright (c) 2026 PocketTTY contributors.
  * Copyright (c) 2020 Dimitar Zhekov <dimitar.zhekov@gmail.com>,
  * with Reserved Font Name "Terminus Font".
  * Licensed under the SIL Open Font License, Version 1.1 — full text in

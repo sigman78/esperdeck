@@ -27,7 +27,7 @@ touching this spec. Nothing below means "keep the pixels."
   large-font items that make poor touch targets, values cycled blind with
   no slider/stepper, and behavior living in a ~240-line positional
   `(page, index)` switch — array order is the API.
-- **The UI API is private and screen-shaped**: only `cyberdeck_app.h` is
+- **The UI API is private and screen-shaped**: only `ptty_app.h` is
   exported; chrome helpers are copy-adapted per screen; grids silently drop
   overflow because there is no list widget. A plugin cannot draw a tile.
 
@@ -228,11 +228,11 @@ as a uniform interaction guarantee.
 
 ## The generalized UI API
 
-The kit (`cyberdeck_ui.h`, public) is what extensibility items 2/4 need.
+The kit (`ptty_ui.h`, public) is what extensibility items 2/4 need.
 Contracts, not implementation:
 
 **Three layers.**
-1. *Primitives* — cells, pens, chips, boxes (`cyberdeck_ui.h`, in `components/ui`).
+1. *Primitives* — cells, pens, chips, boxes (`ptty_ui.h`, in `components/ui`).
 2. *Parts* — each is a plain struct + free functions:
    `ui_<part>_draw(p, frame)`, `ui_<part>_hit(p, px, py)`,
    `ui_<part>_nav(p, key)` where applicable. No hidden globals: the
@@ -258,7 +258,7 @@ Contracts, not implementation:
 **Compliance checklist** — the kit is done when all four hold:
 
 - [ ] An out-of-component plugin can register a screen and draw it using
-      `cyberdeck_ui.h` alone — no `app_internal.h`, no shell statics.
+      `ptty_ui.h` alone — no `app_internal.h`, no shell statics.
       *(The drawing half holds as of 2026-08-27; registration lands
       with extensibility item 5's plugin table.)*
 - [ ] A plugin can contribute menu items/pages purely as `menu_item_t`
@@ -279,7 +279,7 @@ Contracts, not implementation:
 1. **Item 2** (screen registry, `render` hooks) — gives chrome its
    composition point.
 2. **Item 4 kit core**: ListView + Slider + Modal + drag converter +
-   `cyberdeck_ui.h`. StatusCluster and the **menu redesign are the first
+   `ptty_ui.h`. StatusCluster and the **menu redesign are the first
    consumers** and the acceptance test of the API's shape.
 3. **Item 3** (menu model) can land before or in parallel — it is data
    plumbing, independent of rendition.

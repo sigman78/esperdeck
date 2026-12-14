@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-This license applies to the first-party Cyberdeck code in this repository.
+This license applies to the first-party PocketTTY code in this repository.
 Bundled and third-party components retain their own licenses; see the "License"
 section of README.md for the full inventory. Notably, the embedded Terminus
 bitmap font (components/font/) is licensed under the SIL Open Font License 1.1

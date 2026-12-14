@@ -253,7 +253,7 @@ line:
     With its text up it moves in whole cells and never draws narrower
     than the text.
   - While the spring runs, the shell ticks every 16 ms instead of
-    every 50 ms (`cyberdeck_app_wait_ms`).
+    every 50 ms (`pt_app_wait_ms`).
 - **Touch.** The island takes taps 2 cells to each side, and on the row
   below while no peek or card is there: a finger is wider than a cell.
   - A tap on the island once it has folded unfolds it for 4 s. With 2
@@ -420,7 +420,7 @@ outline from the ISR. It is left out until it proves to be a problem.
 ## Module shape
 
 ```
- tsm (parser)          status (new, pure)        shell (cyberdeck_app)
+ tsm (parser)          status (new, pure)        shell (ptty_app)
  OSC 7501  ─┐          records, rules,           island, peek, page,
  OSC 9;4   ─┼─ msg ──▶ summary + generation ──▶  bar target ──▶ display
  OSC 133;A ─┤  cb      counter                    (polled per tick)

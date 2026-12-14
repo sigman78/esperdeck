@@ -1,6 +1,6 @@
-include(${PROJECT_DIR}/cmake/cyberdeck_component.cmake)
+include(${PROJECT_DIR}/cmake/ptty_component.cmake)
 
-cyberdeck_component_register(
+pt_component_register(
     SRCS_DEV     wifi_manager.c wifi_provision.c ssh_import.c
     SRCS_SIM     wifi_manager_sim.c wifi_provision_sim.c ssh_import_sim.c
     INCLUDE_DIRS include

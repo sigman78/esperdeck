@@ -1,12 +1,12 @@
 /*
  * ui_frame.h — frame composition: init, clear, present, colors. This is
  * for the ONE owner of the frame (the shell's nav pass, or a host tool).
- * Screens include cyberdeck_ui.h alone: they draw, never present.
+ * Screens include ptty_ui.h alone: they draw, never present.
  */
 
 #pragma once
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 #include "esp_err.h"
 
 /** Allocate the overlay buffer for the current display size. */

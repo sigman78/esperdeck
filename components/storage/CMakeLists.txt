@@ -1,13 +1,13 @@
-include(${PROJECT_DIR}/cmake/cyberdeck_component.cmake)
+include(${PROJECT_DIR}/cmake/ptty_component.cmake)
 
 # Secure-store perimeter: the vault implementation is optional AND
 # excludable — a closed-source drop may strip keystore.c entirely. The
 # inert stub (keystore_stub.c, always shipped) answers ABSENT forever,
 # which every caller already treats as "feature off, plaintext behavior".
 # The gate (Kconfig on device, cmake option on sim) is defined once in
-# cyberdeck_features.cmake.
-include(${PROJECT_DIR}/cmake/cyberdeck_features.cmake)
-cyberdeck_keystore_gate()
+# ptty_features.cmake.
+include(${PROJECT_DIR}/cmake/ptty_features.cmake)
+pt_keystore_gate()
 if(KEYSTORE_ENABLED AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/keystore.c)
     set(KEYSTORE_SRC keystore.c)
 else()
@@ -15,7 +15,7 @@ else()
     message(STATUS "storage: secure store excluded — building inert stub")
 endif()
 
-cyberdeck_component_register(
+pt_component_register(
     SRCS         storage.c ${KEYSTORE_SRC}
     SRCS_DEV     storage_dev.c
     SRCS_SIM     storage_sim.c
@@ -37,23 +37,23 @@ if(NOT BUILD_SIMULATOR)
         # "flashing ships ciphertext and a freshly flashed deck comes up locked").
         # CONFIGURE_DEPENDS re-runs cmake when the glob result changes, so a key
         # dropped in after the first configure still trips this.
-        file(GLOB CYBERDECK_SEED_PEMS CONFIGURE_DEPENDS
+        file(GLOB PT_SEED_PEMS CONFIGURE_DEPENDS
              ${PROJECT_DIR}/sim_storage/keys/*.pem)
-        if(CYBERDECK_SEED_PEMS)
-            list(LENGTH CYBERDECK_SEED_PEMS CYBERDECK_SEED_PEM_N)
-            set(CYBERDECK_SEED_PEM_LIST "")
-            foreach(pem IN LISTS CYBERDECK_SEED_PEMS)
-                get_filename_component(CYBERDECK_SEED_PEM_NAME ${pem} NAME)
-                string(APPEND CYBERDECK_SEED_PEM_LIST
-                       "\n      keys/${CYBERDECK_SEED_PEM_NAME}")
+        if(PT_SEED_PEMS)
+            list(LENGTH PT_SEED_PEMS PT_SEED_PEM_N)
+            set(PT_SEED_PEM_LIST "")
+            foreach(pem IN LISTS PT_SEED_PEMS)
+                get_filename_component(PT_SEED_PEM_NAME ${pem} NAME)
+                string(APPEND PT_SEED_PEM_LIST
+                       "\n      keys/${PT_SEED_PEM_NAME}")
             endforeach()
             message(WARNING
-                "sim_storage/ holds ${CYBERDECK_SEED_PEM_N} PLAINTEXT private "
-                "key(s):${CYBERDECK_SEED_PEM_LIST}\n"
+                "sim_storage/ holds ${PT_SEED_PEM_N} PLAINTEXT private "
+                "key(s):${PT_SEED_PEM_LIST}\n"
                 "    They are baked into storage.bin as-is — the built image "
                 "carries usable keys.\n"
                 "    Wrap them first so the image ships ciphertext:\n"
-                "      cyberdeck_sim --import-key sim_storage/keys/<name>.pem "
+                "      ptty_sim --import-key sim_storage/keys/<name>.pem "
                 "--pin <code>\n"
                 "    (creates keys/<name>.kw1 and drops the .pem; see "
                 "docs/storage_auth.md).\n"

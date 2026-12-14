@@ -2,7 +2,7 @@
 
 What the shell can show today, read from the code on `feat/ui-kit2`.
 It is the checklist a redesign has to cover. Paths are under
-`components/cyberdeck_app/` unless noted. Where docs and code disagree,
+`components/ptty_app/` unless noted. Where docs and code disagree,
 this follows the code.
 
 BLE = Bluetooth Low Energy. PSK = pre-shared key (the Wi-Fi password).
@@ -47,7 +47,7 @@ Tile grid: two-line host tiles, 30 cells at least. Eight hosts fit at
 
 ## Screens
 
-Entries in `SCREENS[]` (`cyberdeck_app.c`): boot, home, poweroff,
+Entries in `SCREENS[]` (`ptty_app.c`): boot, home, poweroff,
 pairing, hostkey, connecting, session, menu, wifiprov, profile, host,
 ask, sshimport, unlock, saver. Boot, poweroff, session and saver draw
 no status bar.
@@ -56,7 +56,7 @@ no status bar.
 Logo wipe and tagline; CRT collapse after a session. Any input skips.
 
 ### HOME (`app_home.c`)
-- **Shows:** a header with the CYBERDECK wordmark and the firmware
+- **Shows:** a header with the PocketTTY wordmark and the firmware
   version, a pager when the tiles need pages, and the buttons Setup and
   + New. Lock shows with
   a keystore. Pair shows until a keyboard is bonded. A phone dot (PHN)

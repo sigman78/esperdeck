@@ -4,7 +4,7 @@
  * shows depth. Colour marks a state. A part reads its own focus and
  * pressed state from ui_hot.
  *
- * Included through cyberdeck_ui.h. Design notes: docs/ui-kit.md.
+ * Included through ptty_ui.h. Design notes: docs/ui-kit.md.
  * Reference drawing: tools/uimock.
  */
 

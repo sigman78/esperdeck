@@ -14,7 +14,7 @@
 /*
  * Font size selection.
  *
- * IDF builds link EVERY size enabled in Kconfig (CYBERDECK_FONT_RT_*) and
+ * IDF builds link EVERY size enabled in Kconfig (PTTY_FONT_RT_*) and
  * choose one at boot from the stored setting. Changing the size needs a
  * reboot. The character grid, the DMA bounce-band height, and the DRAM
  * glyph copy are all fixed during init. esp_lcd captures the bounce
@@ -37,31 +37,31 @@ typedef enum {
 /* Which sizes this build links in. An undefined FONT_RT_* evaluates to 0
  * in #if, so only the enabled ones need defining. */
 #ifdef BUILD_SIMULATOR
-  #if defined(CYBERDECK_FONT_ALL)
+  #if defined(PT_FONT_ALL)
     #define FONT_RT_8X16  1
     #define FONT_RT_10X20 1
     #define FONT_RT_12X24 1
-  #elif defined(CYBERDECK_FONT_12X24)
+  #elif defined(PT_FONT_12X24)
     #define FONT_RT_12X24 1
-  #elif defined(CYBERDECK_FONT_10X20)
+  #elif defined(PT_FONT_10X20)
     #define FONT_RT_10X20 1
   #else
     #define FONT_RT_8X16 1
   #endif
 #else
-  #ifdef CONFIG_CYBERDECK_FONT_RT_8X16
+  #ifdef CONFIG_PTTY_FONT_RT_8X16
     #define FONT_RT_8X16 1
   #endif
-  #ifdef CONFIG_CYBERDECK_FONT_RT_10X20
+  #ifdef CONFIG_PTTY_FONT_RT_10X20
     #define FONT_RT_10X20 1
   #endif
-  #ifdef CONFIG_CYBERDECK_FONT_RT_12X24
+  #ifdef CONFIG_PTTY_FONT_RT_12X24
     #define FONT_RT_12X24 1
   #endif
 #endif
 
 #if !FONT_RT_8X16 && !FONT_RT_10X20 && !FONT_RT_12X24
-#error "font: no size enabled — select at least one CYBERDECK_FONT_RT_*"
+#error "font: no size enabled — select at least one PTTY_FONT_RT_*"
 #endif
 
 /*
@@ -117,7 +117,7 @@ typedef enum {
  * Latin-1/Extended-A, Cyrillic). Device builds can opt out via Kconfig;
  * the simulator always compiles it.
  */
-#if defined(CONFIG_CYBERDECK_FONT_BOLD) || defined(BUILD_SIMULATOR)
+#if defined(CONFIG_PTTY_FONT_BOLD) || defined(BUILD_SIMULATOR)
 #define FONT_BOLD_ENABLED 1
 #else
 #define FONT_BOLD_ENABLED 0

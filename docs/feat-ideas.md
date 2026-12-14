@@ -7,7 +7,7 @@
 Collected 2026-08-21 from a repo survey (docs, TODOs, parked branches) plus a
 design discussion. Ratings are judgment calls, not measurements. Anything
 that touches the render ISR (interrupt service routine) graduates only
-through the usual `CYBERDECK_BENCH_STRESS` cycle. "Should be free" has lost
+through the usual `PTTY_BENCH_STRESS` cycle. "Should be free" has lost
 to the device before (see `docs/tight-loops.md`).
 
 **Rejected up front: touch-as-mouse.** The panel's touch resolution is too

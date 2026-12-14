@@ -153,8 +153,8 @@ side so the wash reads as a chip); fused segments add 2 cells each.
   scan, reconnect search; shipped as a still grey chip) / ON (cyan) + a fused amber `C`
   segment while caps lock is on (num/scroll join as segments the day
   they gain a referent).
-- **SYNC** (soak diagnostic, dev builds only: `CONFIG_CYBERDECK_DIAG_CHIPS`,
-  default off; sim option `-DCYBERDECK_DIAG_CHIPS=ON`) — ABSENT until the vterm
+- **SYNC** (soak diagnostic, dev builds only: `CONFIG_PTTY_DIAG_CHIPS`,
+  default off; sim option `-DPT_DIAG_CHIPS=ON`) — ABSENT until the vterm
   `?2026` watchdog has force-closed a hold; then red `✘` + amber count.
   It lets a person confirm the frozen-frame diagnosis.
 - **PHN** — sprite phone icon, fallback `P`. ABSENT until enrolled;
@@ -222,7 +222,7 @@ span is now rarely contended.
 **Shipped (2026-11, step 4a).** NET and KBD announce. The queue and
 timing live in `ui_pure.c` (`ui_ann_*`, unit tested). The shell's
 status tick (`status_tick`, `app_statusbar.c`) runs them in
-milliseconds from `cyberdeck_app_tick`, so a page that never redraws
+milliseconds from `pt_app_tick`, so a page that never redraws
 still shows them. The render only reads the state.
 
 - Edges: into ON (NET: SSID and address; KBD: the keyboard name, or
@@ -355,7 +355,7 @@ typedef struct {
 
 - Core chips are one static table (NET 10, KBD 20, PHN 30, MEM 10-R);
   spaced priorities leave room for plugins to slot between.
-- `cyberdeck_plugin_t` gains a `status_chips` array, mirroring
+- `pt_plugin_t` gains a `status_chips` array, mirroring
   `home_tiles` — registration is a table row, per the plugin seam.
 - The shell polls at the render cadence (~10 fps); anything expensive
   snapshots internally on its own clock (the RSSI pattern).

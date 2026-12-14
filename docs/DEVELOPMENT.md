@@ -64,9 +64,9 @@ Two flash targets matter:
 The terminal font size is a menu setting (`settings.ini` `[font]`)
 applied on reboot.
 Which sizes are *linked into the build* — and which one is the boot
-default — are Kconfig options (`CYBERDECK_FONT_RT_8X16` / `_10X20` /
-`_12X24`, plus the `CYBERDECK_FONT_DEFAULT` choice; the bold face is
-`CYBERDECK_FONT_BOLD`). The sim links all three and picks one per run
+default — are Kconfig options (`PTTY_FONT_RT_8X16` / `_10X20` /
+`_12X24`, plus the `PTTY_FONT_DEFAULT` choice; the bold face is
+`PTTY_FONT_BOLD`). The sim links all three and picks one per run
 (`--font 8x16|10x20|12x24`, default 8x16); `-DFONT_SIZE=<size>` at
 configure time pins a single-size build.
 
@@ -79,7 +79,7 @@ ISR-path code, keep names within the script's patterns (`render_fx_*`,
 `scan_band_*`, …) or extend the patterns.
 
 For render/ISR timing work there is a boot-into-bench mode:
-`CYBERDECK_BENCH_STRESS` (Kconfig, default off) skips the shell and
+`PTTY_BENCH_STRESS` (Kconfig, default off) skips the shell and
 repaints a worst-case dense screen. It logs per-chunk
 `DISPLAY_ISR_BENCH` cycle counters every 5 s — the numbers behind the
 row-cache decisions in ARCHITECTURE.md were measured with it.
@@ -263,7 +263,7 @@ instead of surviving to review.
 ```bash
 cmake --preset sim-windows
 cmake --build build-sim
-./build-sim/sim/cyberdeck_sim.exe [host [port [user [password]]]]
+./build-sim/sim/ptty_sim.exe [host [port [user [password]]]]
 ```
 
 - **Optional argv** becomes the `(default)` profile when storage is
@@ -351,13 +351,13 @@ each piece comes from: [`crypto-stack.md`](crypto-stack.md).
 
 ### UI lab — kit screens without the shell
 
-`cyberdeck_uilab` builds with the simulator. It draws example screens
+`ptty_uilab` builds with the simulator. It draws example screens
 through the real display path using only the `ui`, `display` and `font`
 components. Design record: [`ui-kit.md`](ui-kit.md).
 
 ```bash
-./build-sim/sim/cyberdeck_uilab.exe --font 12x24               # live window
-./build-sim/sim/cyberdeck_uilab.exe --font 12x24 --out shots   # one BMP per screen
+./build-sim/sim/ptty_uilab.exe --font 12x24                    # live window
+./build-sim/sim/ptty_uilab.exe --font 12x24 --out shots        # one BMP per screen
 ```
 
 - **Live:** the mouse is the finger, right-click is a long press, arrows
@@ -373,8 +373,8 @@ directory for each scenario. Test edits never use your normal simulator data.
 Run from the repository root after building the simulator:
 
 ```powershell
-python tests/sim/test_storage_dir.py --binary build-sim/sim/cyberdeck_sim.exe
-python tools/sim_regress.py build-sim/sim/cyberdeck_sim.exe
+python tests/sim/test_storage_dir.py --binary build-sim/sim/ptty_sim.exe
+python tools/sim_regress.py build-sim/sim/ptty_sim.exe
 ```
 
 The scenarios run headless and side by side. `-k PATTERN` keeps the
@@ -412,7 +412,7 @@ recorded in [`btop-freeze-investigation.md`](btop-freeze-investigation.md).
 
 ## Licenses — MIT code, OFL font
 
-First-party Cyberdeck code is **MIT** — see [`LICENSE`](../LICENSE).
+First-party PocketTTY code is **MIT** — see [`LICENSE`](../LICENSE).
 Bundled and third-party components keep their own (permissive,
 MIT-compatible) licenses; preserve their notices when redistributing:
 

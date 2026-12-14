@@ -1,10 +1,10 @@
-# Cyberdeck — ESP32-S3 SSH Terminal
+# PocketTTY — ESP32-S3 SSH Terminal
 
 A portable SSH (Secure Shell) terminal on the Waveshare ESP32-S3-Touch-LCD-7:
 a 7" 800×480 touchscreen, a Bluetooth keyboard, WiFi, and `libssh2`. Turn it
 on, tap a stored connection profile, and you are in a remote shell.
 
-![Cyberdeck running htop over an SSH session on the Waveshare 7" panel, with a Bluetooth keyboard below](docs/sshot.jpg)
+![PocketTTY running htop over an SSH session on the Waveshare 7" panel, with a Bluetooth keyboard below](docs/sshot.jpg)
 
 ## Highlights
 
@@ -64,7 +64,7 @@ device.
 ```bash
 cmake --preset sim-windows
 cmake --build build-sim
-./build-sim/sim/cyberdeck_sim.exe [host [port [user [password]]]]
+./build-sim/sim/ptty_sim.exe [host [port [user [password]]]]
 ```
 
 Arrows + Enter or mouse-as-touch; **F12** opens the in-session menu.

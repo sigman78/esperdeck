@@ -58,7 +58,7 @@ static const char *TAG = "keystore";
 #define KS_ALG_ARGON2ID     2
 
 /* Argon2id defaults: 4 MiB work area, 2 passes, 1 lane. The S3 took 1.09 s
- * at 240 MHz. CYBERDECK_BENCH_ARGON2 swept 4 MiB: x1 = 645 ms, x2 = 1090 ms,
+ * at 240 MHz. PTTY_BENCH_ARGON2 swept 4 MiB: x1 = 645 ms, x2 = 1090 ms,
  * x3 = 1566 ms. 8 MiB does not allocate. 4 MiB is the hardware ceiling, so
  * memory stays maxed and passes tune the time. Per-store params in the
  * header allow retuning without a format change. */

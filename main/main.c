@@ -1,8 +1,8 @@
 /*
- * Cyberdeck SSH Terminal — device composition root.
+ * PocketTTY SSH Terminal — device composition root.
  *
  * Hardware/IDF initialization lives here. Everything user-facing (profile
- * picker, pairing UI, session flow) lives in the cyberdeck_app shell.
+ * picker, pairing UI, session flow) lives in the ptty_app shell.
  */
 
 #include <stdio.h>
@@ -24,7 +24,7 @@
 #include "bench_stress.h"
 #include "ble_keyboard.h"
 #include "ble_presence.h"
-#include "cyberdeck_app.h"
+#include "ptty_app.h"
 #include "display.h"
 #include "font.h"
 #include "input_hal.h"
@@ -35,7 +35,7 @@
 #include "vterm.h"
 #include "wifi_manager.h"
 
-static const char *TAG = "cyberdeck";
+static const char *TAG = "ptty";
 
 /* Disabled bool Kconfig options emit no #define at all, so guard it. */
 #ifndef CONFIG_SSH_AUTO_RECONNECT
@@ -68,40 +68,40 @@ static void init_network(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     /* Timezone for the on-screen clock; SNTP itself starts on link-up. */
-    setenv("TZ", CONFIG_CYBERDECK_TZ, 1);
+    setenv("TZ", CONFIG_PTTY_TZ, 1);
     tzset();
 }
 
 /* The shell mirrors input's state enums (it is platform-neutral and never
  * includes input's headers); this is the one file that sees both, so pin
  * the pairs together here. */
-_Static_assert((int)CYBERDECK_BLE_IDLE         == (int)BLE_IDLE &&
-               (int)CYBERDECK_BLE_RECONNECT    == (int)BLE_RECONNECT &&
-               (int)CYBERDECK_BLE_PAIRING_SCAN == (int)BLE_PAIRING_SCAN &&
-               (int)CYBERDECK_BLE_CONNECTING   == (int)BLE_CONNECTING &&
-               (int)CYBERDECK_BLE_CONNECTED    == (int)BLE_CONNECTED,
-               "cyberdeck_ble_state_t drifted from ble_state_t");
-_Static_assert((int)CYBERDECK_ENROLL_IDLE        == (int)BLE_PRESENCE_IDLE &&
-               (int)CYBERDECK_ENROLL_ADVERTISING == (int)BLE_PRESENCE_ADVERTISING &&
-               (int)CYBERDECK_ENROLL_DONE_NOW    == (int)BLE_PRESENCE_ENROLLED_NOW,
-               "cyberdeck_enroll_state_t drifted from ble_presence_enroll_t");
-_Static_assert(CYBERDECK_KBD_LOCK_CAPS == BLE_KBD_LOCK_CAPS &&
-               CYBERDECK_KBD_LOCK_NUM  == BLE_KBD_LOCK_NUM,
-               "CYBERDECK_KBD_LOCK_* drifted from BLE_KBD_LOCK_*");
+_Static_assert((int)PT_BLE_IDLE         == (int)BLE_IDLE &&
+               (int)PT_BLE_RECONNECT    == (int)BLE_RECONNECT &&
+               (int)PT_BLE_PAIRING_SCAN == (int)BLE_PAIRING_SCAN &&
+               (int)PT_BLE_CONNECTING   == (int)BLE_CONNECTING &&
+               (int)PT_BLE_CONNECTED    == (int)BLE_CONNECTED,
+               "pt_ble_state_t drifted from ble_state_t");
+_Static_assert((int)PT_ENROLL_IDLE        == (int)BLE_PRESENCE_IDLE &&
+               (int)PT_ENROLL_ADVERTISING == (int)BLE_PRESENCE_ADVERTISING &&
+               (int)PT_ENROLL_DONE_NOW    == (int)BLE_PRESENCE_ENROLLED_NOW,
+               "pt_enroll_state_t drifted from ble_presence_enroll_t");
+_Static_assert(PT_KBD_LOCK_CAPS == BLE_KBD_LOCK_CAPS &&
+               PT_KBD_LOCK_NUM  == BLE_KBD_LOCK_NUM,
+               "PT_KBD_LOCK_* drifted from BLE_KBD_LOCK_*");
 
-static cyberdeck_ble_state_t ble_ops_get_state(void)
+static pt_ble_state_t ble_ops_get_state(void)
 {
-    return (cyberdeck_ble_state_t)ble_keyboard_get_state();
+    return (pt_ble_state_t)ble_keyboard_get_state();
 }
 
-static int ble_ops_bonds(cyberdeck_ble_bond_t *out, int max)
+static int ble_ops_bonds(pt_ble_bond_t *out, int max)
 {
     ble_device_info_t d[STORAGE_BLE_MAX];
     int n = 0;
     storage_ble_list(d, STORAGE_BLE_MAX, &n);
     if (n > max) n = max;
     for (int i = 0; i < n; i++) {
-        out[i] = (cyberdeck_ble_bond_t){ .addr_type = d[i].addr_type };
+        out[i] = (pt_ble_bond_t){ .addr_type = d[i].addr_type };
         memcpy(out[i].addr, d[i].addr, 6);
         if (strcmp(d[i].name, "Unknown") != 0 &&
             strcmp(d[i].name, "Unknown HID") != 0)
@@ -118,7 +118,7 @@ static void ble_ops_forget_device(const uint8_t addr[6], uint8_t addr_type)
     ble_keyboard_forget_device(addr);
 }
 
-static const cyberdeck_ble_ops_t s_ble_ops = {
+static const pt_ble_ops_t s_ble_ops = {
     .bonds            = ble_ops_bonds,
     .connected_addr   = ble_keyboard_get_connected_addr,
     .forget_device    = ble_ops_forget_device,
@@ -132,12 +132,12 @@ static const cyberdeck_ble_ops_t s_ble_ops = {
     .forget           = ble_keyboard_forget_all,
 };
 
-static cyberdeck_enroll_state_t presence_ops_enroll_state(void)
+static pt_enroll_state_t presence_ops_enroll_state(void)
 {
-    return (cyberdeck_enroll_state_t)ble_presence_enroll_state();
+    return (pt_enroll_state_t)ble_presence_enroll_state();
 }
 
-static const cyberdeck_presence_ops_t s_presence_ops = {
+static const pt_presence_ops_t s_presence_ops = {
     .enrolled     = ble_presence_enrolled,
     .present      = ble_presence_present,
     .is_near      = ble_presence_near,
@@ -149,9 +149,9 @@ static const cyberdeck_presence_ops_t s_presence_ops = {
     .forget       = ble_presence_forget,
 };
 
-static const cyberdeck_service_t s_services[] = {
-    { CYBERDECK_SVC_BLE_KEYBOARD, &s_ble_ops },
-    { CYBERDECK_SVC_PRESENCE,     &s_presence_ops },
+static const pt_service_t s_services[] = {
+    { PT_SVC_BLE_KEYBOARD, &s_ble_ops },
+    { PT_SVC_PRESENCE,     &s_presence_ops },
 };
 
 static uint64_t now_ms(void)
@@ -165,13 +165,13 @@ static void main_task(void *pvParameters)
     ESP_LOGI(TAG, "Main task started");
 
     for (;;) {
-        cyberdeck_app_tick(now_ms());
+        pt_app_tick(now_ms());
 
         input_event_t ev;
-        if (!input_hal_read(&ev, cyberdeck_app_wait_ms()))
+        if (!input_hal_read(&ev, pt_app_wait_ms()))
             continue;
 
-        cyberdeck_input_t app_ev = {
+        pt_input_t app_ev = {
             .type = ev.type,
             .len  = ev.len,
             .key  = ev.key,
@@ -183,7 +183,7 @@ static void main_task(void *pvParameters)
             .dy   = ev.dy,
         };
         memcpy(app_ev.buf, ev.buf, sizeof(app_ev.buf));
-        cyberdeck_app_handle_input(&app_ev, now_ms());
+        pt_app_handle_input(&app_ev, now_ms());
     }
 }
 
@@ -194,17 +194,17 @@ static void main_task(void *pvParameters)
  * a glyph table. */
 static font_size_t boot_font_size(void)
 {
-#if defined(CONFIG_CYBERDECK_FONT_DEFAULT_12X24)
+#if defined(CONFIG_PTTY_FONT_DEFAULT_12X24)
     font_size_t want = FONT_SIZE_12X24;
-#elif defined(CONFIG_CYBERDECK_FONT_DEFAULT_10X20)
+#elif defined(CONFIG_PTTY_FONT_DEFAULT_10X20)
     font_size_t want = FONT_SIZE_10X20;
 #else
     font_size_t want = FONT_SIZE_8X16;
 #endif
 
-    cyberdeck_font_cfg_t fc = { .size = "" };
-    storage_kv_load(cyberdeck_settings_ini, cyberdeck_font_section,
-                    cyberdeck_font_fields, &fc);
+    pt_font_cfg_t fc = { .size = "" };
+    storage_kv_load(pt_settings_ini, pt_font_section,
+                    pt_font_fields, &fc);
     if (fc.size[0]) {
         for (int i = 0; i < FONT_SIZE_COUNT; i++) {
             /* This checks availability, not just the name. Honouring a
@@ -224,7 +224,7 @@ static font_size_t boot_font_size(void)
 void app_main(void)
 {
     ESP_LOGI(TAG, "===========================================");
-    ESP_LOGI(TAG, "Cyberdeck SSH Terminal");
+    ESP_LOGI(TAG, "PocketTTY SSH Terminal");
     ESP_LOGI(TAG, "ESP32-S3 @ %d MHz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
     ESP_LOGI(TAG, "===========================================");
 
@@ -234,7 +234,7 @@ void app_main(void)
     if (storage_init() != ESP_OK) {
         ESP_LOGW(TAG, "Storage init failed — using Kconfig defaults");
     }
-    bench_argon2_run();   /* no-op unless CONFIG_CYBERDECK_BENCH_ARGON2 */
+    bench_argon2_run();   /* no-op unless CONFIG_PTTY_BENCH_ARGON2 */
 
     init_network();
     log_heap("after netif_init");
@@ -267,7 +267,7 @@ void app_main(void)
     ssh_client_init();
     log_heap("after input+ssh init");
 
-    cyberdeck_app_config_t app_cfg = {
+    pt_app_config_t app_cfg = {
         .boot_delay_ms      = 1500,
         .ssh_retry_delay_ms = 5000,
         .auto_reconnect     = CONFIG_SSH_AUTO_RECONNECT,
@@ -284,10 +284,10 @@ void app_main(void)
         .set_scroll_edge = input_hal_set_scroll_edge,
         .scroll_edge_px  = CONFIG_INPUT_TOUCH_SCROLL_EDGE_PX,
         .set_top_swipe   = input_hal_set_top_swipe,
-        .top_swipe_px    = CYBERDECK_TOP_SWIPE_PX,
+        .top_swipe_px    = PT_TOP_SWIPE_PX,
 #endif
     };
-    ESP_ERROR_CHECK(cyberdeck_app_init(&app_cfg, now_ms()));
+    ESP_ERROR_CHECK(pt_app_init(&app_cfg, now_ms()));
 
     /* The shell writes profiles/known-hosts to flash from this task. Its
      * stack must be internal DRAM; flash ops forbid external-RAM stacks.

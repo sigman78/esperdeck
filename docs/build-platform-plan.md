@@ -2,7 +2,7 @@
 
 Status: preliminary plan with immediate host fixes implemented, 2026-10-03.
 The original review was source-only; follow-up validation is recorded below.
-Based on Cyberdeck and the local Muse ESP32 SDK. Findings describe the inspected working trees;
+Based on PocketTTY and the local Muse ESP32 SDK. Findings describe the inspected working trees;
 references should be checked again before each change.
 
 ## Scope and direction
@@ -22,7 +22,7 @@ This plan complements the application/plugin work; it does not replace it.
 
 ## Reference map
 
-Cyberdeck links below are relative to this document. Muse paths are relative
+PocketTTY links below are relative to this document. Muse paths are relative
 to the external local checkout:
 
 `D:\non-esp\muse-gadget-sdk\esp32`
@@ -57,7 +57,7 @@ Official references:
 
 ### 1. Give the CMake wrapper private dependencies and includes
 
-**Observed:** [cyberdeck_component.cmake](../cmake/cyberdeck_component.cmake)
+**Observed:** [ptty_component.cmake](../cmake/ptty_component.cmake)
 supports shared/device/simulator sources, but only public dependencies and
 include directories. Host libraries receive every dependency as `PUBLIC`,
 including `idfsim`. Even a component without an SDK dependency inherits the
@@ -155,11 +155,11 @@ parts and starts services.
 Avoid a board/display dependency cycle by using explicit initialization
 contracts and composition in main. Keep app-visible capabilities separate
 from hardware handles. Muse's combined LVGL/codec/GPIO interface is a useful
-example, not the desired public API for Cyberdeck.
+example, not the desired public API for PocketTTY.
 
 ### 4. Share the input contract and gesture logic
 
-**Observed:** [cyberdeck_app.h](../components/cyberdeck_app/include/cyberdeck_app.h)
+**Observed:** [ptty_app.h](../components/ptty_app/include/ptty_app.h)
 duplicates input event definitions from [input_hal.h](../components/input/include/input_hal.h)
 because the simulator does not build the device-only input component.
 Touch interpretation exists in both device input and [sim/main.c](../sim/main.c).
@@ -217,7 +217,7 @@ seed diagnostics and flash behavior during the move; changing provisioning
 policy is a separate decision.
 
 **Check:** the CMake above, [storage_dev.c](../components/storage/storage_dev.c),
-and [development flashing guidance](DEVELOPMENT.md). This is a Cyberdeck
+and [development flashing guidance](DEVELOPMENT.md). This is a PocketTTY
 ownership improvement, not a Muse implementation to copy.
 
 ### 7. Add simulator facilities only where they support this work
@@ -232,7 +232,7 @@ ownership improvement, not a Muse implementation to copy.
 **Check:** M5-M7; [storage_sim.c](../components/storage/storage_sim.c),
 [sim_regress.py](../tools/sim_regress.py), [display_sdl.c](../components/display/display_sdl.c),
 [font bounds](../components/font/include/font.h), and
-[feature configuration](../cmake/cyberdeck_features.cmake).
+[feature configuration](../cmake/ptty_features.cmake).
 
 Muse's screenshot tests compare repeated runs, not approved golden images.
 Keep semantic screen/text assertions. If visual baselines are added, make

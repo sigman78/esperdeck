@@ -1,4 +1,4 @@
-include(${PROJECT_DIR}/cmake/cyberdeck_component.cmake)
+include(${PROJECT_DIR}/cmake/ptty_component.cmake)
 
 # mosh transport codecs (docs/mosh.md). Inflate uses tinfl: the ESP32-S3
 # ROM copy on the device, miniz on the host. The host build expects the
@@ -15,7 +15,7 @@ if(BUILD_SIMULATOR)
     target_include_directories(miniz PUBLIC ${miniz_SOURCE_DIR})
 endif()
 
-cyberdeck_component_register(
+pt_component_register(
     SRCS         mosh_ocb.c mosh_zlib.c mosh_pb.c mosh_wire.c mosh_ssp.c mosh_start.c mosh_net.c mosh_predict.c
     INCLUDE_DIRS include
     REQUIRES     tsm

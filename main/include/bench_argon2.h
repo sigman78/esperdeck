@@ -1,5 +1,5 @@
 /*
- * Argon2id KDF parameter sweep (CONFIG_CYBERDECK_BENCH_ARGON2, default n).
+ * Argon2id KDF parameter sweep (CONFIG_PTTY_BENCH_ARGON2, default n).
  *
  * A development tool, not a user feature. At boot, it times crypto_argon2
  * at a grid of (memory, passes) points. It uses the exact allocation
@@ -12,7 +12,7 @@
 #pragma once
 #include "sdkconfig.h"
 
-#ifdef CONFIG_CYBERDECK_BENCH_ARGON2
+#ifdef CONFIG_PTTY_BENCH_ARGON2
 
 /** Run the sweep synchronously (several seconds), logging each point. */
 void bench_argon2_run(void);

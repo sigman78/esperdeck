@@ -10,7 +10,7 @@ Host-only. Nothing here ships in firmware.
 ## Why it can be trusted
 
 The model takes its glyphs and style tables from the C code, and two
-checks compare it with `cyberdeck_uilab`:
+checks compare it with `ptty_uilab`:
 
 | Check | Proves |
 |-------|--------|
@@ -48,7 +48,7 @@ focus, the arrow keys must reach every touch region of every screen.
 ## Loop
 
 1. Once, and after any change to the C kit, theme or fonts: build
-   `cyberdeck_uilab`, then `node export.mjs`, `node check.mjs`,
+   `ptty_uilab`, then `node export.mjs`, `node check.mjs`,
    `node kitcheck.mjs`.
 2. Add or change a sketch. A new file of sketches is listed in `MODULES` in `build.mjs` and imported by `viewer.js`.
 3. `node shot.mjs` for PNG files in `dist/shots/`, or `node build.mjs`

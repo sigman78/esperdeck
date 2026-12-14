@@ -1,5 +1,5 @@
 /*
- * ISR render bench stress mode (CONFIG_CYBERDECK_BENCH_STRESS, default n).
+ * ISR render bench stress mode (CONFIG_PTTY_BENCH_STRESS, default n).
  *
  * A development tool, not a user feature. Instead of the app shell, it
  * boots into a task that repaints the whole grid through vterm. That task
@@ -15,7 +15,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#ifdef CONFIG_CYBERDECK_BENCH_STRESS
+#ifdef CONFIG_PTTY_BENCH_STRESS
 
 /** The size the build sets for the bench (overrides the stored setting). */
 font_size_t bench_stress_font_override(font_size_t normal);

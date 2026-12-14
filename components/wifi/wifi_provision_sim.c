@@ -24,7 +24,7 @@ esp_err_t wifi_provision_start(void)
 
 void wifi_provision_stop(void)          { s_state = WIFI_PROV_ST_IDLE; s_qr[0] = '\0'; }
 int  wifi_provision_state(void)         { return s_state; }
-const char *wifi_provision_service_name(void) { return "CYBERDECK-SIM"; }
+const char *wifi_provision_service_name(void) { return "PocketTTY-SIM"; }
 const char *wifi_provision_pop(void)          { return "1A2B3C4D"; }
 const char *wifi_provision_qr_payload(void)   { return s_qr; }
 const char *wifi_provision_ssid(void)         { return ""; }

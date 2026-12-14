@@ -5,7 +5,7 @@ if(DEFINED ENV{IDF_PATH} AND NOT BUILD_SIMULATOR)
     # ESP32 target — delegate everything to the ESP-IDF build system
     # -----------------------------------------------------------------------
     include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-    project(cyberdeck)
+    project(ptty)
 
     # Post-build guard: with LCD_RGB_ISR_IRAM_SAFE the bounce ISR renders
     # while the flash cache is disabled — every ISR-path symbol must be
@@ -23,7 +23,7 @@ else()
     # -----------------------------------------------------------------------
     # Native (PC simulator) build
     # -----------------------------------------------------------------------
-    project(cyberdeck_sim LANGUAGES C)
+    project(ptty_sim LANGUAGES C)
     set(CMAKE_C_STANDARD 11)
     add_subdirectory(sim)
 endif()

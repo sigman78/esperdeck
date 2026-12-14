@@ -10,7 +10,7 @@ tables of [`ARCHITECTURE.md`](ARCHITECTURE.md). The validation discipline
 
 ## The stress mode
 
-`CONFIG_CYBERDECK_BENCH_STRESS` (default n) is a development tool, not a
+`CONFIG_PTTY_BENCH_STRESS` (default n) is a development tool, not a
 user feature. Instead of the app shell, the device boots into a task
 that continuously repaints the whole grid through vterm and logs the
 `CONFIG_DISPLAY_ISR_BENCH` per-chunk cycle counters every ~5 s — one
@@ -20,10 +20,10 @@ measured window per phase, tagged `ph=` in the log line:
 bench_stress: font=8x16 ph=off       avg=... cyc (... us) max=... cyc (... us) chunks=...
 ```
 
-Recipe: enable `CYBERDECK_BENCH_STRESS` plus `DISPLAY_ISR_BENCH` (and
-`CYBERDECK_BENCH_STRESS_FONT_*` for the size under test), flash, and
+Recipe: enable `PTTY_BENCH_STRESS` plus `DISPLAY_ISR_BENCH` (and
+`PTTY_BENCH_STRESS_FONT_*` for the size under test), flash, and
 capture one full phase cycle from the serial log. A bench build returns
-from `app_main()` before `cyberdeck_app_init()`, so none of the shell
+from `app_main()` before `pt_app_init()`, so none of the shell
 runs. **Reflash normal firmware when done** — a deck left in bench mode
 boots into the stress screen.
 

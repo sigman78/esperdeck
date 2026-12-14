@@ -865,10 +865,10 @@ static void test_wrap_n_counts_characters_not_bytes(void)
     TEST_ASSERT_EQUAL_STRING(K_ K_ K_, l[1]);
 }
 
-#define CARD_LONG_BODY \
-    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error " \
-    "rate 0.02 % over 15 min; the previous release stays for rollback " \
-    "until 09:00 UTC tomorrow"
+static const char CARD_LONG_BODY[] =
+    "rollout of api-gateway 2.14.1 reached 12 of 12 pods; canary error "
+    "rate 0.02 % over 15 min; the previous release stays for rollback "
+    "until 09:00 UTC tomorrow";
 
 static void test_card_is_as_wide_as_its_text_needs(void)
 {
@@ -1065,7 +1065,7 @@ static void test_onboard_steps_fit_every_grid(void)
 {
     const ui_step_t wifi[] = {
         { '1', "Get the \"ESP SoftAP Provisioning\" app", NULL, 0 },
-        { '2', "Join this Wi-Fi:", "CYBERDECK-SIM", 1 },
+        { '2', "Join this Wi-Fi:", "PocketTTY-SIM", 1 },
         { '3', "Proof code:", "1A2B3C4D", 4 },
         { '4', "Pick your Wi-Fi and password in the app.", NULL, 0 },
     };

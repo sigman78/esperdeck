@@ -254,7 +254,7 @@ render ISR's constant cost and network/drain pacing.
 The blocks above measured the ISR **before** #34 (compressed glyph
 tables), #35 (−O2 decoder, one-step glyph pipeline, simpler row cache),
 and #36 (modular render core). This section re-runs the measurement on
-the then-current HEAD with the extended `CYBERDECK_BENCH_STRESS`
+the then-current HEAD with the extended `PTTY_BENCH_STRESS`
 harness: **all three font sizes**, dense 100%-painted stress, 240 MHz.
 Results repeat to **±1–3 cycles** across three runs per size.
 
@@ -439,7 +439,7 @@ way, something more urgent turned up.
 
 ### 1. The shipped wobble default overruns the band deadline
 
-`bench_stress` returns from `app_main()` before `cyberdeck_app_init()`,
+`bench_stress` returns from `app_main()` before `pt_app_init()`,
 so `display_fx_set()` is never called: `g_fx_wobble_lut` stays
 all-zero, `dx == 0`, and `render_fx_wobble()` exits on its guard.
 **Every render-ISR figure this project ever recorded was measured with

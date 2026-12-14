@@ -53,7 +53,7 @@ so no combination can be undefined.
 
 ## The app-side vocabulary
 
-Screens do not pick raw palette indices. `cyberdeck_ui.h` names six
+Screens do not pick raw palette indices. `ptty_ui.h` names six
 **styles** — the surfaces the locked rendition actually uses — and keeps
 the accent **pen** (`ui_pen`, `OVERLAY_COL_*`) orthogonal to them:
 

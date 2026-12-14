@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SIM = ROOT / "build-sim/sim/cyberdeck_sim.exe"
+SIM = ROOT / "build-sim/sim/ptty_sim.exe"
 W = "/tmp/moshx"
 
 

@@ -12,7 +12,7 @@ unit per size into components/font/. Developers commit the emitted files
 to the repo; the build performs no generation step.
 
 Coverage: the regular face carries the full Terminus repertoire (1356
-glyphs) plus 17 original Esperdeck symbols from components/font/tui_symbols.json.
+glyphs) plus 17 original PocketTTY symbols from components/font/tui_symbols.json.
 The script merges adjacent codepoint ranges whose gap is 3
 codepoints or less. The gap codepoints get empty slots, which draw '?'.
 
@@ -656,12 +656,12 @@ def build_stats(data, flat):
 
 C_HEADER = """\
 /*
- * {w}x{h} Esperdeck glyph tables — compressed format v2 (spec in
+ * {w}x{h} PocketTTY glyph tables — compressed format v2 (spec in
  * terminus_font.h, encoder in tools/gen_terminus.py).
  *
  * Derived from the Terminus Font {ver} ({nsrc} + {bsrc}).
- * Includes original Esperdeck symbols from tui_symbols.json under the same license.
- * Original symbols copyright (c) 2026 Esperdeck contributors.
+ * Includes original PocketTTY symbols from tui_symbols.json under the same license.
+ * Original symbols copyright (c) 2026 PocketTTY contributors.
  * Copyright (c) 2020 Dimitar Zhekov <dimitar.zhekov@gmail.com>,
  * with Reserved Font Name "Terminus Font".
  * Licensed under the SIL Open Font License, Version 1.1 — full text in

@@ -1,7 +1,7 @@
 /*
  * ui_widgets.h — helpers every part shares: clipped text, the live
  * grid's metrics and a touch in pixels. The parts themselves are in
- * ui_part.h. Included through cyberdeck_ui.h. Design notes:
+ * ui_part.h. Included through ptty_ui.h. Design notes:
  * docs/ui-kit.md.
  */
 

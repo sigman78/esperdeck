@@ -112,7 +112,7 @@ The table counts code and data together.
 | display | 22.6 KB | render ISR code (10.7 KB), row cache (7.1 KB), SIMD masks (4 KB) |
 | flash driver (`spi_flash`, `esp_hal_mspi`) | 24.2 KB | must run while the flash cache is off |
 | main | 12.1 KB | the shell task's stack |
-| cyberdeck_app | 10.1 KB | shell state (`app` 4.9 KB, menus, progress, pairing) |
+| ptty_app | 10.1 KB | shell state (`app` 4.9 KB, menus, progress, pairing) |
 | hardware support, FreeRTOS, heap, PHY, system | 5–10 KB each | IDF placement defaults |
 | Wi-Fi blobs (`net80211`, `pp`) | 13.0 KB | connection state (`g_cnxMgr` 3.9 KB) and others |
 | storage | 4.4 KB | keystore secrets (`s_sec` 3 KB), credential scratch |
@@ -197,7 +197,7 @@ pointers, so each move still needs a review of who uses the object.
 Every object below was checked: none is referenced from IRAM.
 
 **Movable, no secrets (5.5 KB):**
-- **cyberdeck_app, 3.2 KB:** `s_pg` (1,032 B), `s_pair`, `s_kbds`,
+- **ptty_app, 3.2 KB:** `s_pg` (1,032 B), `s_pair`, `s_kbds`,
   `s_ann`, `s_net`, `s_nets`. These hold progress state, BLE devices,
   keyboard bonds (address and name only), status announcements and
   Wi-Fi network names.
@@ -244,7 +244,7 @@ today. The two bounce buffers shrink from 51,200 B to 25,600 B.
   gives about 190 µs: roughly 45% of the deadline at 16 MHz and 58% at
   20 MHz. Today the figure is 36%.
 - **Before merging:** these figures are a guess. The change must go
-  through the `CYBERDECK_BENCH_STRESS` cycle at 16 and 20 MHz, with the
+  through the `PTTY_BENCH_STRESS` cycle at 16 and 20 MHz, with the
   shipped effects on.
 - **If the margin is too thin:** the prebuild task design in
   [performance.md](performance.md) evens out the per-row spike.

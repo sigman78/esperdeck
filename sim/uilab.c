@@ -5,7 +5,7 @@
  * is the finger and the arrow keys drive focus. Host-only tool;
  * nothing here ships.
  *
- *   cyberdeck_uilab [--font 8x16|10x20|12x24] [--out DIR] [--dump DIR]
+ *   ptty_uilab [--font 8x16|10x20|12x24] [--out DIR] [--dump DIR]
  *                   [--screen NAME]
  *
  * --dump writes the font's glyphs, the baked style tables and every
@@ -327,7 +327,7 @@ int main(int argc, char *argv[])
         else if (!strcmp(argv[i], "--dump"))     { dump = v; i++; }
         else if (!strcmp(argv[i], "--screen"))   { only = v; i++; }
         else {
-            fprintf(stderr, "usage: cyberdeck_uilab [--font WxH] "
+            fprintf(stderr, "usage: ptty_uilab [--font WxH] "
                     "[--out DIR] [--dump DIR] [--screen NAME]\n");
             return 2;
         }

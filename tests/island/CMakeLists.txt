@@ -12,7 +12,7 @@ CPMAddPackage(
     GIT_SHALLOW TRUE
 )
 
-set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/cyberdeck_app)
+set(APP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components/ptty_app)
 
 # island is pure C; it reads pstatus records, so it builds with pstatus.
 add_executable(test_island

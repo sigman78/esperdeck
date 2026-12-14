@@ -2,7 +2,7 @@
  * sim/main.c — host composition root.
  *
  * SDL event pumping and host key translation live here. The shell is the
- * same cyberdeck_app code that runs on the device. It covers the profile
+ * same ptty_app code that runs on the device. It covers the profile
  * picker, session flow, and menus. BLE is not available on the host
  * (ble = NULL); the SDL keyboard stands in for the BLE keyboard.
  *
@@ -21,7 +21,7 @@
 #include <windows.h>
 #endif
 
-#include "cyberdeck_app.h"
+#include "ptty_app.h"
 #include "display.h"
 #include "display_fx.h"
 #include "font.h"
@@ -51,8 +51,8 @@ static uint8_t sdl_to_hidmods(SDL_Keymod mod)
 
 static uint8_t sdl_to_locks(SDL_Keymod mod)
 {
-    return (uint8_t)(((mod & KMOD_CAPS) ? CYBERDECK_KBD_LOCK_CAPS : 0u) |
-                     ((mod & KMOD_NUM)  ? CYBERDECK_KBD_LOCK_NUM  : 0u));
+    return (uint8_t)(((mod & KMOD_CAPS) ? PT_KBD_LOCK_CAPS : 0u) |
+                     ((mod & KMOD_NUM)  ? PT_KBD_LOCK_NUM  : 0u));
 }
 
 /* One key edge. SDL takes its scancodes from the USB HID usage tables.
@@ -60,24 +60,24 @@ static uint8_t sdl_to_locks(SDL_Keymod mod)
 static void send_key_edge(uint8_t usage, uint8_t mods, uint8_t locks,
                           uint8_t act, uint64_t now)
 {
-    cyberdeck_input_t ev = { .type = CYBERDECK_INPUT_HIDKEY, .key = usage,
+    pt_input_t ev = { .type = PT_INPUT_HIDKEY, .key = usage,
                              .mods = mods, .act = act, .locks = locks };
-    cyberdeck_app_handle_input(&ev, now);
+    pt_app_handle_input(&ev, now);
 }
 
 /* A whole key stroke, for the drive script. */
 static void send_hidkey(uint8_t usage, uint8_t mods, uint64_t now)
 {
-    send_key_edge(usage, mods, 0, CYBERDECK_KEY_PRESS, now);
-    send_key_edge(usage, mods, 0, CYBERDECK_KEY_RELEASE, now);
+    send_key_edge(usage, mods, 0, PT_KEY_PRESS, now);
+    send_key_edge(usage, mods, 0, PT_KEY_RELEASE, now);
 }
 
 static void send_key_bytes(const char *seq, size_t len, uint64_t now)
 {
     if (!seq || len == 0 || len > 8) return;
-    cyberdeck_input_t ev = { .type = CYBERDECK_INPUT_KEY, .len = (uint8_t)len };
+    pt_input_t ev = { .type = PT_INPUT_KEY, .len = (uint8_t)len };
     memcpy(ev.buf, seq, len);
-    cyberdeck_app_handle_input(&ev, now);
+    pt_app_handle_input(&ev, now);
 }
 
 /*
@@ -107,8 +107,8 @@ static uint16_t      touch_x, touch_y;
 
 static void send_touch(uint8_t type, uint16_t x, uint16_t y, uint64_t now)
 {
-    cyberdeck_input_t ev = { .type = type, .x = x, .y = y };
-    cyberdeck_app_handle_input(&ev, now);
+    pt_input_t ev = { .type = type, .x = x, .y = y };
+    pt_app_handle_input(&ev, now);
 }
 
 /* Finger down and up in framebuffer pixels; the mouse handlers and the
@@ -120,15 +120,15 @@ static void touch_down(uint16_t x, uint16_t y, uint64_t now)
     touch_y     = y;
     touch_start = now;
     touch_state = TOUCH_TOUCHING;
-    send_touch(CYBERDECK_INPUT_PRESS, x, y, now);
+    send_touch(PT_INPUT_PRESS, x, y, now);
 }
 
 static void touch_up(uint64_t now)
 {
     if (touch_state == TOUCH_TOUCHING && now - touch_start < TOUCH_TAP_MAX_MS)
-        send_touch(CYBERDECK_INPUT_TAP, touch_x, touch_y, now);
+        send_touch(PT_INPUT_TAP, touch_x, touch_y, now);
     else if (touch_state == TOUCH_TOUCHING)
-        send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+        send_touch(PT_INPUT_RELEASE, touch_x, touch_y, now);
     touch_state = TOUCH_IDLE;
 }
 
@@ -138,7 +138,7 @@ static void touch_mouse_down(const SDL_MouseButtonEvent *b, uint64_t now)
     display_window_to_fb(b->x, b->y, &x, &y);
 
     if (b->button == SDL_BUTTON_RIGHT) {
-        send_touch(CYBERDECK_INPUT_LONG_PRESS, x, y, now);
+        send_touch(PT_INPUT_LONG_PRESS, x, y, now);
         return;
     }
     if (b->button != SDL_BUTTON_LEFT || touch_state != TOUCH_IDLE) return;
@@ -188,11 +188,11 @@ static void mouse_wheel(const SDL_MouseWheelEvent *w, uint64_t now)
 #if SDL_VERSION_ATLEAST(2, 0, 4)
     if (w->direction == SDL_MOUSEWHEEL_FLIPPED) notches = -notches;
 #endif
-    cyberdeck_input_t ev = {
-        .type = CYBERDECK_INPUT_SCROLL,
+    pt_input_t ev = {
+        .type = PT_INPUT_SCROLL,
         .dy   = (int16_t)(notches * font_height()),
     };
-    cyberdeck_app_handle_input(&ev, now);
+    pt_app_handle_input(&ev, now);
 }
 
 static void touch_move(uint16_t x, uint16_t y, uint64_t now)
@@ -206,24 +206,24 @@ static void touch_move(uint16_t x, uint16_t y, uint64_t now)
             if (dy > -TOUCH_SCROLL_START_PX && dy < TOUCH_SCROLL_START_PX) return;
             s_scroll_last_y = y;
             touch_state     = TOUCH_SCROLLING;
-            send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+            send_touch(PT_INPUT_RELEASE, touch_x, touch_y, now);
         } else if ((int)touch_y < s_top_swipe_px && dy >= TOUCH_SWIPE_START_PX) {
-            send_touch(CYBERDECK_INPUT_SWIPE, touch_x, touch_y, now);
-            send_touch(CYBERDECK_INPUT_RELEASE, touch_x, touch_y, now);
+            send_touch(PT_INPUT_SWIPE, touch_x, touch_y, now);
+            send_touch(PT_INPUT_RELEASE, touch_x, touch_y, now);
             touch_state = TOUCH_WAITING_LIFT;
         }
         return;
     }
 
     if (y == s_scroll_last_y) return;
-    cyberdeck_input_t ev = {
-        .type = CYBERDECK_INPUT_SCROLL,
+    pt_input_t ev = {
+        .type = PT_INPUT_SCROLL,
         .x    = x,
         .y    = y,
         .dy   = (int16_t)((int)y - (int)s_scroll_last_y),
     };
     s_scroll_last_y = y;
-    cyberdeck_app_handle_input(&ev, now);
+    pt_app_handle_input(&ev, now);
 }
 
 static void touch_mouse_motion(const SDL_MouseMotionEvent *m, uint64_t now)
@@ -237,7 +237,7 @@ static void touch_tick(uint64_t now)
 {
     if (touch_state == TOUCH_TOUCHING &&
         now - touch_start >= TOUCH_LONG_PRESS_MS) {
-        send_touch(CYBERDECK_INPUT_LONG_PRESS, touch_x, touch_y, now);
+        send_touch(PT_INPUT_LONG_PRESS, touch_x, touch_y, now);
         touch_state = TOUCH_WAITING_LIFT;
     }
 }
@@ -306,10 +306,10 @@ static bool     s_fake_up;
 static uint8_t  s_fake_locks;
 static uint64_t s_fake_since;
 
-static cyberdeck_ble_state_t fake_ble_state(void)
+static pt_ble_state_t fake_ble_state(void)
 {
-    if (s_fake_up) return CYBERDECK_BLE_CONNECTED;
-    return s_fake_scan ? CYBERDECK_BLE_PAIRING_SCAN : CYBERDECK_BLE_IDLE;
+    if (s_fake_up) return PT_BLE_CONNECTED;
+    return s_fake_scan ? PT_BLE_PAIRING_SCAN : PT_BLE_IDLE;
 }
 
 static void fake_ble_enter(void)
@@ -344,13 +344,13 @@ static uint8_t fake_ble_locks(void) { return s_fake_up ? s_fake_locks : 0; }
 
 /* Two canned bonds; the first is the keyboard kbd:up links. Addresses are
  * little-endian like NimBLE's, so they read A0:00:... on screen. */
-static cyberdeck_ble_bond_t s_fake_bonds[2] = {
+static pt_ble_bond_t s_fake_bonds[2] = {
     { .addr = { [5] = 0xA0 }, .addr_type = 0, .name = "Keychron K2" },
     { .addr = { [5] = 0xA1 }, .addr_type = 1, .name = "Logitech K380" },
 };
 static int s_fake_nbonds = 2;
 
-static int fake_ble_bonds(cyberdeck_ble_bond_t *out, int max)
+static int fake_ble_bonds(pt_ble_bond_t *out, int max)
 {
     const int n = s_fake_nbonds < max ? s_fake_nbonds : max;
     for (int i = 0; i < n; i++) out[i] = s_fake_bonds[i];
@@ -383,7 +383,7 @@ static void fake_ble_forget(void)
     s_fake_up = false;
 }
 
-static const cyberdeck_ble_ops_t s_fake_ble_ops = {
+static const pt_ble_ops_t s_fake_ble_ops = {
     .bonds = fake_ble_bonds, .connected_addr = fake_ble_connected_addr,
     .forget_device = fake_ble_forget_device,
     .get_state = fake_ble_state, .enter_pairing = fake_ble_enter,
@@ -392,8 +392,8 @@ static const cyberdeck_ble_ops_t s_fake_ble_ops = {
     .forget = fake_ble_forget, .get_locks = fake_ble_locks,
 };
 
-static const cyberdeck_service_t s_fake_services[] = {
-    { CYBERDECK_SVC_BLE_KEYBOARD, &s_fake_ble_ops },
+static const pt_service_t s_fake_services[] = {
+    { PT_SVC_BLE_KEYBOARD, &s_fake_ble_ops },
 };
 
 static void drive_key(const char *name, uint64_t now)
@@ -434,10 +434,10 @@ static void drive_chord(const char *name, bool down, bool up, uint64_t now)
                                    ((c.mods & KEYS_MOD_SHIFT) ? 0x02u : 0u) |
                                    ((c.mods & KEYS_MOD_ALT)   ? 0x04u : 0u) |
                                    ((c.mods & KEYS_MOD_SUPER) ? 0x08u : 0u));
-    if (down) send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_PRESS, now);
-    if (up)   send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_RELEASE, now);
+    if (down) send_key_edge(c.usage, mods, s_fake_locks, PT_KEY_PRESS, now);
+    if (up)   send_key_edge(c.usage, mods, s_fake_locks, PT_KEY_RELEASE, now);
     if (!down && !up)
-        send_key_edge(c.usage, mods, s_fake_locks, CYBERDECK_KEY_REPEAT, now);
+        send_key_edge(c.usage, mods, s_fake_locks, PT_KEY_REPEAT, now);
 }
 
 /* mod-down:N / mod-up:N press or release modifier key N alone. N is the
@@ -455,7 +455,7 @@ static void drive_mod(const char *arg, bool down, uint64_t now)
     if (down) s_fake_mods |= (uint8_t)(1u << b);
     else      s_fake_mods &= (uint8_t)~(1u << b);
     send_key_edge((uint8_t)(0xE0 + b), s_fake_mods, s_fake_locks,
-                  down ? CYBERDECK_KEY_PRESS : CYBERDECK_KEY_RELEASE, now);
+                  down ? PT_KEY_PRESS : PT_KEY_RELEASE, now);
 }
 
 /* feed:TEXT escapes. A step cannot hold '|', so \x7c stands in. */
@@ -497,7 +497,7 @@ static void drive_tick(uint64_t now)
     step[n] = '\0';
 
     /* settle: hold the script until the chips stop announcing. */
-    if (!strcmp(step, "settle") && !cyberdeck_app_debug_status_idle()) {
+    if (!strcmp(step, "settle") && !pt_app_debug_status_idle()) {
         s_drive_next = now + 50;
         return;
     }
@@ -512,14 +512,14 @@ static void drive_tick(uint64_t now)
         gap = 0;
     } else if (!strncmp(step, "expect-text:", 12)) {
         const char *want = step + 12;
-        if (!cyberdeck_app_debug_overlay_contains(want)) {
+        if (!pt_app_debug_overlay_contains(want)) {
             fprintf(stderr, "drive: expected overlay text '%s' on screen '%s'\n",
-                    want, cyberdeck_app_debug_screen());
+                    want, pt_app_debug_screen());
             exit(4);
         }
     } else if (!strncmp(step, "expect-stack:", 13)) {
         char got[160];
-        cyberdeck_app_debug_stack(got, sizeof got);
+        pt_app_debug_stack(got, sizeof got);
         if (strcmp(got, step + 13) != 0) {
             fprintf(stderr, "drive: expected stack '%s', got '%s'\n",
                     step + 13, got);
@@ -529,7 +529,7 @@ static void drive_tick(uint64_t now)
         const bool want = !strcmp(step + 14, "on");
         if (display_cursor_shown() != want) {
             fprintf(stderr, "drive: expected cursor %s on screen '%s'\n",
-                    want ? "on" : "off", cyberdeck_app_debug_screen());
+                    want ? "on" : "off", pt_app_debug_screen());
             exit(3);
         }
     } else if (!strncmp(step, "expect-scrolled:", 16)) {
@@ -564,10 +564,10 @@ static void drive_tick(uint64_t now)
             exit(3);
         }
     } else if (!strncmp(step, "session:", 8)) {
-        cyberdeck_app_debug_session(!strcmp(step + 8, "up"), now);
+        pt_app_debug_session(!strcmp(step + 8, "up"), now);
     } else if (!strncmp(step, "expect-notes:", 13)) {
         char got[48];
-        cyberdeck_app_debug_notes(got, sizeof got);
+        pt_app_debug_notes(got, sizeof got);
         if (strcmp(got, step + 13) != 0) {
             fprintf(stderr, "drive: expected notes '%s' (kept,unread,"
                     "missed), got '%s'\n", step + 13, got);
@@ -591,7 +591,7 @@ static void drive_tick(uint64_t now)
         }
     } else if (!strncmp(step, "expect-island:", 14)) {
         char got[48];
-        cyberdeck_app_debug_island(got, sizeof got);
+        pt_app_debug_island(got, sizeof got);
         if (strcmp(got, step + 14) != 0) {
             fprintf(stderr, "drive: expected island '%s', got '%s'\n",
                     step + 14, got);
@@ -599,7 +599,7 @@ static void drive_tick(uint64_t now)
         }
     } else if (!strncmp(step, "expect-peek:", 12)) {
         char got[16];
-        cyberdeck_app_debug_peek(got, sizeof got);
+        pt_app_debug_peek(got, sizeof got);
         if (strcmp(got, step + 12) != 0) {
             fprintf(stderr, "drive: expected peek '%s', got '%s'\n",
                     step + 12, got);
@@ -607,7 +607,7 @@ static void drive_tick(uint64_t now)
         }
     } else if (!strncmp(step, "expect-bar:", 11)) {
         char got[48];
-        cyberdeck_app_debug_bar(got, sizeof got);
+        pt_app_debug_bar(got, sizeof got);
         if (strcmp(got, step + 11) != 0) {
             fprintf(stderr, "drive: expected bar '%s', got '%s'\n",
                     step + 11, got);
@@ -615,18 +615,18 @@ static void drive_tick(uint64_t now)
         }
     } else if (!strncmp(step, "expect-no-text:", 15)) {
         const char *bad = step + 15;
-        if (cyberdeck_app_debug_overlay_contains(bad)) {
+        if (pt_app_debug_overlay_contains(bad)) {
             fprintf(stderr, "drive: overlay text '%s' still on screen '%s'\n",
-                    bad, cyberdeck_app_debug_screen());
+                    bad, pt_app_debug_screen());
             exit(4);
         }
     } else if (!strncmp(step, "saver:", 6)) {
-        if (!cyberdeck_app_debug_saver(step + 6, now)) {
+        if (!pt_app_debug_saver(step + 6, now)) {
             fprintf(stderr, "drive: unknown saver '%s'\n", step + 6);
             exit(6);
         }
     } else if (!strncmp(step, "expect-saver:", 13)) {
-        const char *got = cyberdeck_app_debug_saver_name();
+        const char *got = pt_app_debug_saver_name();
         if (strcmp(got, step + 13) != 0) {
             fprintf(stderr, "drive: expected saver '%s', got '%s'\n",
                     step + 13, got);
@@ -648,15 +648,15 @@ static void drive_tick(uint64_t now)
         const char *to = step + 4;
         if      (!strcmp(to, "up"))   s_fake_up = true;
         else if (!strcmp(to, "down")) s_fake_up = false;
-        else if (!strcmp(to, "caps")) s_fake_locks ^= CYBERDECK_KBD_LOCK_CAPS;
-        else if (!strcmp(to, "num"))  s_fake_locks ^= CYBERDECK_KBD_LOCK_NUM;
+        else if (!strcmp(to, "caps")) s_fake_locks ^= PT_KBD_LOCK_CAPS;
+        else if (!strcmp(to, "num"))  s_fake_locks ^= PT_KBD_LOCK_NUM;
         else {
             fprintf(stderr, "drive: unknown kbd step '%s'\n", to);
             exit(6);
         }
     } else if (!strncmp(step, "expect:", 7)) {
         const char *want = step + 7;
-        const char *got  = cyberdeck_app_debug_screen();
+        const char *got  = pt_app_debug_screen();
         if (strcmp(got, want) != 0) {
             fprintf(stderr, "drive: expected screen '%s', got '%s'\n", want, got);
             exit(3);
@@ -672,17 +672,17 @@ static void drive_tick(uint64_t now)
         }
         gap = 0;                   /* a shot only looks: no time passes */
     } else if (sscanf(step, "tap:%d,%d", &x, &y) == 2) {
-        send_touch(CYBERDECK_INPUT_TAP, (uint16_t)x, (uint16_t)y, now);
+        send_touch(PT_INPUT_TAP, (uint16_t)x, (uint16_t)y, now);
     } else if (sscanf(step, "drag:%d,%d,%d,%d", &x, &y, &x1, &y1) == 4) {
         touch_down((uint16_t)x, (uint16_t)y, now);
         touch_move((uint16_t)x1, (uint16_t)y1, now);
         touch_up(now);
     } else if (sscanf(step, "hold:%d,%d", &x, &y) == 2) {
-        send_touch(CYBERDECK_INPUT_LONG_PRESS, (uint16_t)x, (uint16_t)y, now);
+        send_touch(PT_INPUT_LONG_PRESS, (uint16_t)x, (uint16_t)y, now);
     } else if (sscanf(step, "press:%d,%d", &x, &y) == 2) {
-        send_touch(CYBERDECK_INPUT_PRESS, (uint16_t)x, (uint16_t)y, now);
+        send_touch(PT_INPUT_PRESS, (uint16_t)x, (uint16_t)y, now);
     } else if (sscanf(step, "release:%d,%d", &x, &y) == 2) {
-        send_touch(CYBERDECK_INPUT_RELEASE, (uint16_t)x, (uint16_t)y, now);
+        send_touch(PT_INPUT_RELEASE, (uint16_t)x, (uint16_t)y, now);
     } else if (!strncmp(step, "key:", 4)) {
         drive_key(step + 4, now);
     } else if (!strncmp(step, "chord:", 6)) {
@@ -840,7 +840,7 @@ static int sim_main(int argc, char *argv[])
     wifi_manager_init();
     ssh_client_init();
 
-    cyberdeck_app_config_t app_cfg = {
+    pt_app_config_t app_cfg = {
         .boot_delay_ms      = 1500,
         .ssh_retry_delay_ms = 5000,
         .auto_reconnect     = true,
@@ -858,11 +858,11 @@ static int sim_main(int argc, char *argv[])
         .set_scroll_edge = sim_set_scroll_edge,
         .scroll_edge_px  = CONFIG_INPUT_TOUCH_SCROLL_EDGE_PX,
         .set_top_swipe   = sim_set_top_swipe,
-        .top_swipe_px    = CYBERDECK_TOP_SWIPE_PX,
+        .top_swipe_px    = PT_TOP_SWIPE_PX,
 #endif
     };
-    if (cyberdeck_app_init(&app_cfg, sim_now()) != ESP_OK) {
-        fprintf(stderr, "cyberdeck_app_init() failed\n");
+    if (pt_app_init(&app_cfg, sim_now()) != ESP_OK) {
+        fprintf(stderr, "pt_app_init() failed\n");
         SDL_Quit();
         return 1;
     }
@@ -901,8 +901,8 @@ static int sim_main(int argc, char *argv[])
                     send_key_edge((uint8_t)ev.key.keysym.scancode,
                                   sdl_to_hidmods(ev.key.keysym.mod),
                                   sdl_to_locks(ev.key.keysym.mod),
-                                  ev.key.repeat ? CYBERDECK_KEY_REPEAT
-                                                : CYBERDECK_KEY_PRESS, now);
+                                  ev.key.repeat ? PT_KEY_REPEAT
+                                                : PT_KEY_PRESS, now);
                 got_input = true;
                 break;
             }
@@ -912,7 +912,7 @@ static int sim_main(int argc, char *argv[])
                     send_key_edge((uint8_t)ev.key.keysym.scancode,
                                   sdl_to_hidmods(ev.key.keysym.mod),
                                   sdl_to_locks(ev.key.keysym.mod),
-                                  CYBERDECK_KEY_RELEASE, now);
+                                  PT_KEY_RELEASE, now);
                 got_input = true;
                 break;
 
@@ -943,7 +943,7 @@ static int sim_main(int argc, char *argv[])
         uint64_t tick = sim_now();
         touch_tick(tick);
         drive_tick(tick);
-        cyberdeck_app_tick(tick);
+        pt_app_tick(tick);
         display_render_frame();
 
         if (s_headless) s_vnow += HEADLESS_STEP_MS;

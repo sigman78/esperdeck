@@ -6,7 +6,7 @@
  * ui_chips) keep their colours under focus and add the bars.
  */
 
-#include "cyberdeck_ui.h"
+#include "ptty_ui.h"
 #include "ui_pure.h"
 
 #include <stdio.h>

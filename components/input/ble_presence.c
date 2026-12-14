@@ -404,7 +404,7 @@ static int enroll_gap_cb(struct ble_gap_event *ev, void *arg)
 static void enroll_advertise(void)
 {
     struct ble_hs_adv_fields f = { 0 };
-    const char *name = "CYBERDECK";
+    const char *name = "PocketTTY";
     f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     f.name = (const uint8_t *)name;
     f.name_len = strlen(name);
@@ -430,7 +430,7 @@ void ble_presence_enroll_start(void)
         return;
     s_enroll = BLE_PRESENCE_ADVERTISING;
     enroll_advertise();
-    ESP_LOGI(TAG, "enroll: advertising as CYBERDECK — pair from the phone");
+    ESP_LOGI(TAG, "enroll: advertising as PocketTTY — pair from the phone");
 }
 
 void ble_presence_enroll_stop(void)

@@ -247,7 +247,7 @@ it.
 Bold text outside the three ranges shows the regular glyph, unsmeared.
 That includes braille and the deck's 17 symbols.
 
-**Bold switched off.** With `CYBERDECK_FONT_BOLD` off, the bold ranges
+**Bold switched off.** With `PTTY_FONT_BOLD` off, the bold ranges
 and bitmaps are compiled out. The stored bold glyphs stay in the shared
 pool, so the option now saves only about 130 B of DRAM.
 

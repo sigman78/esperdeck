@@ -167,7 +167,7 @@ void ui_putch(int col, int row, uint16_t cp, uint8_t style)
     /* (style, pen) → one baked palette entry; UI_BOLD is the only flag
      * that reaches the display (docs/overlay-style.md). Rejected on BOTH
      * builds: out-of-vocabulary codes must fail loudly, not clamp to
-     * palette entry 0. In-range OR aliases (cyberdeck_ui.h) are beyond
+     * palette entry 0. In-range OR aliases (ptty_ui.h) are beyond
      * any runtime check — the non-composability rule is the guard. */
     assert((style & ~(UI_STYLE_MASK | UI_BOLD)) == 0 &&
            (style & UI_STYLE_MASK) < UI_STYLE_COUNT);
