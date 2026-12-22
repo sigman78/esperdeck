@@ -8,14 +8,17 @@ MIT-licensed (see the source file headers). Two parts:
 - `termstate` — terminal state model (cell grid, scroll ring, attributes)
 
 Optimized for a small embedded footprint: owns its cell buffer, no
-allocations on the hot path, and the two hot files are compiled `-O2`
-against the project's `-Os` (see `CMakeLists.txt` — measured, not assumed;
-history in `docs/performance.md`).
+allocations on the hot path, and target builds (`BUILD_SIMULATOR` off)
+compile three hot files (`src/vtparse.c`, `src/termstate.c`, and
+`src/wcwidth.c`) with `-O2` against the project's `-Os` (see `CMakeLists.txt`
+— measured, not assumed; history in `docs/performance.md`).
 
 Supported features:
 - Near-full VT100 support
 - UTF-8, capped to the Basic Multilingual Plane (U+FFFF) — matches the
   bitmap-font subset and keeps a cell at 8 bytes
+- Double-width cells (`CELL_ATTR2_WIDE` / `CELL_ATTR2_WIDE_RIGHT`) using
+  `tsm_wcwidth()` for column widths; see `docs/wide-chars.md`
 - 16/256/truecolor foreground and background (quantized to RGB565), in the
   semicolon form and the colon form (`38:2::r:g:b`, `38:5:n`); `4:N` sets
   or clears underline and the underline colour (`58`) is skipped
@@ -31,9 +34,12 @@ Supported features:
 - Terminal reporting (device attributes, cursor position)
 - Bell reporting (`tsm_set_bell_cb`) — C0 BELs only; OSC terminators and
   ignored string payloads do not ring
-- Host messages (`tsm_set_msg_cb`) — the window title (OSC 0/2) and
-  notifications (OSC 9, OSC 777;notify) as UTF-8 text; nothing is stored
-  and no reply is sent. See `docs/host-messages.md`
+- Host messages (`tsm_set_msg_cb`) — window title (OSC 0/2), notifications
+  (OSC 9, OSC 777;notify), program status (OSC 7501), progress (OSC 9;4),
+  shell prompt (OSC 133;A), and reset (RIS / `ESC c`) with UTF-8 text where
+  applicable; nothing is stored, and the only reply is the fixed answer to
+  the OSC 7501 support query (`?`), sent only when a host message callback
+  is set. See `docs/host-messages.md` and `docs/program-status.md`
 
 Tested by `tests/tsm` — host-compiled Unity suites for both parts; see
 `docs/DEVELOPMENT.md`.
@@ -57,7 +63,6 @@ implemented one-intermediate functions.
 Possible future work:
 - Mouse support
 - Configurable scrollback
-- Double-width cells
 - Combining characters & grapheme clusters
 
 Validation of the integrated term-code fixes (2026-10-09):
